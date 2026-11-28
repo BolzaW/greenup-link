@@ -134,6 +134,7 @@ impl AppState {
     pub fn apply_driver_snapshot(&self, snap: &DriverSnapshot) {
         let mut should_auto_start_tic = false;
         let mut should_query_cau = false;
+        let mut state_transition: Option<(u8, String, String)> = None;
 
         {
             let mut cursor = self.cursor.lock().unwrap_or_else(|e| e.into_inner());
@@ -204,7 +205,6 @@ impl AppState {
             let mut should_clear_raw_em_derogation = false;
             let mut should_clear_raw_fcs = false;
             let mut should_reset_cc_to_max = false;
-            let mut state_transition: Option<(String, String)> = None;
             {
                 let mut tel = self.telemetry.lock().unwrap_or_else(|e| e.into_inner());
                 tel.side = side;
@@ -298,7 +298,7 @@ impl AppState {
                         let is_charging = matches!(state_val.as_str(), "D" | "E" | "G" | "H");
                         tel.greenup_state = state_val.clone();
                         cursor.last_state = state_val.clone();
-                        state_transition = Some((prev_state, state_val.clone()));
+                        state_transition = Some((side, prev_state, state_val.clone()));
 
                         if is_charging && !was_charging {
                             tel.last_power_update = Some(std::time::Instant::now());
@@ -418,19 +418,6 @@ impl AppState {
                 }
             }
 
-            if let Some((prev_state, new_state)) = state_transition {
-                let status = self.to_connector_data().status;
-                logger::log_with_level_side(
-                    "SERIAL",
-                    Some(side),
-                    logger::LogLevel::Info,
-                    &format!(
-                        "🔄 State transition: {} → {} (Legrand: {}, IEC: {}, OCPP: {:?})",
-                        prev_state, new_state, status.raw_code, status.iec, status.ocpp
-                    ),
-                );
-            }
-
             if should_clear_raw_em_derogation || (should_clear_raw_fcs && raw.fcs.is_some()) {
                 let cleared_em = greenup_driver::raw_state::clear_em_derogation_bit(raw.em.as_deref());
                 let update_em = should_clear_raw_em_derogation && raw.em.as_deref() != Some(cleared_em.as_str());
@@ -515,6 +502,19 @@ impl AppState {
                     should_query_cau = true;
                 }
             }
+        }
+
+        if let Some((side, prev_state, new_state)) = state_transition {
+            let status = self.to_connector_data().status;
+            logger::log_with_level_side(
+                "SERIAL",
+                Some(side),
+                logger::LogLevel::Info,
+                &format!(
+                    "🔄 State transition: {} → {} (Legrand: {}, IEC: {}, OCPP: {:?})",
+                    prev_state, new_state, status.raw_code, status.iec, status.ocpp
+                ),
+            );
         }
 
         if should_query_cau {
