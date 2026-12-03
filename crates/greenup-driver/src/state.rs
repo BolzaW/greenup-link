@@ -24,6 +24,9 @@ pub struct DriverHandle {
     pub side: AtomicU8,
     /// Passive UART listen-only mode (`true` = Sniffer mode, zero TX commands).
     pub sniffer_mode: AtomicBool,
+    /// Safety interlock: must be `true` (and firmware validated as custom `V00.X.X`)
+    /// before any `Command::Custom(...)` is transmitted over UART.
+    pub allow_custom_firmware: AtomicBool,
     /// Monotonic sequence counter incremented on every state change.
     pub seq: AtomicU64,
     /// Raw ATmega2560 registers reported over serial.
@@ -70,6 +73,7 @@ impl DriverHandle {
         Self {
             side: AtomicU8::new(side),
             sniffer_mode: AtomicBool::new(sniffer_mode),
+            allow_custom_firmware: AtomicBool::new(false),
             seq: AtomicU64::new(0),
             raw: Mutex::new(raw),
             usb: Mutex::new(usb),
@@ -96,6 +100,16 @@ impl DriverHandle {
     /// Returns `true` if the driver is configured in Sniffer mode (passive listen-only, zero TX).
     pub fn sniffer_mode(&self) -> bool {
         self.sniffer_mode.load(Ordering::Relaxed)
+    }
+
+    /// Enables or disables transmission of `Command::Custom(...)` frames on this port.
+    pub fn set_allow_custom_firmware(&self, allow: bool) {
+        self.allow_custom_firmware.store(allow, Ordering::Relaxed);
+    }
+
+    /// Returns `true` if custom firmware commands are permitted on this port.
+    pub fn allows_custom_firmware(&self) -> bool {
+        self.allow_custom_firmware.load(Ordering::Relaxed)
     }
 
     /// Returns `true` if the USB serial link is actively communicating with the ATmega.

@@ -3,6 +3,7 @@
 //! - [`UsbLinkState`]: Physical USB/UART serial link health and counters managed by the driver.
 //! - [`DriverSnapshot`]: Combined snapshot broadcast via `tokio::sync::watch` on every state change.
 
+use greenup_protocol::custom::{CustomEvent, TicInfoData, TicOperatingMode};
 use greenup_protocol::ProtocolEvent;
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +50,20 @@ impl Default for UsbLinkState {
             tx_commands_count: 0,
         }
     }
+}
+
+/// Isolated raw state container for custom-firmware registers (`V00.X.X`).
+/// Remains `None` on stock Legrand firmwares and is omitted from JSON serialization.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct CustomRawState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tic_mode: Option<TicOperatingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tic_info: Option<TicInfoData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cc_f: Option<f32>,
 }
 
 /// Pure, raw register mirror of the ATmega2560 power board.
@@ -133,6 +148,10 @@ pub struct AtmegaRawState {
     // --- 9. Modbus Settings ---
     pub modbus_ema: Option<String>,
     pub modbus_dlma: Option<String>,
+
+    // --- 10. Custom Firmware Extensions (isolated, omitted when None) ---
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<CustomRawState>,
 }
 
 impl Default for AtmegaRawState {
@@ -196,6 +215,7 @@ impl Default for AtmegaRawState {
             wt_updates_count: 0,
             modbus_ema: None,
             modbus_dlma: None,
+            custom: None,
         }
     }
 }
@@ -349,6 +369,9 @@ impl AtmegaRawState {
             // 3. Current & Power Modulation
             ProtocolEvent::LimitAmps(v) => {
                 self.cc = Some(*v);
+                if let Some(ref mut custom) = self.custom {
+                    custom.cc_f = Some(*v as f32);
+                }
                 true
             }
             ProtocolEvent::SupervisorLimitAmps(v) => {
@@ -483,6 +506,32 @@ impl AtmegaRawState {
                 true
             }
 
+            // 10. Custom Firmware Extensions
+            ProtocolEvent::Custom(ce) => match ce {
+                CustomEvent::About(about) => {
+                    let c = self.custom.get_or_insert_with(CustomRawState::default);
+                    c.about = Some(about.clone());
+                    true
+                }
+                CustomEvent::TicMode(mode) => {
+                    let c = self.custom.get_or_insert_with(CustomRawState::default);
+                    c.tic_mode = Some(*mode);
+                    true
+                }
+                CustomEvent::TicInfo(info) => {
+                    let c = self.custom.get_or_insert_with(CustomRawState::default);
+                    c.tic_info = Some(info.clone());
+                    true
+                }
+                CustomEvent::FloatLimitAmps(amps) => {
+                    self.cc = Some(amps.round() as u32);
+                    let c = self.custom.get_or_insert_with(CustomRawState::default);
+                    c.cc_f = Some(*amps);
+                    true
+                }
+                CustomEvent::TicModeError => false,
+            },
+
             // Ignored acknowledgments and unsupported peripherals (Unlock, Sleep, EM, other Modbus, RFID, OCPP config)
             _ => false,
         }
@@ -594,5 +643,33 @@ mod tests {
 
         assert_eq!(clear_em_derogation_bit(Some("011")), "01X");
         assert_eq!(clear_em_derogation_bit(None), "XXX");
+    }
+
+    #[test]
+    fn test_stock_raw_state_omits_custom_key_in_json() {
+        let mut raw = AtmegaRawState::default();
+        raw.apply_event(&parse_line("SoftwareVersion:V01.19.02"));
+        raw.apply_event(&parse_line("CC:16"));
+        let json_val = serde_json::to_value(&raw).unwrap();
+        assert!(json_val.get("custom").is_none());
+    }
+
+    #[test]
+    fn test_custom_events_populate_isolated_custom_raw_state() {
+        let mut raw = AtmegaRawState::default();
+        assert!(raw.apply_event(&parse_line("About:Custom FW patch V00.11.90")));
+        assert!(raw.apply_event(&parse_line("TICMode:4")));
+        assert!(raw.apply_event(&parse_line("TICInfo:STANDARD;URMS1:230;SINSTS:500")));
+        assert!(raw.apply_event(&parse_line("CC:08.7")));
+
+        assert_eq!(raw.cc, Some(9));
+        let custom = raw.custom.as_ref().expect("custom state should be populated");
+        assert_eq!(custom.about.as_deref(), Some("Custom FW patch V00.11.90"));
+        assert_eq!(custom.tic_mode, Some(TicOperatingMode::TelemetryOnly));
+        assert_eq!(custom.cc_f, Some(8.7));
+        assert!(custom.tic_info.is_some());
+
+        let json_val = serde_json::to_value(&raw).unwrap();
+        assert!(json_val.get("custom").is_some());
     }
 }

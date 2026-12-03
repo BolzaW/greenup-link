@@ -276,6 +276,10 @@ pub enum Command {
     // --- 10. Raw Debug ---
     /// Sending a raw command without expecting an acknowledgment (debug API).
     Raw(String),
+
+    // --- 11. Custom Firmware Extensions (isolated) ---
+    /// Isolated custom-firmware command (`V00.X.X`).
+    Custom(crate::custom::CustomCommand),
 }
 
 fn ok_nok(prefix: &str, enabled: bool) -> String {
@@ -424,6 +428,9 @@ impl Command {
 
             // 10. Raw Debug
             Command::Raw(s) => s.clone(),
+
+            // 11. Custom Firmware Extensions
+            Command::Custom(c) => c.as_frame(),
         }
     }
 
@@ -556,6 +563,9 @@ impl Command {
 
             // 10. Raw Debug
             Command::Raw(_) => None,
+
+            // 11. Custom Firmware Extensions
+            Command::Custom(c) => c.expected_rx_prefix(),
         }
     }
 
@@ -595,6 +605,7 @@ impl Command {
             Command::GetOcppParameters => {
                 rx_line.starts_with("OCPPStatus:") || rx_line.starts_with("OCPPPS:")
             }
+            Command::Custom(c) => c.matches_response(rx_line),
             _ => {
                 if let Some(prefix) = self.expected_rx_prefix() {
                     rx_line.starts_with(prefix)
