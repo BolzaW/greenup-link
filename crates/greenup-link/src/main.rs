@@ -1,6 +1,7 @@
 mod api;
 mod auth;
 mod config;
+pub mod custom_ext;
 pub mod hardware_specs;
 pub mod mqtt;
 pub mod session;
@@ -288,6 +289,8 @@ async fn main() {
     };
 
     station.set_local_override_disable_lock_secs(app_config.station.local_override_disable_lock_secs);
+    station.set_custom_firmware_enabled(app_config.station.custom_firmware);
+    crate::custom_ext::spawn_tic_info_poller(station.clone());
     greenup_driver::logger::log(
         "SYS",
         &format!(

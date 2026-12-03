@@ -1,3 +1,4 @@
+use greenup_protocol::custom::{CustomFirmwareSpec, TicInfoData, TicOperatingMode};
 use serde::{Deserialize, Serialize};
 pub use greenup_driver::SerialStatus;
 
@@ -88,6 +89,14 @@ pub struct Telemetry {
     pub charge_complete: bool,
     pub tic_mode: String, // "": unknown, "0": not present, "1200": historical, "9600": standard
     #[serde(skip)]
+    pub desired_limit_amps_f: Option<f32>,
+    #[serde(skip)]
+    pub custom_cc_f: Option<f32>,
+    #[serde(skip)]
+    pub custom_tic_mode: Option<TicOperatingMode>,
+    #[serde(skip)]
+    pub custom_tic_info: Option<TicInfoData>,
+    #[serde(skip)]
     pub last_power_update: Option<std::time::Instant>,
 }
 
@@ -125,6 +134,10 @@ impl Default for Telemetry {
             iec_state: None,
             charge_complete: false,
             tic_mode: String::new(),
+            desired_limit_amps_f: None,
+            custom_cc_f: None,
+            custom_tic_mode: None,
+            custom_tic_info: None,
             last_power_update: None,
         }
     }
@@ -271,6 +284,12 @@ pub struct BoardInfo {
     pub is_dual: bool,
     #[serde(default)]
     pub available_sides: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_firmware_active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_firmware_about: Option<String>,
+    #[serde(skip)]
+    pub custom_spec: Option<CustomFirmwareSpec>,
 }
 
 /// Standard OCPP 1.6-J ChargePointStatus enum values.
@@ -308,6 +327,8 @@ pub struct ConnectorStatus {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ConnectorControl {
     pub setpoint_amps: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setpoint_amps_f: Option<f32>,
     pub applied_limit_amps: u32,
     pub min_allowed_amps: u32,
     pub max_hardware_amps: u32,
@@ -339,6 +360,10 @@ pub struct ConnectorGrid {
     pub tic_mode: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tic_baud_rate: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operating_mode: Option<TicOperatingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry: Option<TicInfoData>,
 }
 
 /// Complete representation of an EVSE charge connector.
@@ -373,6 +398,10 @@ pub struct StationData {
     pub capabilities: Option<HardwareCapabilities>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_firmware_active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_firmware_about: Option<String>,
     pub update: UpdateInfo,
 }
 
@@ -473,15 +502,39 @@ impl Telemetry {
             .as_ref()
             .map(|c| c.phases == 3)
             .unwrap_or(false);
-        let min_allowed = if is_three_phase { 13 } else { 7 };
+        let has_6a_floor = info
+            .custom_spec
+            .as_ref()
+            .map(|s| s.has_16bit_pwm_6a)
+            .unwrap_or(false);
+        let min_allowed = if has_6a_floor {
+            6
+        } else if is_three_phase {
+            13
+        } else {
+            7
+        };
         let max_hardware = info.capabilities.as_ref().map(|c| c.max_current_amps as u32).unwrap_or(32);
         let setpoint = self
             .desired_limit_amps
             .unwrap_or(self.limit_amps)
             .clamp(min_allowed, max_hardware);
+        let setpoint_amps_f = if info
+            .custom_spec
+            .as_ref()
+            .map(|s| s.has_float_current)
+            .unwrap_or(false)
+        {
+            self.desired_limit_amps_f
+                .or(self.custom_cc_f)
+                .map(|v| v.clamp(min_allowed as f32, max_hardware as f32))
+        } else {
+            None
+        };
 
         let control = ConnectorControl {
             setpoint_amps: setpoint,
+            setpoint_amps_f,
             applied_limit_amps: self.limit_amps,
             min_allowed_amps: min_allowed,
             max_hardware_amps: max_hardware,
@@ -509,10 +562,18 @@ impl Telemetry {
             _ => (false, "unknown".to_string(), None),
         };
 
+        let (operating_mode, telemetry) = if info.custom_firmware_active == Some(true) {
+            (self.custom_tic_mode, self.custom_tic_info.clone())
+        } else {
+            (None, None)
+        };
+
         let grid = ConnectorGrid {
             tic_connected,
             tic_mode,
             tic_baud_rate,
+            operating_mode,
+            telemetry,
         };
 
         ConnectorData {

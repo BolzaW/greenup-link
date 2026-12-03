@@ -94,6 +94,11 @@ local_override_disable_lock_secs = 30
 # Set to false on isolated offline/IoT VLANs. Default: true
 check_updates = true
 
+# Enable detection and support for custom ATmega2560 firmwares (V00.X.X).
+# - false : (Default) Disabled. Strict stock Legrand protocol only; no custom commands are ever sent.
+# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
+custom_firmware = false
+
 [mqtt]
 # Enable or disable the MQTT client:
 # - false : (Default) MQTT client is not started.
@@ -210,6 +215,7 @@ pub struct StationConfig {
     pub sniffer_mode: bool,
     pub local_override_disable_lock_secs: i64,
     pub check_updates: bool,
+    pub custom_firmware: bool,
 }
 
 impl Default for StationConfig {
@@ -218,6 +224,7 @@ impl Default for StationConfig {
             sniffer_mode: false,
             local_override_disable_lock_secs: 30,
             check_updates: true,
+            custom_firmware: false,
         }
     }
 }
@@ -445,6 +452,13 @@ impl AppConfig {
                             match val.trim().to_lowercase().as_str() {
                                 "true" | "1" | "yes" => config.station.check_updates = true,
                                 "false" | "0" | "no" => config.station.check_updates = false,
+                                _ => {}
+                            }
+                        }
+                        "custom_firmware" => {
+                            match val.trim().to_lowercase().as_str() {
+                                "true" | "1" | "yes" => config.station.custom_firmware = true,
+                                "false" | "0" | "no" => config.station.custom_firmware = false,
                                 _ => {}
                             }
                         }

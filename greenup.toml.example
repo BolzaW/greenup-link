@@ -98,6 +98,11 @@ local_override_disable_lock_secs = 30
 # Set to false on isolated offline/IoT VLANs. Default: true
 check_updates = true
 
+# Enable detection and support for custom ATmega2560 firmwares (V00.X.X).
+# - false : (Default) Disabled. Strict stock Legrand protocol only; no custom commands are ever sent.
+# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
+custom_firmware = false
+
 [mqtt]
 # Enable or disable the MQTT client:
 # - false : (Default) MQTT client is not started.
