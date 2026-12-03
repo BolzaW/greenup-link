@@ -208,7 +208,7 @@ pub async fn require_auth(
 
     logger::warn(
         "API",
-        &format!("⚠️ 🔒 Unauthorized request rejected (401): {} {}", req.method(), req.uri().path()),
+        &format!("Unauthorized request rejected (401): {} {}", req.method(), req.uri().path()),
     );
     (
         StatusCode::UNAUTHORIZED,
@@ -228,7 +228,7 @@ pub async fn auth_status(
 ) -> impl IntoResponse {
     match auth_state.api_token {
         None => {
-            logger::debug("API", "🔐 Auth status check: authentication disabled (open access)");
+            logger::debug("API", "Auth status check: authentication disabled (open access)");
             Json(json!({
                 "auth_required": false,
                 "authenticated": true,
@@ -240,7 +240,7 @@ pub async fn auth_status(
             logger::debug(
                 "API",
                 &format!(
-                    "🔐 Auth status check: required=true, authenticated={}, kiosk_mode={}",
+                    "Auth status check: required=true, authenticated={}, kiosk_mode={}",
                     valid, auth_state.kiosk_mode
                 ),
             );

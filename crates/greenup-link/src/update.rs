@@ -356,7 +356,7 @@ impl UpdateManager {
                             logger::log(
                                 "SYS",
                                 &format!(
-                                    "🔄 Update check: v{} is up to date (latest: v{})",
+                                    "Update check: v{} is up to date (latest: v{})",
                                     parsed.current_version,
                                     parsed.latest_version.as_deref().unwrap_or("?")
                                 ),
@@ -366,7 +366,7 @@ impl UpdateManager {
                             logger::warn(
                                 "SYS",
                                 &format!(
-                                    "🟠 Update available: v{} → v{} ({})",
+                                    "Update available: v{} → v{} ({})",
                                     parsed.current_version,
                                     parsed.latest_version.as_deref().unwrap_or("?"),
                                     parsed.release_url
@@ -377,7 +377,7 @@ impl UpdateManager {
                             logger::warn(
                                 "SYS",
                                 &format!(
-                                    "🔴 Major update available: v{} → v{} ({})",
+                                    "Major update available: v{} → v{} ({})",
                                     parsed.current_version,
                                     parsed.latest_version.as_deref().unwrap_or("?"),
                                     parsed.release_url

@@ -277,7 +277,7 @@ impl AppConfig {
                 Err(err) => {
                     logger::log(
                         "SYS",
-                        &format!("⚠️ Failed to read '{}': {}. Using defaults.", config_path, err),
+                        &format!("Failed to read '{}': {}. Using defaults.", config_path, err),
                     );
                     Self::default()
                 }
@@ -290,7 +290,7 @@ impl AppConfig {
                     &format!("Could not write default '{}': {}", config_path, err),
                 );
             } else {
-                logger::log("SYS", &format!("📄 Created default configuration file '{}'", config_path));
+                logger::log("SYS", &format!("Created default configuration file '{}'", config_path));
             }
             Self::default()
         };

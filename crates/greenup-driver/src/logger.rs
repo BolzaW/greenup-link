@@ -145,7 +145,7 @@ pub fn get_log_level() -> LogLevel {
 /// Sets log level dynamically.
 pub fn set_log_level(level: LogLevel) {
     CONFIGURED_LOG_LEVEL.store(level as u8, Ordering::Relaxed);
-    println!("[Logger] 🎚️ Log level set to: {}", level.as_str());
+    println!("[Logger] Log level set to: {}", level.as_str());
 }
 
 fn get_broadcast_sender() -> &'static broadcast::Sender<LogEntry> {
@@ -421,7 +421,7 @@ pub fn init() {
     let retention_days = get_log_retention_days();
     if retention_days <= 0 {
         println!(
-            "[Logger] 📝 File logging disabled (log_retention_days=0, in-memory ring buffer & stdout only, level: {})",
+            "[Logger] File logging disabled (log_retention_days=0, in-memory ring buffer & stdout only, level: {})",
             get_log_level().as_str()
         );
         return;
@@ -432,7 +432,7 @@ pub fn init() {
 
     let initial_path = get_or_rotate_daily_file();
     println!(
-        "[Logger] 📝 Daily rolling log active: {} (level: {}, retention: {}d)",
+        "[Logger] Daily rolling log active: {} (level: {}, retention: {}d)",
         initial_path,
         get_log_level().as_str(),
         retention_days
@@ -448,7 +448,7 @@ pub fn init() {
             warn(
                 "SYS",
                 &format!(
-                    "⚠️ Daily log file exceeds {} MB ({:.1} MB). Storage usage will increase while DEBUG/TRACE is active.",
+                    "Daily log file exceeds {} MB ({:.1} MB). Storage usage will increase while DEBUG/TRACE is active.",
                     current_mb, size_mb
                 ),
             );
@@ -526,7 +526,7 @@ pub fn log_with_level_side(category: &str, side: Option<u8>, level: LogLevel, me
 
     if let Some((warned_mb, size_mb)) = warning_to_emit {
         let warn_msg = format!(
-            "⚠️ Daily log file exceeds {} MB ({:.1} MB). Storage usage will increase while DEBUG/TRACE is active.",
+            "Daily log file exceeds {} MB ({:.1} MB). Storage usage will increase while DEBUG/TRACE is active.",
             warned_mb, size_mb
         );
         log_with_level("SYS", LogLevel::Warn, &warn_msg);
@@ -583,10 +583,8 @@ pub fn log(category: &str, message: &str) {
         "ERROR" => LogLevel::Error,
         "WARN" => LogLevel::Warn,
         _ => {
-            if message.contains("❌") || message.to_lowercase().contains("error") {
+            if message.to_lowercase().contains("error") {
                 LogLevel::Error
-            } else if message.contains("⚠️") {
-                LogLevel::Warn
             } else {
                 LogLevel::Info
             }
