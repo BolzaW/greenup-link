@@ -99,6 +99,12 @@ check_updates = true
 # - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
 custom_firmware = false
 
+# Automatically poll Linky TIC telemetry (TICInfo?) every 10 seconds.
+# Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
+# - false : (Default) No automatic 10s polling (manual pull via REST/MQTT remains available).
+# - true  : Polls TICInfo? every 10 seconds when a Linky TIC signal is expected.
+auto_pull_tic = false
+
 [mqtt]
 # Enable or disable the MQTT client:
 # - false : (Default) MQTT client is not started.
@@ -216,6 +222,7 @@ pub struct StationConfig {
     pub local_override_disable_lock_secs: i64,
     pub check_updates: bool,
     pub custom_firmware: bool,
+    pub auto_pull_tic: bool,
 }
 
 impl Default for StationConfig {
@@ -225,6 +232,7 @@ impl Default for StationConfig {
             local_override_disable_lock_secs: 30,
             check_updates: true,
             custom_firmware: false,
+            auto_pull_tic: false,
         }
     }
 }
@@ -459,6 +467,13 @@ impl AppConfig {
                             match val.trim().to_lowercase().as_str() {
                                 "true" | "1" | "yes" => config.station.custom_firmware = true,
                                 "false" | "0" | "no" => config.station.custom_firmware = false,
+                                _ => {}
+                            }
+                        }
+                        "auto_pull_tic" => {
+                            match val.trim().to_lowercase().as_str() {
+                                "true" | "1" | "yes" => config.station.auto_pull_tic = true,
+                                "false" | "0" | "no" => config.station.auto_pull_tic = false,
                                 _ => {}
                             }
                         }

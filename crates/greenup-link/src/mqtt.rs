@@ -476,6 +476,26 @@ pub fn generate_telemetry_topics(
     topics
 }
 
+/// Returns Home Assistant discovery metadata `(device_class, unit, state_class, icon)` for a TIC register.
+fn tic_ha_field_metadata(
+    key: &str,
+) -> (Option<&'static str>, Option<&'static str>, Option<&'static str>, &'static str) {
+    match key {
+        "URMS1" | "URMS2" | "URMS3" => (Some("voltage"), Some("V"), Some("measurement"), "mdi:sine-wave"),
+        "IRMS1" | "IRMS2" | "IRMS3" | "IINST" | "IINST2" | "IINST3" | "ISOUSC" | "ADPS" => {
+            (Some("current"), Some("A"), Some("measurement"), "mdi:current-ac")
+        }
+        "SINSTS" | "SINSTS1" | "SINSTS2" | "SINSTS3" | "SINSTI" | "PAPP" => {
+            (Some("apparent_power"), Some("VA"), Some("measurement"), "mdi:flash")
+        }
+        "PREF" => (Some("apparent_power"), Some("kVA"), Some("measurement"), "mdi:flash-outline"),
+        "EAST" | "EAIT" | "EASF01" | "EASF02" | "BASE" | "HCHC" | "HCHP" => {
+            (Some("energy"), Some("Wh"), Some("total_increasing"), "mdi:counter")
+        }
+        _ => (None, None, None, "mdi:meter-electric"),
+    }
+}
+
 /// Helper creating a Home Assistant discovery entity config.
 pub fn generate_ha_discovery_payloads(
     base_topic: &str,
@@ -840,6 +860,72 @@ pub fn generate_ha_discovery_payloads(
                 "device": device_obj,
             });
             configs.push((t, p.to_string()));
+
+            let t = format!(
+                "homeassistant/button/greenup_{}/point_{}_tic_pull/config",
+                clean_serial, id
+            );
+            let p = serde_json::json!({
+                "name": format!("{} TIC Pull", point_label),
+                "unique_id": format!("{}_point_{}_tic_pull", clean_serial, id),
+                "command_topic": format!("{}/grid/tic/pull/set", prefix),
+                "payload_press": "1",
+                "icon": "mdi:refresh",
+                "availability_topic": availability_topic,
+                "payload_available": "online",
+                "payload_not_available": "offline",
+                "device": device_obj,
+            });
+            configs.push((t, p.to_string()));
+
+            if let Some(ref tic_info) = conn.grid.telemetry {
+                let t = format!(
+                    "homeassistant/sensor/greenup_{}/point_{}_tic_frame_mode/config",
+                    clean_serial, id
+                );
+                let p = serde_json::json!({
+                    "name": format!("{} TIC Frame Mode", point_label),
+                    "unique_id": format!("{}_point_{}_tic_frame_mode", clean_serial, id),
+                    "state_topic": format!("{}/grid/tic/mode", prefix),
+                    "icon": "mdi:meter-electric",
+                    "availability_topic": availability_topic,
+                    "payload_available": "online",
+                    "payload_not_available": "offline",
+                    "device": device_obj,
+                });
+                configs.push((t, p.to_string()));
+
+                for key in tic_info.fields.keys() {
+                    let key_lower = key.to_ascii_lowercase();
+                    let (dev_class, unit, state_class, icon) = tic_ha_field_metadata(key);
+                    let t = format!(
+                        "homeassistant/sensor/greenup_{}/point_{}_tic_{}/config",
+                        clean_serial, id, key_lower
+                    );
+                    let mut obj = serde_json::json!({
+                        "name": format!("{} TIC {}", point_label, key),
+                        "unique_id": format!("{}_point_{}_tic_{}", clean_serial, id, key_lower),
+                        "state_topic": format!("{}/grid/tic/{}", prefix, key_lower),
+                        "icon": icon,
+                        "availability_topic": availability_topic,
+                        "payload_available": "online",
+                        "payload_not_available": "offline",
+                        "device": device_obj,
+                    });
+                    if let Some(map) = obj.as_object_mut() {
+                        if let Some(dc) = dev_class {
+                            map.insert("device_class".to_string(), serde_json::json!(dc));
+                        }
+                        if let Some(u) = unit {
+                            map.insert("unit_of_measurement".to_string(), serde_json::json!(u));
+                        }
+                        if let Some(sc) = state_class {
+                            map.insert("state_class".to_string(), serde_json::json!(sc));
+                        }
+                    }
+                    configs.push((t, obj.to_string()));
+                }
+            }
         }
     }
 
@@ -1061,6 +1147,8 @@ async fn run_mqtt_loop(
                         format!("{}/connector/+/control/setpoint_amps/set", base_topic_el),
                         format!("{}/station/voltage/set", base_topic_el),
                         format!("{}/connector/+/meter/voltage_v/set", base_topic_el),
+                        format!("{}/connector/+/grid/operating_mode/set", base_topic_el),
+                        format!("{}/connector/+/grid/tic/pull/set", base_topic_el),
                     ];
                     for pattern in &cmd_patterns {
                         if let Err(e) = client_el.subscribe(pattern, QoS::AtLeastOnce).await {
@@ -1104,6 +1192,7 @@ async fn run_mqtt_loop(
     let mut last_published_topics: HashMap<String, String> = HashMap::new();
     let mut last_periodic_refresh = Instant::now();
     let mut last_ha_discovery_serial: Option<String> = None;
+    let mut last_ha_discovery_tic_keys: Vec<String> = Vec::new();
 
     // Periodic telemetry and Home Assistant discovery evaluation ticker
     let mut poll_interval = tokio::time::interval(Duration::from_millis(500));
@@ -1114,6 +1203,7 @@ async fn run_mqtt_loop(
         if reconnect_rx.try_recv().is_ok() {
             last_published_topics.clear();
             last_ha_discovery_serial = None;
+            last_ha_discovery_tic_keys.clear();
             last_periodic_refresh = Instant::now();
         }
 
@@ -1137,7 +1227,25 @@ async fn run_mqtt_loop(
             if !station_id_raw.is_empty() {
                 let clean_serial = sanitize_identifier(station_id_raw);
 
-                if last_ha_discovery_serial.as_deref() != Some(&clean_serial) {
+                let current_tic_keys: Vec<String> = if snapshot.station.custom_firmware_active == Some(true) {
+                    snapshot
+                        .connectors
+                        .iter()
+                        .flat_map(|c| {
+                            c.grid
+                                .telemetry
+                                .as_ref()
+                                .map(|t| t.fields.keys().map(|k| format!("{}:{}", c.id, k)).collect::<Vec<_>>())
+                                .unwrap_or_default()
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+
+                if last_ha_discovery_serial.as_deref() != Some(&clean_serial)
+                    || current_tic_keys != last_ha_discovery_tic_keys
+                {
                     logger::log(
                         "MQTT",
                         &format!(
@@ -1155,6 +1263,7 @@ async fn run_mqtt_loop(
                         }
                     }
                     last_ha_discovery_serial = Some(clean_serial);
+                    last_ha_discovery_tic_keys = current_tic_keys;
                 }
             }
         }
@@ -1660,5 +1769,19 @@ mod tests {
             custom_topics.get("greenup/connector/1/grid/tic/ltarf").map(String::as_str),
             Some("HEURE PLEINE")
         );
+
+        let ha_configs = generate_ha_discovery_payloads("greenup", &snap);
+        assert!(ha_configs
+            .iter()
+            .any(|(t, _)| t.contains("point_1_tic_operating_mode")));
+        assert!(ha_configs
+            .iter()
+            .any(|(t, _)| t.contains("point_1_tic_pull")));
+        let urms1_cfg = ha_configs
+            .iter()
+            .find(|(t, _)| t.contains("point_1_tic_urms1"))
+            .expect("TIC URMS1 HA discovery missing");
+        assert!(urms1_cfg.1.contains("\"unit_of_measurement\":\"V\""));
+        assert!(urms1_cfg.1.contains("\"device_class\":\"voltage\""));
     }
 }

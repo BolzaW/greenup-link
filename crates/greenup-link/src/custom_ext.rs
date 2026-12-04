@@ -56,7 +56,6 @@ pub fn handle_software_version(state: &AppState, version: &str) -> bool {
             if !state.sniffer_mode() {
                 let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetAbout));
                 let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicMode));
-                let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicInfo));
             }
         }
         true
@@ -354,7 +353,7 @@ mod tests {
         // Initial handshake queries queued
         assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetAbout));
         assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetTicMode));
-        assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetTicInfo));
+        assert!(rx.try_recv().is_err(), "TICInfo? must not be auto-polled unless auto_pull_tic = true");
 
         // Float CC modulation (0.1A)
         let (amps_u8, amps_f) = send_current_limit(&state, 8.7).await.unwrap();
