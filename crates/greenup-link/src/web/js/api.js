@@ -499,6 +499,8 @@ async function fetchInfo() {
             updateVersionStatusUi(station.update);
         }
 
+        window.customFirmwareActive = station.custom_firmware_active === true;
+
         if (station.capabilities && station.capabilities.is_known && station.capabilities.has_tic) {
             window.stationCapabilities = station.capabilities;
             window.stationHasTic = true;
@@ -833,7 +835,7 @@ async function toggleBluetooth() {
 
 async function refreshTic() {
     if (window.stationHasTic === false) return;
-    if (lastReportedState !== 'A') {
+    if (!window.customFirmwareActive && lastReportedState !== 'A') {
         alert(t('alert.tic_refresh_state_a'));
         return;
     }
