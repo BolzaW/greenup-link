@@ -342,6 +342,16 @@ Potential ideas and exploration tracks for future releases:
 
 ---
 
+## 🧩 Ecosystem
+
+- **`greenup-link`** *(this repo)*: Raspberry Pi supervision gateway (REST API, Web UI, MQTT, EVCC, Home Assistant). It is fully independent and works out-of-the-box with official Legrand ATmega2560 firmwares (`V01.X.X`).
+- **[`greenup-flash`](https://github.com/BolzaW/greenup-flash)**: Safe backup, zero-proprietary-bytes patching, and flashing utility for the ATmega2560 power board.
+
+> [!NOTE]
+> **About `greenup-flash` & Custom Firmware (`V00.X.X`):** `greenup-flash` is **entirely optional**. However, if you choose to flash a community-patched custom firmware (`V00.X.X`) to unlock **TIC Standard (9600 bps)**, **6.0 A PWM floor**, **`0.1 A` current setpoints**, **`TICMode`**, and **`TICInfo?`**, Green'Up Link natively supports it when `[station] custom_firmware = true` is enabled in `greenup.toml` (see [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
+
+---
+
 ## 🤝 Call for Testers & Contributions
 
 I am actively seeking testers who own different hardware configurations of the Legrand Green'up Premium range (e.g. wallboxes equipped with a domestic Schuko socket, three-phase models, dual charge points, or different PCB / firmware revisions).
