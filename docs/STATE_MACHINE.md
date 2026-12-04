@@ -197,6 +197,10 @@ Field analysis reveals major architectural flaws in the native ATmega TIC load-s
 2. **10-Second Control Loop Latency**: The firmware recalculates the PWM setpoint only once every 10 seconds. When a heavy domestic load (such as an induction hob, kettle, or space heater) suddenly starts, the station cannot ramp down charging fast enough to avoid an impending trip.
 3. **Emergency Trip Guillotine & 10-Minute Penalty**: If available headroom drops below 8 A or the instantaneous overload reaches 125%, a fast-path watchdog aborts charging immediately without waiting for PWM ramping, opening the contactor directly. Worse, the station enforces a mandatory **10-minute timeout penalty** before allowing any retry!
 
+> [!NOTE]
+> **Custom Firmware (`V00.X.X`) Improvements:**  
+> These native load-shedding limitations have been fixed and improved in custom firmwares (`V00.X.X`), including removal of the 0.85 derating factor, proper shedding headroom calculation, and selectable TIC operating modes (`TICMode:0..4`). See **[Custom Firmware Serial Protocol](CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)**.
+
 ### 4.6 Caution: Mixing Physical TIC with External Software EMS (EVCC / HA)
 While running both the physical TIC link and an external energy management system (like EVCC or Home Assistant) is technically functional, **co-habitation is not recommended**:
 - The ATmega's internal 10-second TIC load-balancing loop and EVCC's dynamic control loop (`CCEl:XX`) operate concurrently without coordination.
