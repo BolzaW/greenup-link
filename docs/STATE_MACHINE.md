@@ -207,6 +207,10 @@ While running both the physical TIC link and an external energy management syste
 - Under fast solar fluctuations or large domestic load steps, having two independent controllers adjusting the current setpoint simultaneously can produce setpoint oscillations or unwanted charge interruptions.
 - **Recommendation:** If you use EVCC for dynamic solar charging or home load-balancing, let EVCC handle all measurements and setpoint modulations via software, without wiring the physical TIC to the station.
 
+> [!NOTE]
+> **Custom Firmware (`V00.X.X`) Exception:**  
+> With a custom firmware (`V00.X.X`), it is possible to keep the physical Linky TIC wired while using EVCC (or Home Assistant) by setting **`TICMode:4` (`telemetry_only`)**. This dedicated mode disables the ATmega's internal shedding and HC/HP gating while continuing to expose live Linky telemetry via `TICInfo?` / MQTT / REST.
+
 ---
 
 ## 5. Charge Control Strategies & State Machine Interventions
