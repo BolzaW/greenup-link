@@ -342,7 +342,7 @@ Pistes et idées d'exploration pour les versions futures :
 ## 🧩 Écosystème
 
 - **`greenup-link`** *(ce dépôt)* : Passerelle de supervision sur Raspberry Pi (API REST, interface Web, MQTT, EVCC, Home Assistant). Il est totalement indépendant et fonctionne nativement avec les firmwares officiels Legrand (`V01.X.X`).
-- **[`greenup-flash`](https://github.com/BolzaW/greenup-flash)** : Utilitaire de sauvegarde, patch sans binaire propriétaire et flashage sécurisé pour la carte de puissance ATmega2560.
+- **[`greenup-flash`](https://github.com/BolzaW/greenup-flash)** : Utilitaire de sauvegarde, patch sans binaire propriétaire et flashage sécurisé pour la carte de puissance ATmega2560. C'est **l'outil officiellement supporté et recommandé** par le projet pour flasher les versions de firmware custom en toute sécurité.
 
 > [!NOTE]
 > **À propos de `greenup-flash` & du Firmware Custom (`V00.X.X`) :** `greenup-flash` reste **entièrement optionnel**. Toutefois, si vous flashez un firmware custom (`V00.X.X`) pour débloquer la **TIC Standard (9600 bauds)**, le **plancher PWM à 6,0 A**, la **consigne au `0,1 A`**, **`TICMode`** et **`TICInfo?`**, Green'Up Link le supporte nativement en activant `[station] custom_firmware = true` dans `greenup.toml` (voir [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
