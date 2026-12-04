@@ -176,10 +176,14 @@ French Linky meters can operate in two distinct transmission modes:
 - **TIC Standard (9600 bauds, 7E1)**: The modernized protocol format with expanded telemetry fields.
 
 > [!CAUTION]
-> **TIC Standard is NOT Supported by the Firmware:**  
-> Despite the presence of code routines inside the ATmega firmware intended to parse 9600-baud Standard frames, **the ATmega firmware does not work reliably with TIC Standard**. Demodulator framing and timing errors prevent proper decoding.  
+> **TIC Standard is NOT Supported by the Official Firmware:**  
+> Despite the presence of code routines inside the ATmega firmware intended to parse 9600-baud Standard frames, **the official Legrand ATmega firmware does not work reliably with TIC Standard**. Demodulator framing and timing errors prevent proper decoding.  
 > Legrand customer support officially states that **TIC Standard is unsupported and will not be fixed**.  
-> If you connect a Linky meter directly to the station, **the Linky meter must be configured in Historical Mode (`TIC Historique` at 1200 bauds)**.
+> If you connect a Linky meter directly to a station running stock firmware, **the Linky meter must be configured in Historical Mode (`TIC Historique` at 1200 bauds)**.
+
+> [!NOTE]
+> **Custom Firmware (`V00.X.X`) Exception:**  
+> Community-patched custom firmwares (`V00.X.X`, configured with `[station] custom_firmware = true`) fix 9600-baud **TIC Standard** decoding on the ATmega and expose `TICMode:X` (including read-only telemetry mode) and `TICInfo?`. See **[Custom Firmware Serial Protocol](CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)**.
 
 ### 4.4 How TIC Modifies State Machine Behavior
 Connecting an active TIC Historique signal directly alters the ATmega's internal finite-state machine:
