@@ -500,6 +500,23 @@ async function fetchInfo() {
         }
 
         window.customFirmwareActive = station.custom_firmware_active === true;
+        const hdrCustomFw = document.getElementById('hdrCustomFwBadge');
+        const sysCustomFwRow = document.getElementById('sysCustomFwRow');
+        const sysCustomFwAbout = document.getElementById('sysCustomFwAbout');
+        const aboutText = station.custom_firmware_about || '';
+        if (hdrCustomFw) {
+            hdrCustomFw.classList.toggle('hidden', !window.customFirmwareActive);
+            if (aboutText) {
+                hdrCustomFw.title = aboutText;
+            }
+        }
+        if (sysCustomFwRow) {
+            sysCustomFwRow.classList.toggle('hidden', !window.customFirmwareActive);
+        }
+        if (sysCustomFwAbout) {
+            sysCustomFwAbout.classList.toggle('hidden', !window.customFirmwareActive || !aboutText);
+            sysCustomFwAbout.innerText = aboutText;
+        }
 
         if (station.capabilities && station.capabilities.is_known && station.capabilities.has_tic) {
             window.stationCapabilities = station.capabilities;
