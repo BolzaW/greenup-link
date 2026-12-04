@@ -533,7 +533,13 @@ impl AppState {
         }
 
         if should_auto_start_tic {
-            match check_tic_eligibility(self) {
+            if self.is_custom_firmware_active() {
+                logger::debug(
+                    "SERIAL",
+                    "Skipping automatic TICTM:1 detection: custom firmware active (using TICInfo?)",
+                );
+            } else {
+                match check_tic_eligibility(self) {
                 Ok(()) => {
                     logger::debug(
                         "SERIAL",
@@ -569,6 +575,7 @@ impl AppState {
                     );
                 }
                 Err(_) => {}
+                }
             }
         }
     }

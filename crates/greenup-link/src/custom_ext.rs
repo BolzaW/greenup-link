@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use greenup_driver::{logger, AtmegaRawState};
 use greenup_protocol::custom::{
-    CustomCommand, CustomFirmwareSpec, TicOperatingMode,
+    CustomCommand, CustomFirmwareSpec, TicFrameMode, TicOperatingMode,
 };
 use greenup_protocol::{Command, MAX_CURRENT_AMPS};
 
@@ -91,6 +91,21 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
             tel.custom_tic_mode = Some(mode);
         }
         if let Some(ref tic_info) = custom.tic_info {
+            match tic_info.mode {
+                TicFrameMode::Standard => {
+                    tel.tic_mode = "9600".to_string();
+                    tel.tic_active = true;
+                }
+                TicFrameMode::Historique => {
+                    tel.tic_mode = "1200".to_string();
+                    tel.tic_active = true;
+                }
+                TicFrameMode::Aucun => {
+                    tel.tic_mode = "0".to_string();
+                    tel.tic_active = false;
+                }
+                TicFrameMode::Other(_) => {}
+            }
             tel.custom_tic_info = Some(tic_info.clone());
         }
         if let Some(cc_f) = custom.cc_f {
@@ -372,5 +387,30 @@ mod tests {
         assert_eq!(snap.connectors[0].control.setpoint_amps_f, Some(8.7));
         assert_eq!(snap.connectors[0].grid.operating_mode, Some(TicOperatingMode::TelemetryOnly));
         assert!(snap.connectors[0].grid.telemetry.is_some());
+        assert!(snap.connectors[0].grid.tic_connected);
+        assert_eq!(snap.connectors[0].grid.tic_mode, "standard");
+        assert_eq!(snap.connectors[0].grid.tic_baud_rate, Some(9600));
+    }
+
+    #[tokio::test]
+    async fn test_custom_firmware_skips_tictm_at_startup() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+
+        state.driver.update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("Reference:059007"));
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&parse_line("State:A"));
+            raw.apply_event(&parse_line("Initialized:1"));
+        });
+        state.sync_from_driver();
+
+        let mut sent = Vec::new();
+        while let Ok(cmd) = rx.try_recv() {
+            sent.push(cmd);
+        }
+        assert!(!sent.contains(&Command::SetTicTestMode(true)), "TICTM:1 must not be sent in custom mode");
     }
 }

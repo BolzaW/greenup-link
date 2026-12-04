@@ -643,6 +643,17 @@ async fn refresh_tic(
     if let Err(res) = check_serial_connected(&state) {
         return res;
     }
+    state.sync_from_driver();
+    if state.is_custom_firmware_active() {
+        logger::debug("API", &format!("Manual TIC refresh (TICInfo?) on Side {}", state.side()));
+        return match crate::custom_ext::pull_tic_info(&state).await {
+            Ok(()) => (StatusCode::OK, Json(json!({"status": "success", "message": "TICInfo? query sent"}))),
+            Err(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": "Serial communication error"})),
+            ),
+        };
+    }
     logger::log("API", &format!("Manual TIC detection request (TICTM:1) on Side {}", state.side()));
     match crate::station::start_tic_detection(&state).await {
         Ok(()) => (StatusCode::OK, Json(json!({"status": "success", "message": "TIC detection started"}))),
