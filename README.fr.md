@@ -34,8 +34,6 @@ Il communique avec la carte de puissance de la borne via un câble USB interne e
 - Le **support d'OverlayFS sur Raspberry Pi** grâce à des options de stockage configurables (`max_sessions = 0`, `log_retention_days = 0`, `log_level = "WARN"`) supprimant les écritures sur disque pour éviter de saturer la RAM en mode système en lecture seule.
 - Le **support optionnel des firmwares custom** (`custom_firmware = true` + `V00.X.X` via `greenup-flash`) : débloque la télémétrie **TIC Standard** (`TICInfo?`, `TICMode:0..4`), un **plancher PWM à 6,0 A** et la modulation au **0,1 A**, tout en préservant intégralement la compatibilité stock Legrand lorsqu'il est désactivé (voir [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
 
-*(Expérimental / Démonstrateur)* : Un module `greenup-everest` autonome est également proposé à titre de démonstrateur expérimental pour interfacer la borne avec le framework open-source EVerest via MQTT (il ne constitue pas le cœur du projet ; voir également le projet [evorada/everest-greenup](https://github.com/evorada/everest-greenup)).
-
 > [!NOTE]
 > **Applications mobiles & Interface Bluetooth :**
 > Green'Up Link ne remplace **pas** les applications mobiles officielles Legrand (**EV Charge Light** ou la nouvelle génération **EV Charge** sortie début 2026), qui communiquent directement avec la borne en Bluetooth. Si vous utilisez l'une de ces applications mobiles et ne savez pas si votre borne est équipée du kit de communication, c'est que vous ne le possédez très probablement pas : le kit de communication IP (référence 059056) est en effet un accessoire vendu en option.

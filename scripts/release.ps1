@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # Green'Up Link - Interactive Release & Version Bump Script
 # ==============================================================================
 # Usage: .\scripts\release.ps1
@@ -41,7 +41,7 @@ function Set-ProjectVersion([string]$NewVersion) {
         $lockContent = [System.IO.File]::ReadAllText($cargoLockPath)
         $lockContent = [regex]::Replace(
             $lockContent,
-            '(?m)(name\s*=\s*"greenup-(?:driver|everest|link|protocol|simulator)"\r?\nversion\s*=\s*)"[^"]+"',
+            '(?m)(name\s*=\s*"greenup-(?:driver|link|protocol|simulator)"\r?\nversion\s*=\s*)"[^"]+"',
             "`${1}`"$NewVersion`""
         )
         [System.IO.File]::WriteAllText($cargoLockPath, $lockContent, $utf8NoBom)
