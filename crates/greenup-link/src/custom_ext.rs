@@ -56,6 +56,7 @@ pub fn handle_software_version(state: &AppState, version: &str) -> bool {
             if !state.sniffer_mode() {
                 let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetAbout));
                 let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicMode));
+                let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicInfo));
             }
         }
         true
@@ -91,6 +92,10 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
             tel.custom_tic_mode = Some(mode);
         }
         if let Some(ref tic_info) = custom.tic_info {
+            if custom.tic_info_updates_count != tel.last_tic_info_seq {
+                tel.last_tic_info_seq = custom.tic_info_updates_count;
+                tel.last_tic_info_at = Some(std::time::Instant::now());
+            }
             match tic_info.mode {
                 TicFrameMode::Standard => {
                     tel.tic_mode = "9600".to_string();
@@ -238,7 +243,11 @@ pub async fn send_current_limit(
     }
 }
 
-/// Sends `TICMode:<0..4>` to the ATmega (only when custom firmware is active).
+/// Freshness window for `TICInfo?` pull requests (30 seconds).
+pub const TIC_INFO_CACHE_TTL_SECS: u64 = 30;
+
+/// Sends `TICMode:<0..4>` to the ATmega (only when custom firmware is active)
+/// and invalidates the `TICInfo?` freshness cache.
 pub async fn set_tic_mode(
     state: &AppState,
     mode: TicOperatingMode,
@@ -252,6 +261,9 @@ pub async fn set_tic_mode(
     if !state.is_serial_connected() {
         return Err(CustomActionError::SerialDisconnected);
     }
+    if let Ok(mut tel) = state.telemetry.lock() {
+        tel.last_tic_info_at = None;
+    }
     state
         .serial_tx
         .send(Command::Custom(CustomCommand::SetTicMode(mode)))
@@ -259,8 +271,10 @@ pub async fn set_tic_mode(
         .map_err(|_| CustomActionError::SerialSendFailed)
 }
 
-/// Sends `TICInfo?` to the ATmega (only when custom firmware is active).
-pub async fn pull_tic_info(state: &AppState) -> Result<(), CustomActionError> {
+/// Sends `TICInfo?` to the ATmega (only when custom firmware is active)
+/// if cached TIC data is missing or older than [`TIC_INFO_CACHE_TTL_SECS`] (30s).
+/// Returns `Ok(true)` if `TICInfo?` was sent, `Ok(false)` if served from fresh cache.
+pub async fn pull_tic_info(state: &AppState) -> Result<bool, CustomActionError> {
     if !state.is_custom_firmware_active() {
         return Err(CustomActionError::NotActive);
     }
@@ -270,11 +284,21 @@ pub async fn pull_tic_info(state: &AppState) -> Result<(), CustomActionError> {
     if !state.is_serial_connected() {
         return Err(CustomActionError::SerialDisconnected);
     }
+    let is_fresh = state
+        .telemetry
+        .lock()
+        .ok()
+        .and_then(|tel| tel.last_tic_info_at)
+        .is_some_and(|t| t.elapsed() < Duration::from_secs(TIC_INFO_CACHE_TTL_SECS));
+    if is_fresh {
+        return Ok(false);
+    }
     state
         .serial_tx
         .send(Command::Custom(CustomCommand::GetTicInfo))
         .await
-        .map_err(|_| CustomActionError::SerialSendFailed)
+        .map_err(|_| CustomActionError::SerialSendFailed)?;
+    Ok(true)
 }
 
 /// Spawns a periodic 10s poller for `TICInfo?` on points running a custom firmware.
@@ -365,10 +389,10 @@ mod tests {
         assert!(state.driver.allows_custom_firmware());
         assert_eq!(min_allowed_amps(&state), 6);
 
-        // Initial handshake queries queued
+        // Initial handshake queries queued (including TICInfo? regardless of auto_pull_tic)
         assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetAbout));
         assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetTicMode));
-        assert!(rx.try_recv().is_err(), "TICInfo? must not be auto-polled unless auto_pull_tic = true");
+        assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetTicInfo));
 
         // Float CC modulation (0.1A)
         let (amps_u8, amps_f) = send_current_limit(&state, 8.7).await.unwrap();
@@ -412,5 +436,36 @@ mod tests {
             sent.push(cmd);
         }
         assert!(!sent.contains(&Command::SetTicTestMode(true)), "TICTM:1 must not be sent in custom mode");
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicInfo)), "TICInfo? must be sent at startup in custom mode");
+    }
+
+    #[tokio::test]
+    async fn test_pull_tic_info_30s_cache_and_mode_invalidation() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+        state.driver.update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&parse_line("TICInfo:STANDARD;URMS1:230"));
+        });
+        state.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        // Freshly received (< 30s) -> pull_tic_info returns Ok(false) and sends nothing
+        assert_eq!(pull_tic_info(&state).await, Ok(false));
+        assert!(rx.try_recv().is_err());
+
+        // Changing TICMode invalidates the freshness cache
+        set_tic_mode(&state, TicOperatingMode::Normal).await.unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Command::Custom(CustomCommand::SetTicMode(TicOperatingMode::Normal))
+        );
+        assert_eq!(pull_tic_info(&state).await, Ok(true));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Command::Custom(CustomCommand::GetTicInfo)
+        );
     }
 }

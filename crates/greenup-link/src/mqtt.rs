@@ -1015,11 +1015,20 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
         MqttCommand::PullTicInfo { side } => {
             let point = station.get_point(Some(side));
             point.sync_from_driver();
-            if let Err(err) = crate::custom_ext::pull_tic_info(&point).await {
-                logger::warn(
-                    "MQTT",
-                    &format!("Side {}: Failed to pull TICInfo via MQTT: {:?}", side, err),
-                );
+            match crate::custom_ext::pull_tic_info(&point).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    logger::debug(
+                        "MQTT",
+                        &format!("Side {}: Skipping TICInfo? pull (cached data < 30s)", side),
+                    );
+                }
+                Err(err) => {
+                    logger::warn(
+                        "MQTT",
+                        &format!("Side {}: Failed to pull TICInfo via MQTT: {:?}", side, err),
+                    );
+                }
             }
         }
         MqttCommand::SetVoltage { side, voltage, ttl_seconds } => {

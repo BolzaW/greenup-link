@@ -647,7 +647,8 @@ async fn refresh_tic(
     if state.is_custom_firmware_active() {
         logger::debug("API", &format!("Manual TIC refresh (TICInfo?) on Side {}", state.side()));
         return match crate::custom_ext::pull_tic_info(&state).await {
-            Ok(()) => (StatusCode::OK, Json(json!({"status": "success", "message": "TICInfo? query sent"}))),
+            Ok(true) => (StatusCode::OK, Json(json!({"status": "success", "message": "TICInfo? query sent"}))),
+            Ok(false) => (StatusCode::OK, Json(json!({"status": "success", "cached": true, "message": "TICInfo cache is fresh (< 30s)"}))),
             Err(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"error": "Serial communication error"})),
@@ -768,9 +769,13 @@ async fn pull_tic_info_handler(
     let state = station.get_point(query.side);
     state.sync_from_driver();
     match crate::custom_ext::pull_tic_info(&state).await {
-        Ok(()) => (
+        Ok(true) => (
             StatusCode::OK,
             Json(json!({"status": "success", "message": "TICInfo? query sent"})),
+        ),
+        Ok(false) => (
+            StatusCode::OK,
+            Json(json!({"status": "success", "cached": true, "message": "TICInfo cache is fresh (< 30s)"})),
         ),
         Err(crate::custom_ext::CustomActionError::NotActive) => (
             StatusCode::FORBIDDEN,

@@ -97,6 +97,10 @@ pub struct Telemetry {
     #[serde(skip)]
     pub custom_tic_info: Option<TicInfoData>,
     #[serde(skip)]
+    pub last_tic_info_seq: u64,
+    #[serde(skip)]
+    pub last_tic_info_at: Option<std::time::Instant>,
+    #[serde(skip)]
     pub last_power_update: Option<std::time::Instant>,
 }
 
@@ -138,6 +142,8 @@ impl Default for Telemetry {
             custom_cc_f: None,
             custom_tic_mode: None,
             custom_tic_info: None,
+            last_tic_info_seq: 0,
+            last_tic_info_at: None,
             last_power_update: None,
         }
     }
