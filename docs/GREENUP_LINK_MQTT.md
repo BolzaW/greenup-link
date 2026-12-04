@@ -14,7 +14,8 @@ Green'up Link features a built-in, fully autonomous **MQTT 3.1.1 client** design
 - **Hardware Protection & Safety**:
   - Respects **Sniffer Mode**: all TX control commands are rejected if passive monitoring is enabled.
   - EEPROM Wear Protection: dynamic current modulation uses volatile `CC:XX` in RAM (zero EEPROM writes), while `CCEl` is enforced at `32A` so it never silently caps charging.
-  - Range validation on current (7–32A, or 13–32A in three-phase) and voltage (100–300V).
+  - Range validation on current (7–32A, or 13–32A in three-phase on stock firmware; 6.0–32.0A with 0.1A resolution on custom firmware) and voltage (100–300V).
+- **Isolated Custom Firmware Support (`[station] custom_firmware = true`)**: When enabled and a `V00.X.X` custom firmware is detected, optional `operating_mode` and dynamic Linky TIC telemetry topics (`.../grid/tic/<key>`) + Home Assistant Auto-Discovery entities are exposed. When `custom_firmware = false` (default) or on stock `V01.X.X` boards, **zero** custom topics or entities are emitted.
 
 ---
 
@@ -127,7 +128,8 @@ All published telemetry topics have `retain: true` enabled.
 | :--- | :--- | :--- | :--- |
 | `<base>/connector/<id>/control/charge` | - | `ON` / `OFF` | Master charge authorization switch state |
 | `<base>/connector/<id>/control/setpoint_amps` | A | `16` | Current setpoint configured (`CC`) |
-| `<base>/connector/<id>/control/min_allowed_amps` | A | `7` | Minimum allowed current (Legrand standard: 7A) |
+| `<base>/connector/<id>/control/setpoint_amps_f` *(Custom FW only)* | A | `8.7` | 0.1 A floating-point current setpoint (`CC`) |
+| `<base>/connector/<id>/control/min_allowed_amps` | A | `7` | Minimum allowed current (`7` / `13` in Stock; `6` in Custom FW) |
 | `<base>/connector/<id>/control/max_hardware_amps` | A | `32` | Maximum hardware capacity of the station |
 
 #### Linky TIC Grid Status (`.../grid/...`)
@@ -136,6 +138,9 @@ All published telemetry topics have `retain: true` enabled.
 | :--- | :--- | :--- |
 | `<base>/connector/<id>/grid/tic_connected` | `true` / `false` | Linky TIC module connected |
 | `<base>/connector/<id>/grid/tic_mode` | `standard`, `historic`, `none` | TIC baud rate mode (9600, 1200, none) |
+| `<base>/connector/<id>/grid/operating_mode` *(Custom FW only)* | `telemetry_only` | Active TIC operating mode (`disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only`) |
+| `<base>/connector/<id>/grid/tic/mode` *(Custom FW only)* | `standard` | Frame mode reported by `TICInfo?` (`aucun`, `historique`, `standard`) |
+| `<base>/connector/<id>/grid/tic/<key>` *(Custom FW only)* | `227`, `HEURE PLEINE` | Dynamic Linky TIC register values in lowercase (only present keys are published, e.g. `urms1`, `irms1`, `sinsts`, `east`, `ltarf`, `papp`, `base`, `ptec`) |
 
 #### Charging Session History (`.../session/...`)
 
@@ -176,11 +181,21 @@ Publishing to these topics allows external systems to pilot the charging station
 
 **Topic**: `<base>/connector/<id>/control/setpoint_amps/set`
 
-- **Payload**: numeric string between `7` and `32` (e.g. `16`, `16.7`, `24`). Decimal numbers are automatically rounded to the nearest integer.
+- **Payload**:
+  - **Stock Firmware**: numeric string between `7` and `32` (`13`–`32` in three-phase). Decimal numbers are automatically rounded to the nearest integer (`CC:XX`).
+  - **Custom Firmware (`custom_firmware = true` + `V00.X.X`)**: numeric string between `6.0` and `32.0` (both single and three-phase) with `0.1 A` resolution (`CC:XX.X`).
 - **Behavior**:
-  - Sends `CC:XX` (volatile supervisor register in RAM) so frequent solar/load-balancing updates never wear out the ATmega2560 EEPROM (~100,000-cycle limit on `CCEl:XX`).
+  - Sends `CC` (volatile supervisor register in RAM) so frequent solar/load-balancing updates never wear out the ATmega2560 EEPROM (~100,000-cycle limit on `CCEl:XX`).
   - In active charging states (`C`, `D`, `E`, `I`), the ATmega immediately applies `min(CCS, CCCa, CCEl, CC, CCTIC)` to the PWM; outside those states, the value takes effect as soon as charging starts.
-  - Rejects commands outside 7–32A (or 13–32A on three-phase stations).
+
+### 4.3 Linky TIC Control *(Custom Firmware only)*
+
+These topics are ignored unless `[station] custom_firmware = true` and a `V00.X.X` firmware is active:
+
+- **Set TIC Operating Mode**: `<base>/connector/<id>/grid/operating_mode/set`
+  - **Payload**: `0..4` or `disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only` (sends `TICMode:X`).
+- **Pull TIC Telemetry**: `<base>/connector/<id>/grid/tic/pull/set`
+  - **Payload**: any non-empty payload (e.g. `1`) — triggers an immediate `TICInfo?` query and republishes `<base>/connector/<id>/grid/tic/...`.
 
 ### 4.4 External Grid Voltage Injection
 
@@ -226,8 +241,13 @@ The device is automatically grouped under **Settings > Devices & Services > MQTT
    - `Session Active` (icon: `mdi:progress-clock`)
 3. **Controls (Switches & Numbers)**:
    - `Charge` Switch (`ON` / `OFF`)
-   - `Current Setpoint` Number Slider (7A – 32A, step 1A)
-4. **Station Level Controls**:
+   - `Current Setpoint` Number Slider (`7A–32A` / `13A–32A` step `1A` in Stock; `6A–32A` step `0.1A` in Custom FW)
+4. **Custom Firmware Entities *(only when `custom_firmware = true` + `V00.X.X`)* **:
+   - `TIC Operating Mode` Select (`disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only`)
+   - `TIC Pull` Button (triggers `TICInfo?`)
+   - `TIC Frame Mode` Sensor (`aucun`, `historique`, `standard`)
+   - Dynamic TIC Register Sensors (created automatically for every present register: `URMS1..3` in `V`, `IRMS1..3`/`IINST*`/`ISOUSC`/`ADPS` in `A`, `SINST*`/`PAPP` in `VA`, `PREF` in `kVA`, `EAST`/`EAIT`/`EASF*`/`BASE`/`HCHC`/`HCHP` in `Wh`, plus text registers like `LTARF`, `STGE`, `PTEC`, `DEMAIN`, `NTARF`)
+5. **Station Level Controls**:
    - `Station Total Power` (W)
    - `Grid Voltage Injection` Number (100V – 300V, step 0.5V)
    - `Station Sniffer Mode` Binary Sensor

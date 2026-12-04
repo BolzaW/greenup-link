@@ -1,6 +1,7 @@
 # Legrand Serial Protocol (Green'up Power Board) — Complete Reference
 
 > **Firmware Reference:** Microchip / Atmel **ATmega2560** running official Legrand firmware (`V01.19.02`, `V01.18.04`, `V01.17.77`).  
+> **Custom Firmware Annex:** For `V00.X.X` custom firmware extensions (`About?`, `TICMode?`, `TICMode:X`, `TICInfo?`, float `CC`), see **[Custom Firmware Serial Protocol](CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)**.  
 > **Physical Interface:** `USART1` at **115200 bauds, 8 data bits, no parity, 1 stop bit (8N1)**.  
 > **Framing:** All commands sent to the power board must be terminated with a Carriage Return character (`\r`, ASCII `0x0D`). Line feed (`\n`) is ignored. Responses from the ATmega are terminated by `\r\n` (CRLF).  
 >

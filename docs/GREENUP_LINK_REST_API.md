@@ -45,11 +45,14 @@ Three standard authentication methods are supported simultaneously against the s
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/api/charge` | Control charge state, authorization, sockets, overrides, unlock, and sleep (`enable`, `disable`, `authorize`, `suspend`, `start_session`, `stop_session`, etc.) |
-| `POST` | `/api/current/:amps` | Current limit (`CC:XX`, RAM-only, 7A to 32A) |
+| `POST` | `/api/current/:amps` | Current limit (`CC:XX`, RAM-only; `7A–32A` / `13A–32A` 3P in Stock, `6.0A–32.0A` 0.1A step in Custom FW) |
 | `POST` | `/api/voltage` | Inject external grid voltage (`{"voltage": 230.0}`) |
 | `POST` | `/api/init` | Relaunch startup sequence |
 | `POST` | `/api/reset` | ATmega board hardware restart (`Reset`) |
-| `POST` | `/api/tic/refresh` | TIC detection (only in `State:A`) |
+| `POST` | `/api/tic/refresh` | Stock: TIC speed detection (`TICTM:1`, `State:A` only). Custom FW: pulls `TICInfo?` in any state |
+| `GET` | `/api/tic/info` | **[Custom FW only]** Read high-level Linky TIC telemetry & operating mode (`403` in Stock) |
+| `POST` | `/api/tic/info` | **[Custom FW only]** Trigger an immediate `TICInfo?` pull (`403` in Stock) |
+| `POST` | `/api/tic/mode` | **[Custom FW only]** Set Linky TIC operating mode `0..4` (`TICMode:X`, `403` in Stock) |
 | `POST` | `/api/update/check` | Manually check GitHub for a newer Green'Up Link release (30s cooldown) |
 | `POST` | `/api/bluetooth` | Enable / disable Bluetooth |
 | `POST` | `/api/command` | Raw serial command (debug, strictly guarded) |
@@ -435,13 +438,14 @@ Three standard authentication methods are supported simultaneously against the s
 - **URL**: `/api/current/:amps`
 - **Method**: `POST`
 - **Query Parameter**: `side` (optional, `1` or `2`)
-- **URL Parameter**: `:amps` (numeric, integer or decimal between **7** and **32**; decimal numbers such as `16.7` are automatically rounded to the nearest integer, e.g. `17`).
-- **Description**: Sets the current limit target via `CC:XX` (volatile supervisor register in RAM). In active charging states (`C`, `D`, `E`, `I`), the ATmega immediately recalculates the Control Pilot PWM using `min(CCS, CCCa, CCEl, CC, CCTIC)`.
-- **Security & EEPROM Protection**: The API rejects any value outside `[7, 32]` with a `400` error (7A floor in single-phase, 13A floor in three-phase to avoid hardware PWM `E:0010` trips). Using `CC:XX` instead of `CCEl:XX` is a deliberate hardware-protection choice: `CCEl:XX` writes to EEPROM on every value change, which would wear out the ATmega2560's ~100,000-cycle EEPROM under frequent solar modulation (e.g. EVCC). `CC:XX` is 100% RAM-based (zero EEPROM wear) while preserving all ATmega safeguards (`CCCa`, `CCTIC`, `CCS`), and `greenup-link` separately ensures `CCEl` remains non-limiting at `32A`.
+- **URL Parameter**: `:amps` (numeric, integer or decimal).
+  - **Stock Firmware**: `7` to `32` A in single-phase (`13` to `32` A in three-phase); decimal numbers such as `16.7` are automatically rounded to the nearest integer (`CC:17`).
+  - **Custom Firmware (`custom_firmware = true` + `V00.X.X`)**: `6.0` to `32.0` A (both single-phase and three-phase) with `0.1 A` resolution (`CC:08.7`, `CC:25.6`).
+- **Description**: Sets the current limit target via `CC` (volatile supervisor register in RAM). In active charging states (`C`, `D`, `E`, `I`), the ATmega immediately recalculates the Control Pilot PWM using `min(CCS, CCCa, CCEl, CC, CCTIC)`.
+- **Security & EEPROM Protection**: The API rejects any value outside the active floor/ceiling (`[7, 32]` / `[13, 32]` in stock, `[6.0, 32.0]` in custom) with a `400` error. Using `CC` instead of `CCEl:XX` is a deliberate hardware-protection choice: `CCEl:XX` writes to EEPROM on every value change, which would wear out the ATmega2560's ~100,000-cycle EEPROM under frequent solar modulation (e.g. EVCC). `CC` is 100% RAM-based (zero EEPROM wear) while preserving all ATmega safeguards (`CCCa`, `CCTIC`, `CCS`), and `greenup-link` separately ensures `CCEl` remains non-limiting at `32A`.
 - **Typical Response**:
-  ```json
-  { "status": "success", "message": "Current limit set to 16A" }
-  ```
+  - Stock: `{ "status": "success", "message": "Current limit set to 16A" }`
+  - Custom FW: `{ "status": "success", "message": "Current limit set to 8.7A", "amps": 9, "amps_f": 8.7 }`
 
 ---
 
@@ -487,18 +491,59 @@ Three standard authentication methods are supported simultaneously against the s
 
 ---
 
-### 12. Start TIC (Linky) detection
+### 12. Start TIC (Linky) detection / refresh
 - **URL**: `/api/tic/refresh`
 - **Method**: `POST`
 - **Query Parameter**: `side` (optional, `1` or `2`)
-- **Description**: Starts customer tele-information (TIC) speed detection. The server sends `TICTM:1`, parses the return (e.g. `TICTestB:9600`), updates `tic_mode`, then disables test mode with `TICTM:0`.
-- **Security**: Detection is only allowed if the station is idle (`State:A`). In any other state, **nothing is sent to the station** and the API responds `400`:
-  ```json
-  { "error": "TIC detection can only be done when the station is free (State:A). Current state: M" }
-  ```
+- **Behavior**:
+  - **Stock Firmware**: Starts customer tele-information (TIC) speed detection (`TICTM:1` -> `TICTestB:` -> `TICTM:0`). Only allowed when the station is idle (`State:A`); otherwise returns `400`:
+    ```json
+    { "error": "TIC detection can only be done when the station is free (State:A). Current state: M" }
+    ```
+  - **Custom Firmware (`custom_firmware = true` + `V00.X.X`)**: Sends `TICInfo?` directly (allowed in **any** state; `State:A` is not required).
 - **Typical Response (Success)**:
+  - Stock: `{ "status": "success", "message": "TIC detection started" }`
+  - Custom FW: `{ "status": "success", "message": "TICInfo? query sent" }`
+
+---
+
+### 12a. Read or pull Linky TIC telemetry *(Custom Firmware only)*
+- **URL**: `/api/tic/info`
+- **Method**: `GET` (read cached model) or `POST` (trigger immediate `TICInfo?` query)
+- **Query Parameter**: `side` (optional, `1` or `2`)
+- **Stock Guard**: Returns `403 Forbidden` if `[station] custom_firmware = false` or if the connected board is running an official Legrand firmware (`V01.X.X`).
+- **Typical `GET` Response (`200 OK`)**:
   ```json
-  { "status": "success", "message": "TIC detection started" }
+  {
+    "operating_mode": "telemetry_only",
+    "telemetry": {
+      "mode": "standard",
+      "fields": {
+        "URMS1": 227,
+        "IRMS1": 2,
+        "PREF": 6,
+        "SINSTS": 520,
+        "EAST": 52776847,
+        "LTARF": "HEURE PLEINE"
+      }
+    }
+  }
+  ```
+
+---
+
+### 12b-custom. Set Linky TIC operating mode *(Custom Firmware only)*
+- **URL**: `/api/tic/mode`
+- **Method**: `POST`
+- **Query Parameter**: `side` (optional, `1` or `2`)
+- **Body (JSON)**: Accepts numeric code (`0..4`) or string (`"disabled"`, `"normal"`, `"shed_only"`, `"hc_hp_only"`, `"telemetry_only"`):
+  ```json
+  { "mode": 4 }
+  ```
+- **Stock Guard**: Returns `403 Forbidden` if `[station] custom_firmware = false` or if the connected board is running an official Legrand firmware.
+- **Typical Response (`200 OK`)**:
+  ```json
+  { "status": "success", "operating_mode": "telemetry_only", "code": 4 }
   ```
 
 ---
