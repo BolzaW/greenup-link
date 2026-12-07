@@ -176,6 +176,8 @@ pub enum ProtocolEvent {
     MeterPower(f32),
     /// `Default:<cmd>` – Unrecognized or malformed command rejected by ATmega.
     CommandNotUnderstood(String),
+    /// Isolated custom-firmware event (`V00.X.X`).
+    Custom(crate::custom::CustomEvent),
     /// Unrecognized frame.
     Unknown(String),
 }
@@ -548,6 +550,10 @@ pub fn parse_line(line: &str) -> ProtocolEvent {
         if let Ok(w) = val.trim().parse::<f32>() {
             return ProtocolEvent::MeterPower(w);
         }
+    }
+
+    if let Some(custom_evt) = crate::custom::parse_custom_line(trimmed) {
+        return ProtocolEvent::Custom(custom_evt);
     }
     if let Some(cmd) = trimmed.strip_prefix("Default:") {
         return ProtocolEvent::CommandNotUnderstood(cmd.trim().to_string());

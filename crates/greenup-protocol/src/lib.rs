@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod custom;
 pub mod parser;
 
 pub use commands::{

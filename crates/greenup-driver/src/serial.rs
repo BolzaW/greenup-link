@@ -95,6 +95,12 @@ pub fn discover_candidate_ports(
     (port1, port2)
 }
 
+/// Hardware safety interlock: prevents sending any `Command::Custom(...)`
+/// unless `allow_custom_firmware` is explicitly armed on the driver handle.
+pub fn is_command_allowed(driver: &DriverHandle, cmd: &Command) -> bool {
+    !matches!(cmd, Command::Custom(_)) || driver.allows_custom_firmware()
+}
+
 /// Spawns a new low-level USB serial driver thread for the given port and returns its [`SharedDriver`] handle.
 /// Can be called at startup for Point 1, and dynamically by `greenup-link` when initializing a 2nd USB port.
 pub fn spawn_port(side: u8, sniffer_mode: bool, options: SerialOptions) -> SharedDriver {
@@ -550,6 +556,14 @@ pub fn run_serial_loop_with_options(
                             cmd.as_frame()
                         ),
                     );
+                } else if !is_command_allowed(&driver, &cmd) {
+                    logger::warn(
+                        "SERIAL",
+                        &format!(
+                            "Custom command {} blocked: custom_firmware support is disabled",
+                            cmd.as_frame()
+                        ),
+                    );
                 } else {
                     send_command_sync(&mut port, &driver, &internal_rx, &is_running, cmd);
                 }
@@ -925,6 +939,14 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
                     ),
                 );
             }
+            ProtocolEvent::Custom(greenup_protocol::custom::CustomEvent::TicModeError) => {
+                logger::log_with_level_side(
+                    "SERIAL",
+                    Some(side),
+                    logger::LogLevel::Warn,
+                    "Custom command TICMode rejected by station (TICMode:NOK)",
+                );
+            }
             ProtocolEvent::Unknown(raw_text) => {
                 logger::log_with_level_side(
                     "SERIAL",
@@ -1130,5 +1152,27 @@ mod tests {
         parse_incoming_line("EM:XX0", &sniff_driver);
         assert_eq!(sniff_driver.get_raw_state().em.as_deref(), Some("XX0"));
         assert!(rx_sniff.try_recv().is_err());
+    }
+
+    #[test]
+    fn test_custom_command_hardware_guard() {
+        let (tx, _rx) = tokio::sync::mpsc::channel(10);
+        let driver = Arc::new(DriverHandle::new_with_side(1, tx));
+        let custom_cmd = Command::Custom(greenup_protocol::custom::CustomCommand::GetTicInfo);
+        let stock_cmd = Command::GetState;
+
+        // Default: custom commands blocked, stock commands allowed
+        assert!(!driver.allows_custom_firmware());
+        assert!(!is_command_allowed(&driver, &custom_cmd));
+        assert!(is_command_allowed(&driver, &stock_cmd));
+
+        // Armed: both allowed
+        driver.set_allow_custom_firmware(true);
+        assert!(is_command_allowed(&driver, &custom_cmd));
+        assert!(is_command_allowed(&driver, &stock_cmd));
+
+        // Disarmed again: custom blocked
+        driver.set_allow_custom_firmware(false);
+        assert!(!is_command_allowed(&driver, &custom_cmd));
     }
 }
