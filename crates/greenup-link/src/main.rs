@@ -17,6 +17,8 @@ use station::{AppState, StationManager};
 fn spawn_supervised_point(
     side: u8,
     sniffer_mode: bool,
+    custom_firmware: bool,
+    local_override_disable_lock_secs: i64,
     port_name: String,
     watchdog_timeout_secs: u64,
     link_version: &str,
@@ -32,6 +34,8 @@ fn spawn_supervised_point(
         },
     );
     let app_state = Arc::new(AppState::from_driver(driver, link_version));
+    app_state.set_local_override_disable_lock_secs(local_override_disable_lock_secs);
+    app_state.set_custom_firmware_enabled(custom_firmware);
     app_state.start_driver_watcher();
     app_state
 }
@@ -242,6 +246,8 @@ async fn main() {
     let app_state_1 = spawn_supervised_point(
         1,
         app_config.station.sniffer_mode,
+        app_config.station.custom_firmware,
+        app_config.station.local_override_disable_lock_secs,
         port1_name,
         app_config.serial.watchdog_timeout_secs,
         pkg_version,
@@ -259,6 +265,8 @@ async fn main() {
             let app_state_2 = spawn_supervised_point(
                 2,
                 app_config.station.sniffer_mode,
+                app_config.station.custom_firmware,
+                app_config.station.local_override_disable_lock_secs,
                 port2_candidate,
                 app_config.serial.watchdog_timeout_secs,
                 pkg_version,

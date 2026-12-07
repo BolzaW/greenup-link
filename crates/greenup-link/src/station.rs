@@ -136,8 +136,7 @@ impl AppState {
     /// Interprets a low-level [`DriverSnapshot`] (`AtmegaRawState` + `UsbLinkState`) into
     /// high-level [`BoardInfo`], [`Telemetry`], power/energy integration, and session events.
     pub fn apply_driver_snapshot(&self, snap: &DriverSnapshot) {
-        let mut should_auto_start_tic = false;
-        let mut should_query_cau = false;
+        let mut should_run_post_init = false;
         let mut state_transition: Option<(u8, String, String)> = None;
 
         {
@@ -207,7 +206,6 @@ impl AppState {
             if let Some(ref v) = raw.software_version {
                 crate::custom_ext::handle_software_version(self, v);
             }
-            crate::custom_ext::sync_custom_raw_state(self, raw);
 
             // 3. Update Telemetry, State transitions, Power/Energy, and Sessions
             let mut should_clear_raw_em_derogation = false;
@@ -528,7 +526,7 @@ impl AppState {
                 }
             }
 
-            // 4. High-level automatic TIC detection & safe CAU? check after driver init completes
+            // 4. High-level post-init checks (safe CAU? + TIC refresh/detection) after driver init completes
             if !usb.init_completed {
                 cursor.auto_tic_triggered = false;
             } else if usb.init_completed
@@ -536,20 +534,13 @@ impl AppState {
                 && !usb.sniffer_mode
             {
                 cursor.auto_tic_triggered = true;
-                should_auto_start_tic = true;
-                let is_active_session_state = matches!(
-                    raw.state.as_deref(),
-                    Some("C") | Some("D") | Some("E") | Some("F") | Some("G") | Some("H") | Some("I")
-                );
-                let tic_detected = raw
-                    .tic_test_b
-                    .as_deref()
-                    .is_some_and(|b| !b.is_empty() && b != "0");
-                if raw.cau.is_none() && !is_active_session_state && !tic_detected {
-                    should_query_cau = true;
-                }
+                should_run_post_init = true;
             }
         }
+
+        // Sync custom firmware telemetry AFTER stock telemetry block so `TICInfo` is authoritative
+        // over stock `TICTestB`/`TICTM` fields when custom firmware is active.
+        crate::custom_ext::sync_custom_raw_state(self, &snap.atmega);
 
         if let Some((side, prev_state, new_state)) = state_transition {
             let status = self.to_connector_data().status;
@@ -564,59 +555,8 @@ impl AppState {
             );
         }
 
-        if should_query_cau {
-            logger::debug(
-                "SERIAL",
-                "Querying CAU? after init sequence (no active charge in progress)",
-            );
-            let _ = self.serial_tx.try_send(Command::GetChargeAuthorization);
-        }
-
-        if should_auto_start_tic {
-            if self.is_custom_firmware_active() {
-                logger::debug(
-                    "SERIAL",
-                    "Skipping automatic TICTM:1 detection: custom firmware active (using TICInfo?)",
-                );
-            } else {
-                match check_tic_eligibility(self) {
-                Ok(()) => {
-                    logger::debug(
-                        "SERIAL",
-                        "Starting automatic TIC detection after init sequence (Hardware compatible & State:A)",
-                    );
-                    if let Ok(mut tel) = self.telemetry.lock() {
-                        tel.tic_mode = "detecting".to_string();
-                    }
-                    let _ = self
-                        .driver
-                        .try_send_command(Command::SetTicTestMode(true));
-                    if let Ok(mut tic) = self.driver.tic_detection.lock() {
-                        tic.is_active = true;
-                        tic.zero_count = 0;
-                    }
-                    self.driver.update_raw(|raw| {
-                        raw.tic_tm = Some(true);
-                    });
-                }
-                Err(TicStartError::NotSupported) => {
-                    logger::log(
-                        "SERIAL",
-                        "Skipping automatic TIC detection: hardware model does not support TIC",
-                    );
-                }
-                Err(TicStartError::NotInStateA(ref current_state)) => {
-                    logger::log(
-                        "SERIAL",
-                        &format!(
-                            "Skipping automatic TIC detection: charging station not free (State: {})",
-                            current_state
-                        ),
-                    );
-                }
-                Err(_) => {}
-                }
-            }
+        if should_run_post_init {
+            run_post_init_checks(self, false);
         }
     }
 
@@ -654,7 +594,11 @@ impl AppState {
             .map(|i| i.software_version.clone())
             .unwrap_or_default();
         if !sw.is_empty() {
-            crate::custom_ext::handle_software_version(self, &sw);
+            let was_active = self.is_custom_firmware_active();
+            let now_active = crate::custom_ext::handle_software_version(self, &sw);
+            if !was_active && now_active && self.driver.get_usb_state().init_completed {
+                crate::custom_ext::queue_custom_init_queries(self);
+            }
         } else if !enabled {
             self.driver.set_allow_custom_firmware(false);
         }
@@ -831,22 +775,97 @@ pub async fn start_tic_detection(state: &SharedState) -> Result<(), TicStartErro
     greenup_driver::start_tic_detection(&state.driver).await
 }
 
+/// Factorized post-initialization checks shared by:
+/// 1. Driver startup and USB reconnection (`apply_driver_snapshot` when `init_completed` becomes `true`),
+/// 2. Manual re-initialization (`POST /api/init` -> [`trigger_init_sequence`]).
+///
+/// Steps performed (skipped in sniffer mode):
+/// - Safely queries `CAU?` when no active session is in progress and no TIC is detected.
+/// - Refreshes Linky TIC state:
+///   - Custom firmware active: sends `About?`, `TICMode?`, and `TICInfo?` (never `TICTM:1`).
+///   - Stock firmware: starts `TICTM:1` detection if hardware supports TIC and station is in `State:A`.
+pub fn run_post_init_checks(state: &AppState, force_cau_query: bool) {
+    if state.sniffer_mode() {
+        return;
+    }
+
+    let raw = state.driver.get_raw_state();
+    let is_active_session_state = matches!(
+        raw.state.as_deref(),
+        Some("C") | Some("D") | Some("E") | Some("F") | Some("G") | Some("H") | Some("I")
+    );
+    let tic_detected = state.is_tic_active()
+        || raw
+            .tic_test_b
+            .as_deref()
+            .is_some_and(|b| !b.is_empty() && b != "0");
+
+    if !is_active_session_state && !tic_detected && (force_cau_query || raw.cau.is_none()) {
+        logger::debug(
+            "SERIAL",
+            "Querying CAU? after init sequence (no active charge in progress)",
+        );
+        let _ = state.serial_tx.try_send(Command::GetChargeAuthorization);
+    }
+
+    if state.is_custom_firmware_active() {
+        logger::debug(
+            "SERIAL",
+            "Custom firmware active: querying About?, TICMode?, TICInfo? after init (skipping TICTM:1)",
+        );
+        crate::custom_ext::queue_custom_init_queries(state);
+        return;
+    }
+
+    match check_tic_eligibility(state) {
+        Ok(()) => {
+            logger::debug(
+                "SERIAL",
+                "Starting automatic TIC detection after init sequence (Hardware compatible & State:A)",
+            );
+            if let Ok(mut tel) = state.telemetry.lock() {
+                tel.tic_mode = "detecting".to_string();
+            }
+            state.driver.update_raw(|raw| {
+                if raw.state.is_none() {
+                    raw.state = Some("A".to_string());
+                }
+                raw.tic_tm = Some(true);
+            });
+            if let Ok(mut tic) = state.driver.tic_detection.lock() {
+                tic.is_active = true;
+                tic.zero_count = 0;
+            }
+            let _ = state
+                .driver
+                .try_send_command(Command::SetTicTestMode(true));
+        }
+        Err(TicStartError::NotSupported) => {
+            logger::log(
+                "SERIAL",
+                "Skipping automatic TIC detection: hardware model does not support TIC",
+            );
+        }
+        Err(TicStartError::NotInStateA(ref current_state)) => {
+            logger::log(
+                "SERIAL",
+                &format!(
+                    "Skipping automatic TIC detection: charging station not free (State: {})",
+                    current_state
+                ),
+            );
+        }
+        Err(_) => {}
+    }
+}
+
 /// High-level initialization sequence: runs the low-level driver handshake + startup queries,
-/// safely queries `CAU?` when no active charge is in progress, and initiates TIC detection
-/// if the station hardware model supports TIC and is in `State:A`.
+/// then delegates to [`run_post_init_checks`] for safe `CAU?` and stock (`TICTM:1`) vs
+/// custom (`About?`, `TICMode?`, `TICInfo?`) TIC refresh.
 pub async fn trigger_init_sequence(state: &SharedState) {
     greenup_driver::trigger_init_sequence(&state.driver).await;
-    if !state.sniffer_mode() {
-        let is_charging = state
-            .telemetry
-            .lock()
-            .map(|t| matches!(t.greenup_state.as_str(), "D" | "E" | "G" | "H"))
-            .unwrap_or(false);
-        if !is_charging {
-            let _ = state.serial_tx.send(Command::GetChargeAuthorization).await;
-        }
-    }
-    let _ = start_tic_detection(state).await;
+    state.sync_from_driver();
+    run_post_init_checks(state, true);
 }
 
 /// Supported charge and actuator control actions exposed via REST (`POST /api/charge`)
@@ -1276,6 +1295,9 @@ impl StationManager {
                             let app_state_2 = Arc::new(AppState::from_driver(driver2, &link_version));
                             app_state_2.set_local_override_disable_lock_secs(
                                 station.point1.local_override_disable_lock_secs.load(Ordering::Relaxed),
+                            );
+                            app_state_2.set_custom_firmware_enabled(
+                                station.point1.custom_firmware_enabled(),
                             );
                             app_state_2.start_driver_watcher();
                             station.attach_point2(app_state_2);
