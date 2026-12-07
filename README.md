@@ -32,6 +32,7 @@ It communicates with the charging station's power board via an internal USB cabl
 - Native **MQTT client** with **Home Assistant MQTT Auto-Discovery**: instant plug-and-play integration with sensors, switches, current sliders, and Energy Dashboard without any manual YAML configuration (see [Home Assistant Integration Guide](docs/HOME_ASSISTANT_INTEGRATION.md) and [MQTT Guide](docs/GREENUP_LINK_MQTT.md)).
 - Full compatibility with **EVCC** via MQTT or HTTP REST for solar smart charging and dynamic load balancing (see [EVCC Integration Guide](docs/EVCC_INTEGRATION.md)).
 - **Raspberry Pi OverlayFS support** out of the box through configurable storage options (`max_sessions = 0`, `log_retention_days = 0`, `log_level = "WARN"`) that completely prevent disk writes and avoid RAM saturation on read-only systems.
+- **Optional custom firmware support** (`custom_firmware = true` + `V00.X.X` via `greenup-flash`): unlocks native Linky **TIC Standard** telemetry (`TICInfo?`, `TICMode:0..4`), a **6.0 A PWM floor**, and **0.1 A** current modulation while keeping stock Legrand compatibility 100% intact when disabled (see [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
 
 *(Experimental / PoC)*: A standalone `greenup-everest` module is included as an experimental proof of concept to interface with the open-source EVerest framework via MQTT (not the core focus of this project; see also [evorada/everest-greenup](https://github.com/evorada/everest-greenup)).
 
@@ -339,6 +340,16 @@ Potential ideas and exploration tracks for future releases:
 - **Automated Energy Reports & Cost Accounting**: Periodic charging summaries with cost calculation based on peak/off-peak Linky electricity tariffs, exportable in PDF/CSV format.
 - **Autonomous Dynamic Solar Charging**: Internal rule-based solar diversion engine directly consuming household smart meter or inverter data, as an alternative to external EMS tools like EVCC.
 - **Exploratory Power Board Research**: Ongoing research on ATmega2560 firmware capabilities and advanced telemetry.
+
+---
+
+## 🧩 Ecosystem
+
+- **`greenup-link`** *(this repo)*: Raspberry Pi supervision gateway (REST API, Web UI, MQTT, EVCC, Home Assistant). It is fully independent and works out-of-the-box with official Legrand ATmega2560 firmwares (`V01.X.X`).
+- **[`greenup-flash`](https://github.com/BolzaW/greenup-flash)**: Safe backup, zero-proprietary-bytes patching, and flashing utility for the ATmega2560 power board. It is the **officially supported and recommended tool** by this project to flash custom firmware versions safely.
+
+> [!NOTE]
+> **About `greenup-flash` & Custom Firmware (`V00.X.X`):** `greenup-flash` is **entirely optional**. However, if you choose to flash a community-patched custom firmware (`V00.X.X`) to unlock **TIC Standard (9600 bps)**, **6.0 A PWM floor**, **`0.1 A` current setpoints**, **`TICMode`**, and **`TICInfo?`**, Green'Up Link natively supports it when `[station] custom_firmware = true` is enabled in `greenup.toml` (see [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
 
 ---
 

@@ -16,10 +16,8 @@ use serde_json::json;
 use axum::extract::Query;
 use greenup_driver::logger;
 use greenup_driver::serial::TicStartError;
-use greenup_protocol::{Command, MAX_CURRENT_AMPS};
+use greenup_protocol::Command;
 
-/// Safety floor enforced by Green'Up Link (protocol minimum is 6A; 7A adds a 1A margin).
-const SAFE_MIN_CURRENT_AMPS: u8 = 7;
 use crate::station::{SharedState, SharedStation};
 
 use std::sync::Arc;
@@ -93,6 +91,8 @@ pub fn build_router(station: SharedStation, config: HttpConfig) -> Router {
         .route("/api/init", post(init_sequence))
         .route("/api/reset", post(reset_board))
         .route("/api/tic/refresh", post(refresh_tic))
+        .route("/api/tic/mode", post(set_tic_mode_handler))
+        .route("/api/tic/info", get(get_tic_info_handler).post(pull_tic_info_handler))
         .route("/api/update/check", post(check_updates_handler))
         .route("/api/bluetooth", post(set_bluetooth))
         .route("/api/command", post(send_raw_command))
@@ -498,69 +498,32 @@ async fn set_current(
     if let Err(res) = check_serial_connected(&state) {
         return res;
     }
-    let is_three_phase = state
-        .info
-        .lock()
-        .ok()
-        .and_then(|i| i.capabilities.as_ref().map(|c| c.phases == 3))
-        .unwrap_or(false);
-    let min_amps = if is_three_phase { 13 } else { SAFE_MIN_CURRENT_AMPS };
-
-    let rounded = amps.round();
-    let validated_amps = if rounded.is_finite() && (0.0..=255.0).contains(&rounded) {
-        let a = rounded as u8;
-        if a >= min_amps {
-            Command::set_current_limit(a).ok().map(|_| a)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    let validated_amps = match validated_amps {
-        Some(a) => a,
-        None => {
-            logger::log("API", &format!("Rejecting out of bounds current: {:.2}A", amps));
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"error": format!(
-                    "Current must be between {} and {} Amps",
-                    min_amps, MAX_CURRENT_AMPS
-                )})),
-            );
-        }
-    };
-
-    if (amps - validated_amps as f64).abs() > 0.01 {
-        logger::debug(
-            "API",
-            &format!("Current limit setpoint {:.2}A rounded to {}A", amps, validated_amps),
-        );
-    }
-
     state.sync_from_driver();
-    logger::debug(
-        "API",
-        &format!(
-            "Current limit modification → {}A (sending CC:{:02})",
-            validated_amps, validated_amps
+    match crate::custom_ext::send_current_limit(&state, amps).await {
+        Ok((validated_amps, Some(amps_f))) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "success",
+                "message": format!("Current limit set to {:.1}A", amps_f),
+                "amps": validated_amps,
+                "amps_f": amps_f
+            })),
         ),
-    );
-    if state.serial_tx.send(Command::SetDirectCurrentLimit(validated_amps)).await.is_ok() {
-        state.set_desired_limit_amps(validated_amps as u32);
-        (
+        Ok((validated_amps, None)) => (
             StatusCode::OK,
             Json(json!({
                 "status": "success",
                 "message": format!("Current limit set to {}A", validated_amps)
             })),
-        )
-    } else {
-        (
+        ),
+        Err(err_msg) if err_msg == "Serial communication error" => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": "Internal error: Failed to communicate with serial thread"})),
-        )
+        ),
+        Err(err_msg) => {
+            logger::log("API", &format!("Rejecting out of bounds current: {:.2}A", amps));
+            (StatusCode::BAD_REQUEST, Json(json!({"error": err_msg})))
+        }
     }
 }
 
@@ -680,6 +643,18 @@ async fn refresh_tic(
     if let Err(res) = check_serial_connected(&state) {
         return res;
     }
+    state.sync_from_driver();
+    if state.is_custom_firmware_active() {
+        logger::debug("API", &format!("Manual TIC refresh (TICInfo?) on Side {}", state.side()));
+        return match crate::custom_ext::pull_tic_info(&state).await {
+            Ok(true) => (StatusCode::OK, Json(json!({"status": "success", "message": "TICInfo? query sent"}))),
+            Ok(false) => (StatusCode::OK, Json(json!({"status": "success", "cached": true, "message": "TICInfo cache is fresh (< 30s)"}))),
+            Err(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": "Serial communication error"})),
+            ),
+        };
+    }
     logger::log("API", &format!("Manual TIC detection request (TICTM:1) on Side {}", state.side()));
     match crate::station::start_tic_detection(&state).await {
         Ok(()) => (StatusCode::OK, Json(json!({"status": "success", "message": "TIC detection started"}))),
@@ -692,6 +667,129 @@ async fn refresh_tic(
             Json(json!({"error": format!("TIC detection can only be done when the charging station is free (State:A). Current state: {}", current)})),
         ),
         Err(TicStartError::Serial) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "Serial communication error"})),
+        ),
+    }
+}
+
+#[derive(serde::Deserialize, Debug, Clone)]
+struct SetTicModePayload {
+    mode: serde_json::Value,
+}
+
+fn parse_tic_mode_value(val: &serde_json::Value) -> Option<greenup_protocol::custom::TicOperatingMode> {
+    if let Some(n) = val.as_u64() {
+        return u8::try_from(n)
+            .ok()
+            .and_then(greenup_protocol::custom::TicOperatingMode::from_code);
+    }
+    if let Some(s) = val.as_str() {
+        return greenup_protocol::custom::TicOperatingMode::from_str_loose(s);
+    }
+    None
+}
+
+/// POST /api/tic/mode (custom firmware only)
+async fn set_tic_mode_handler(
+    State(station): State<SharedStation>,
+    Query(query): Query<SideQuery>,
+    Json(payload): Json<SetTicModePayload>,
+) -> impl IntoResponse {
+    let state = station.get_point(query.side);
+    state.sync_from_driver();
+    if !state.is_custom_firmware_active() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "Custom firmware support is not active on this station"})),
+        );
+    }
+    let Some(mode) = parse_tic_mode_value(&payload.mode) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Invalid TIC operating mode (expected 0..4 or disabled/normal/shed_only/hc_hp_only/telemetry_only)"})),
+        );
+    };
+    match crate::custom_ext::set_tic_mode(&state, mode).await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "success",
+                "operating_mode": mode,
+                "code": mode.code()
+            })),
+        ),
+        Err(crate::custom_ext::CustomActionError::SnifferMode) => (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "Station is operating in Sniffer mode"})),
+        ),
+        Err(crate::custom_ext::CustomActionError::SerialDisconnected) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "USB serial link disconnected"})),
+        ),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "Serial communication error"})),
+        ),
+    }
+}
+
+/// GET /api/tic/info (custom firmware only)
+async fn get_tic_info_handler(
+    State(station): State<SharedStation>,
+    Query(query): Query<SideQuery>,
+) -> impl IntoResponse {
+    let state = station.get_point(query.side);
+    state.sync_from_driver();
+    if !state.is_custom_firmware_active() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "Custom firmware support is not active on this station"})),
+        );
+    }
+    let (operating_mode, telemetry) = if let Ok(tel) = state.telemetry.lock() {
+        (tel.custom_tic_mode, tel.custom_tic_info.clone())
+    } else {
+        (None, None)
+    };
+    (
+        StatusCode::OK,
+        Json(json!({
+            "operating_mode": operating_mode,
+            "telemetry": telemetry
+        })),
+    )
+}
+
+/// POST /api/tic/info (custom firmware only - triggers immediate TICInfo? pull)
+async fn pull_tic_info_handler(
+    State(station): State<SharedStation>,
+    Query(query): Query<SideQuery>,
+) -> impl IntoResponse {
+    let state = station.get_point(query.side);
+    state.sync_from_driver();
+    match crate::custom_ext::pull_tic_info(&state).await {
+        Ok(true) => (
+            StatusCode::OK,
+            Json(json!({"status": "success", "message": "TICInfo? query sent"})),
+        ),
+        Ok(false) => (
+            StatusCode::OK,
+            Json(json!({"status": "success", "cached": true, "message": "TICInfo cache is fresh (< 30s)"})),
+        ),
+        Err(crate::custom_ext::CustomActionError::NotActive) => (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "Custom firmware support is not active on this station"})),
+        ),
+        Err(crate::custom_ext::CustomActionError::SnifferMode) => (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "Station is operating in Sniffer mode"})),
+        ),
+        Err(crate::custom_ext::CustomActionError::SerialDisconnected) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "USB serial link disconnected"})),
+        ),
+        Err(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": "Serial communication error"})),
         ),

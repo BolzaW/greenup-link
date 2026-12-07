@@ -49,6 +49,8 @@ pub struct AppState {
     /// Duration (in seconds) to ignore external `disable` commands during `local_override`.
     /// `-1` = locked until end of charge, `0` = disabled, `> 0` = grace period in seconds.
     pub local_override_disable_lock_secs: AtomicI64,
+    /// Configuration flag from `[station] custom_firmware` (default `false`).
+    pub custom_firmware_enabled: AtomicBool,
     /// High-level interpreted telemetry (power, energy, IEC/OCPP state, external voltage).
     pub telemetry: Mutex<Telemetry>,
     /// High-level board metadata and hardware capabilities deduced from `Reference:`.
@@ -100,6 +102,7 @@ impl AppState {
             side: AtomicU8::new(side),
             sniffer_mode: AtomicBool::new(sniffer_mode),
             local_override_disable_lock_secs: AtomicI64::new(30),
+            custom_firmware_enabled: AtomicBool::new(false),
             telemetry: Mutex::new(tel),
             info: Mutex::new(info),
             serial_tx,
@@ -200,6 +203,10 @@ impl AppState {
                     &info.reference,
                 );
             }
+            if let Some(ref v) = raw.software_version {
+                crate::custom_ext::handle_software_version(self, v);
+            }
+            crate::custom_ext::sync_custom_raw_state(self, raw);
 
             // 3. Update Telemetry, State transitions, Power/Energy, and Sessions
             let mut should_clear_raw_em_derogation = false;
@@ -526,7 +533,13 @@ impl AppState {
         }
 
         if should_auto_start_tic {
-            match check_tic_eligibility(self) {
+            if self.is_custom_firmware_active() {
+                logger::debug(
+                    "SERIAL",
+                    "Skipping automatic TICTM:1 detection: custom firmware active (using TICInfo?)",
+                );
+            } else {
+                match check_tic_eligibility(self) {
                 Ok(()) => {
                     logger::debug(
                         "SERIAL",
@@ -562,6 +575,7 @@ impl AppState {
                     );
                 }
                 Err(_) => {}
+                }
             }
         }
     }
@@ -587,6 +601,37 @@ impl AppState {
     /// Returns `true` if the station is operating in Sniffer mode (passive listen-only, zero TX).
     pub fn sniffer_mode(&self) -> bool {
         self.sniffer_mode.load(Ordering::Relaxed)
+    }
+
+    /// Enables or disables custom firmware detection/extensions (`[station] custom_firmware`).
+    pub fn set_custom_firmware_enabled(&self, enabled: bool) {
+        self.custom_firmware_enabled
+            .store(enabled, Ordering::Relaxed);
+        let sw = self
+            .info
+            .lock()
+            .ok()
+            .map(|i| i.software_version.clone())
+            .unwrap_or_default();
+        if !sw.is_empty() {
+            crate::custom_ext::handle_software_version(self, &sw);
+        } else if !enabled {
+            self.driver.set_allow_custom_firmware(false);
+        }
+    }
+
+    pub fn custom_firmware_enabled(&self) -> bool {
+        self.custom_firmware_enabled.load(Ordering::Relaxed)
+    }
+
+    pub fn is_custom_firmware_active(&self) -> bool {
+        self.custom_firmware_enabled()
+            && self
+                .info
+                .lock()
+                .ok()
+                .and_then(|i| i.custom_firmware_active)
+                .unwrap_or(false)
     }
 
     /// Returns `true` if an active TIC interface has been detected (baudrate `"1200"` or `"9600"`).
@@ -1120,6 +1165,7 @@ impl StationManager {
             .local_override_disable_lock_secs
             .load(Ordering::Relaxed);
         p2.set_local_override_disable_lock_secs(lock_secs);
+        p2.set_custom_firmware_enabled(self.point1.custom_firmware_enabled());
         let mut guard = self.point2.write().unwrap_or_else(|e| e.into_inner());
         *guard = Some(p2);
     }
@@ -1130,6 +1176,15 @@ impl StationManager {
         let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
         if let Some(ref p2) = *guard {
             p2.set_local_override_disable_lock_secs(secs);
+        }
+    }
+
+    /// Configures `custom_firmware` support on all active charge points.
+    pub fn set_custom_firmware_enabled(&self, enabled: bool) {
+        self.point1.set_custom_firmware_enabled(enabled);
+        let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref p2) = *guard {
+            p2.set_custom_firmware_enabled(enabled);
         }
     }
 
@@ -1332,6 +1387,8 @@ impl StationManager {
             mac_address: p1_info.mac_address.clone(),
             capabilities: p1_info.capabilities.clone(),
             board_code: p1_info.board_code.clone(),
+            custom_firmware_active: p1_info.custom_firmware_active,
+            custom_firmware_about: p1_info.custom_firmware_about.clone(),
             update: self.update_manager.snapshot(),
         };
 
@@ -1370,6 +1427,8 @@ impl StationManager {
             mac_address: info.mac_address.clone(),
             capabilities: info.capabilities.clone(),
             board_code: info.board_code.clone(),
+            custom_firmware_active: info.custom_firmware_active,
+            custom_firmware_about: info.custom_firmware_about.clone(),
             update: self.update_manager.snapshot(),
         }
     }

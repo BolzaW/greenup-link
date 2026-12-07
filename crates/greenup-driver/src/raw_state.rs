@@ -62,8 +62,14 @@ pub struct CustomRawState {
     pub tic_mode: Option<TicOperatingMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tic_info: Option<TicInfoData>,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub tic_info_updates_count: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cc_f: Option<f32>,
+}
+
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
 }
 
 /// Pure, raw register mirror of the ATmega2560 power board.
@@ -521,6 +527,7 @@ impl AtmegaRawState {
                 CustomEvent::TicInfo(info) => {
                     let c = self.custom.get_or_insert_with(CustomRawState::default);
                     c.tic_info = Some(info.clone());
+                    c.tic_info_updates_count = c.tic_info_updates_count.wrapping_add(1);
                     true
                 }
                 CustomEvent::FloatLimitAmps(amps) => {

@@ -200,6 +200,8 @@
     "tic_speed_label": "Detected speed:",
     "system_info_title": "System & Station Information",
     "greenup_link_version": "Green'Up Link Version",
+    "custom_firmware_label": "Custom Firmware",
+    "custom_firmware_active": "Active",
     "board_specs": "Station Board",
     "usb_link_title": "ATmega USB Serial Link",
     "serial_port": "Serial Port",

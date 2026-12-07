@@ -271,3 +271,9 @@ The ATmega2560 broadcasts asynchronous notifications on `TX1`:
 | `WT:<h>:<m>:<s>:CT:<h>:<m>:<s>:<EVplug\|DOMplug>:<HP_W>:<HC_W>:` | Charge Session End | **Session Ticket**: Summarizes Waiting Time (`WT`), Charging Time (`CT`), socket (`EVplug` or `DOMplug`), and average power in Watts during Peak (`HP`) and Off-Peak (`HC`) periods as determined by the physical Contact 1 input (not Linky TIC). |
 | `RFIDAF:<2\|3\|4>` / `OCPPStatus:<...>` / `OCPPPAC:<0\|1>` | OCPP / RFID Modes | Emitted only when RFID (`RFIDEOK`) or OCPP Cloud mode (`FM:6`) is active. |
 | `Freq:` / `Volt:` / `DLMCI:` / `Ener:` / `MP:` | External Modbus Meter | Emitted every second only when an external Modbus Energy Meter (`ModbusEMA:1`) is enabled and responding. |
+
+---
+
+## Appendix A. Custom Firmware Extensions
+
+For non-stock ATmega2560 custom firmware (`V00.X.X`) serial extensions (`About?`, `TICMode?`, `TICMode:X`, `TICInfo?`, 0.1 A floating-point `CC`, and 6.0 A 16-bit PWM floor), refer to **[Custom Firmware Serial Protocol](CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)**.

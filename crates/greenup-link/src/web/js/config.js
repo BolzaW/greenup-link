@@ -245,7 +245,7 @@ async function refreshTicFromConfig() {
         return;
     }
 
-    if (lastReportedState && lastReportedState !== 'A') {
+    if (!window.customFirmwareActive && lastReportedState && lastReportedState !== 'A') {
         if (feedback) {
             feedback.innerText = (typeof t === 'function' ? t('alert.tic_refresh_state_a') : "La borne doit être à l'état A (Libre) pour lancer une détection TIC.") || "La borne doit être à l'état A (Libre) pour lancer une détection TIC.";
             feedback.className = 'sys-feedback sys-feedback-error';

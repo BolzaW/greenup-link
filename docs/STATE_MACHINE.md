@@ -176,10 +176,14 @@ French Linky meters can operate in two distinct transmission modes:
 - **TIC Standard (9600 bauds, 7E1)**: The modernized protocol format with expanded telemetry fields.
 
 > [!CAUTION]
-> **TIC Standard is NOT Supported by the Firmware:**  
-> Despite the presence of code routines inside the ATmega firmware intended to parse 9600-baud Standard frames, **the ATmega firmware does not work reliably with TIC Standard**. Demodulator framing and timing errors prevent proper decoding.  
+> **TIC Standard is NOT Supported by the Official Firmware:**  
+> Despite the presence of code routines inside the ATmega firmware intended to parse 9600-baud Standard frames, **the official Legrand ATmega firmware does not work reliably with TIC Standard**. Demodulator framing and timing errors prevent proper decoding.  
 > Legrand customer support officially states that **TIC Standard is unsupported and will not be fixed**.  
-> If you connect a Linky meter directly to the station, **the Linky meter must be configured in Historical Mode (`TIC Historique` at 1200 bauds)**.
+> If you connect a Linky meter directly to a station running stock firmware, **the Linky meter must be configured in Historical Mode (`TIC Historique` at 1200 bauds)**.
+
+> [!NOTE]
+> **Custom Firmware (`V00.X.X`) Exception:**  
+> Community-patched custom firmwares (`V00.X.X`, configured with `[station] custom_firmware = true`) fix 9600-baud **TIC Standard** decoding on the ATmega and expose `TICMode:X` (including read-only telemetry mode) and `TICInfo?`. See **[Custom Firmware Serial Protocol](CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)**.
 
 ### 4.4 How TIC Modifies State Machine Behavior
 Connecting an active TIC Historique signal directly alters the ATmega's internal finite-state machine:
@@ -193,11 +197,19 @@ Field analysis reveals major architectural flaws in the native ATmega TIC load-s
 2. **10-Second Control Loop Latency**: The firmware recalculates the PWM setpoint only once every 10 seconds. When a heavy domestic load (such as an induction hob, kettle, or space heater) suddenly starts, the station cannot ramp down charging fast enough to avoid an impending trip.
 3. **Emergency Trip Guillotine & 10-Minute Penalty**: If available headroom drops below 8 A or the instantaneous overload reaches 125%, a fast-path watchdog aborts charging immediately without waiting for PWM ramping, opening the contactor directly. Worse, the station enforces a mandatory **10-minute timeout penalty** before allowing any retry!
 
+> [!NOTE]
+> **Custom Firmware (`V00.X.X`) Improvements:**  
+> These native load-shedding limitations have been fixed and improved in custom firmwares (`V00.X.X`), including removal of the 0.85 derating factor, proper shedding headroom calculation, and selectable TIC operating modes (`TICMode:0..4`). See **[Custom Firmware Serial Protocol](CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)**.
+
 ### 4.6 Caution: Mixing Physical TIC with External Software EMS (EVCC / HA)
 While running both the physical TIC link and an external energy management system (like EVCC or Home Assistant) is technically functional, **co-habitation is not recommended**:
 - The ATmega's internal 10-second TIC load-balancing loop and EVCC's dynamic control loop (`CCEl:XX`) operate concurrently without coordination.
 - Under fast solar fluctuations or large domestic load steps, having two independent controllers adjusting the current setpoint simultaneously can produce setpoint oscillations or unwanted charge interruptions.
 - **Recommendation:** If you use EVCC for dynamic solar charging or home load-balancing, let EVCC handle all measurements and setpoint modulations via software, without wiring the physical TIC to the station.
+
+> [!NOTE]
+> **Custom Firmware (`V00.X.X`) Exception:**  
+> With a custom firmware (`V00.X.X`), it is possible to keep the physical Linky TIC wired while using EVCC (or Home Assistant) by setting **`TICMode:4` (`telemetry_only`)**. This dedicated mode disables the ATmega's internal shedding and HC/HP gating while continuing to expose live Linky telemetry via `TICInfo?` / MQTT / REST.
 
 ---
 

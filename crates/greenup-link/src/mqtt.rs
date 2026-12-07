@@ -16,10 +16,8 @@ use std::time::{Duration, Instant};
 use tokio::time::sleep;
 
 use greenup_driver::logger;
-use greenup_protocol::{Command, MAX_CURRENT_AMPS};
+use greenup_protocol::custom::{TicFrameMode, TicOperatingMode, TicValue};
 
-/// Safety floor enforced by Green'Up Link (protocol minimum is 6A; 7A adds a 1A margin).
-const SAFE_MIN_CURRENT_AMPS: u8 = 7;
 use rumqttc::{AsyncClient, Event, LastWill, MqttOptions, Packet, QoS};
 
 use crate::config::MqttConfig;
@@ -40,6 +38,13 @@ pub enum MqttCommand {
         side: Option<u8>,
         voltage: f32,
         ttl_seconds: Option<u64>,
+    },
+    SetTicMode {
+        side: u8,
+        mode: String,
+    },
+    PullTicInfo {
+        side: u8,
     },
 }
 
@@ -134,6 +139,17 @@ pub fn parse_command_topic(
                 voltage: v,
                 ttl_seconds: ttl,
             })
+        }
+        ["connector", id_str, "grid", "operating_mode", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            Some(MqttCommand::SetTicMode {
+                side,
+                mode: payload.to_string(),
+            })
+        }
+        ["connector", id_str, "grid", "tic", "pull", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            Some(MqttCommand::PullTicInfo { side })
         }
         _ => None,
     }
@@ -372,6 +388,12 @@ pub fn generate_telemetry_topics(
             format!("{}/control/setpoint_amps", prefix),
             conn.control.setpoint_amps.to_string(),
         ));
+        if let Some(amps_f) = conn.control.setpoint_amps_f {
+            topics.push((
+                format!("{}/control/setpoint_amps_f", prefix),
+                format!("{:.1}", amps_f),
+            ));
+        }
         topics.push((
             format!("{}/control/applied_limit_amps", prefix),
             conn.control.applied_limit_amps.to_string(),
@@ -394,6 +416,32 @@ pub fn generate_telemetry_topics(
             format!("{}/grid/tic_mode", prefix),
             conn.grid.tic_mode.clone(),
         ));
+        if let Some(op_mode) = conn.grid.operating_mode {
+            topics.push((
+                format!("{}/grid/operating_mode", prefix),
+                op_mode.as_str().to_string(),
+            ));
+        }
+        if let Some(ref tic_info) = conn.grid.telemetry {
+            let frame_mode_str = match &tic_info.mode {
+                TicFrameMode::Aucun => "aucun".to_string(),
+                TicFrameMode::Historique => "historique".to_string(),
+                TicFrameMode::Standard => "standard".to_string(),
+                TicFrameMode::Other(s) => s.to_ascii_lowercase(),
+            };
+            topics.push((format!("{}/grid/tic/mode", prefix), frame_mode_str));
+            for (k, v) in &tic_info.fields {
+                let val_str = match v {
+                    TicValue::Int(i) => i.to_string(),
+                    TicValue::Float(f) => f.to_string(),
+                    TicValue::Text(s) => s.clone(),
+                };
+                topics.push((
+                    format!("{}/grid/tic/{}", prefix, k.to_ascii_lowercase()),
+                    val_str,
+                ));
+            }
+        }
 
         // Session
         let (active, duration, energy_wh) = match crate::session::get_active_session_id_for_side(conn.id) {
@@ -426,6 +474,26 @@ pub fn generate_telemetry_topics(
     }
 
     topics
+}
+
+/// Returns Home Assistant discovery metadata `(device_class, unit, state_class, icon)` for a TIC register.
+fn tic_ha_field_metadata(
+    key: &str,
+) -> (Option<&'static str>, Option<&'static str>, Option<&'static str>, &'static str) {
+    match key {
+        "URMS1" | "URMS2" | "URMS3" => (Some("voltage"), Some("V"), Some("measurement"), "mdi:sine-wave"),
+        "IRMS1" | "IRMS2" | "IRMS3" | "IINST" | "IINST2" | "IINST3" | "ISOUSC" | "ADPS" => {
+            (Some("current"), Some("A"), Some("measurement"), "mdi:current-ac")
+        }
+        "SINSTS" | "SINSTS1" | "SINSTS2" | "SINSTS3" | "SINSTI" | "PAPP" => {
+            (Some("apparent_power"), Some("VA"), Some("measurement"), "mdi:flash")
+        }
+        "PREF" => (Some("apparent_power"), Some("kVA"), Some("measurement"), "mdi:flash-outline"),
+        "EAST" | "EAIT" | "EASF01" | "EASF02" | "BASE" | "HCHC" | "HCHP" => {
+            (Some("energy"), Some("Wh"), Some("total_increasing"), "mdi:counter")
+        }
+        _ => (None, None, None, "mdi:meter-electric"),
+    }
 }
 
 /// Helper creating a Home Assistant discovery entity config.
@@ -748,16 +816,22 @@ pub fn generate_ha_discovery_payloads(
         configs.push((t, p.to_string()));
 
         // Current Setpoint Number
+        let min_amps = conn.control.min_allowed_amps;
         let max_amps = conn.control.max_hardware_amps.max(32);
+        let step = if snapshot.station.custom_firmware_active == Some(true) {
+            0.1
+        } else {
+            1.0
+        };
         let t = format!("homeassistant/number/greenup_{}/point_{}_setpoint/config", clean_serial, id);
         let p = serde_json::json!({
             "name": format!("{} Current Setpoint", point_label),
             "unique_id": format!("{}_point_{}_setpoint", clean_serial, id),
             "state_topic": format!("{}/control/setpoint_amps", prefix),
             "command_topic": format!("{}/control/setpoint_amps/set", prefix),
-            "min": 7,
+            "min": min_amps,
             "max": max_amps,
-            "step": 1,
+            "step": step,
             "unit_of_measurement": "A",
             "mode": "slider",
             "icon": "mdi:current-ac",
@@ -767,6 +841,92 @@ pub fn generate_ha_discovery_payloads(
             "device": device_obj,
         });
         configs.push((t, p.to_string()));
+
+        if snapshot.station.custom_firmware_active == Some(true) {
+            let t = format!(
+                "homeassistant/select/greenup_{}/point_{}_tic_operating_mode/config",
+                clean_serial, id
+            );
+            let p = serde_json::json!({
+                "name": format!("{} TIC Operating Mode", point_label),
+                "unique_id": format!("{}_point_{}_tic_operating_mode", clean_serial, id),
+                "state_topic": format!("{}/grid/operating_mode", prefix),
+                "command_topic": format!("{}/grid/operating_mode/set", prefix),
+                "options": ["disabled", "normal", "shed_only", "hc_hp_only", "telemetry_only"],
+                "icon": "mdi:meter-electric",
+                "availability_topic": availability_topic,
+                "payload_available": "online",
+                "payload_not_available": "offline",
+                "device": device_obj,
+            });
+            configs.push((t, p.to_string()));
+
+            let t = format!(
+                "homeassistant/button/greenup_{}/point_{}_tic_pull/config",
+                clean_serial, id
+            );
+            let p = serde_json::json!({
+                "name": format!("{} TIC Pull", point_label),
+                "unique_id": format!("{}_point_{}_tic_pull", clean_serial, id),
+                "command_topic": format!("{}/grid/tic/pull/set", prefix),
+                "payload_press": "1",
+                "icon": "mdi:refresh",
+                "availability_topic": availability_topic,
+                "payload_available": "online",
+                "payload_not_available": "offline",
+                "device": device_obj,
+            });
+            configs.push((t, p.to_string()));
+
+            if let Some(ref tic_info) = conn.grid.telemetry {
+                let t = format!(
+                    "homeassistant/sensor/greenup_{}/point_{}_tic_frame_mode/config",
+                    clean_serial, id
+                );
+                let p = serde_json::json!({
+                    "name": format!("{} TIC Frame Mode", point_label),
+                    "unique_id": format!("{}_point_{}_tic_frame_mode", clean_serial, id),
+                    "state_topic": format!("{}/grid/tic/mode", prefix),
+                    "icon": "mdi:meter-electric",
+                    "availability_topic": availability_topic,
+                    "payload_available": "online",
+                    "payload_not_available": "offline",
+                    "device": device_obj,
+                });
+                configs.push((t, p.to_string()));
+
+                for key in tic_info.fields.keys() {
+                    let key_lower = key.to_ascii_lowercase();
+                    let (dev_class, unit, state_class, icon) = tic_ha_field_metadata(key);
+                    let t = format!(
+                        "homeassistant/sensor/greenup_{}/point_{}_tic_{}/config",
+                        clean_serial, id, key_lower
+                    );
+                    let mut obj = serde_json::json!({
+                        "name": format!("{} TIC {}", point_label, key),
+                        "unique_id": format!("{}_point_{}_tic_{}", clean_serial, id, key_lower),
+                        "state_topic": format!("{}/grid/tic/{}", prefix, key_lower),
+                        "icon": icon,
+                        "availability_topic": availability_topic,
+                        "payload_available": "online",
+                        "payload_not_available": "offline",
+                        "device": device_obj,
+                    });
+                    if let Some(map) = obj.as_object_mut() {
+                        if let Some(dc) = dev_class {
+                            map.insert("device_class".to_string(), serde_json::json!(dc));
+                        }
+                        if let Some(u) = unit {
+                            map.insert("unit_of_measurement".to_string(), serde_json::json!(u));
+                        }
+                        if let Some(sc) = state_class {
+                            map.insert("state_class".to_string(), serde_json::json!(sc));
+                        }
+                    }
+                    configs.push((t, obj.to_string()));
+                }
+            }
+        }
     }
 
     configs
@@ -830,57 +990,45 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
                 return;
             }
 
-            let is_three_phase = point
-                .info
-                .lock()
-                .ok()
-                .and_then(|i| i.capabilities.as_ref().map(|c| c.phases == 3))
-                .unwrap_or(false);
-            let min_amps = if is_three_phase { 13 } else { SAFE_MIN_CURRENT_AMPS };
-
-            let rounded = amps.round();
-            let validated_amps = if rounded.is_finite() && (0.0..=255.0).contains(&rounded) {
-                let a = rounded as u8;
-                if a >= min_amps {
-                    Command::set_current_limit(a).ok().map(|_| a)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-
-            let validated_amps = match validated_amps {
-                Some(a) => a,
-                None => {
-                    logger::warn(
-                        "MQTT",
-                        &format!(
-                            "Rejecting out of bounds current: {:.2}A (allowed {}-{}A)",
-                            amps, min_amps, MAX_CURRENT_AMPS
-                        ),
-                    );
-                    return;
-                }
-            };
-
-            if (amps - validated_amps as f64).abs() > 0.01 {
-                logger::debug(
+            point.sync_from_driver();
+            if let Err(err_msg) = crate::custom_ext::send_current_limit(&point, amps).await {
+                logger::warn("MQTT", &format!("Side {}: {}", side, err_msg));
+            }
+        }
+        MqttCommand::SetTicMode { side, mode } => {
+            let point = station.get_point(Some(side));
+            point.sync_from_driver();
+            let Some(parsed_mode) = TicOperatingMode::from_str_loose(&mode) else {
+                logger::warn(
                     "MQTT",
-                    &format!("MQTT current limit {:.2}A rounded to {}A on Side {}", amps, validated_amps, side),
+                    &format!("Side {}: Invalid TIC operating mode '{}' via MQTT", side, mode),
+                );
+                return;
+            };
+            if let Err(err) = crate::custom_ext::set_tic_mode(&point, parsed_mode).await {
+                logger::warn(
+                    "MQTT",
+                    &format!("Side {}: Failed to set TIC operating mode via MQTT: {:?}", side, err),
                 );
             }
-
+        }
+        MqttCommand::PullTicInfo { side } => {
+            let point = station.get_point(Some(side));
             point.sync_from_driver();
-            logger::debug(
-                "MQTT",
-                &format!(
-                    "Current limit modification on Side {} → {}A (sending CC:{:02})",
-                    side, validated_amps, validated_amps
-                ),
-            );
-            if point.serial_tx.send(Command::SetDirectCurrentLimit(validated_amps)).await.is_ok() {
-                point.set_desired_limit_amps(validated_amps as u32);
+            match crate::custom_ext::pull_tic_info(&point).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    logger::debug(
+                        "MQTT",
+                        &format!("Side {}: Skipping TICInfo? pull (cached data < 30s)", side),
+                    );
+                }
+                Err(err) => {
+                    logger::warn(
+                        "MQTT",
+                        &format!("Side {}: Failed to pull TICInfo via MQTT: {:?}", side, err),
+                    );
+                }
             }
         }
         MqttCommand::SetVoltage { side, voltage, ttl_seconds } => {
@@ -1008,6 +1156,8 @@ async fn run_mqtt_loop(
                         format!("{}/connector/+/control/setpoint_amps/set", base_topic_el),
                         format!("{}/station/voltage/set", base_topic_el),
                         format!("{}/connector/+/meter/voltage_v/set", base_topic_el),
+                        format!("{}/connector/+/grid/operating_mode/set", base_topic_el),
+                        format!("{}/connector/+/grid/tic/pull/set", base_topic_el),
                     ];
                     for pattern in &cmd_patterns {
                         if let Err(e) = client_el.subscribe(pattern, QoS::AtLeastOnce).await {
@@ -1051,6 +1201,7 @@ async fn run_mqtt_loop(
     let mut last_published_topics: HashMap<String, String> = HashMap::new();
     let mut last_periodic_refresh = Instant::now();
     let mut last_ha_discovery_serial: Option<String> = None;
+    let mut last_ha_discovery_tic_keys: Vec<String> = Vec::new();
 
     // Periodic telemetry and Home Assistant discovery evaluation ticker
     let mut poll_interval = tokio::time::interval(Duration::from_millis(500));
@@ -1061,6 +1212,7 @@ async fn run_mqtt_loop(
         if reconnect_rx.try_recv().is_ok() {
             last_published_topics.clear();
             last_ha_discovery_serial = None;
+            last_ha_discovery_tic_keys.clear();
             last_periodic_refresh = Instant::now();
         }
 
@@ -1084,7 +1236,25 @@ async fn run_mqtt_loop(
             if !station_id_raw.is_empty() {
                 let clean_serial = sanitize_identifier(station_id_raw);
 
-                if last_ha_discovery_serial.as_deref() != Some(&clean_serial) {
+                let current_tic_keys: Vec<String> = if snapshot.station.custom_firmware_active == Some(true) {
+                    snapshot
+                        .connectors
+                        .iter()
+                        .flat_map(|c| {
+                            c.grid
+                                .telemetry
+                                .as_ref()
+                                .map(|t| t.fields.keys().map(|k| format!("{}:{}", c.id, k)).collect::<Vec<_>>())
+                                .unwrap_or_default()
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+
+                if last_ha_discovery_serial.as_deref() != Some(&clean_serial)
+                    || current_tic_keys != last_ha_discovery_tic_keys
+                {
                     logger::log(
                         "MQTT",
                         &format!(
@@ -1102,6 +1272,7 @@ async fn run_mqtt_loop(
                         }
                     }
                     last_ha_discovery_serial = Some(clean_serial);
+                    last_ha_discovery_tic_keys = current_tic_keys;
                 }
             }
         }
@@ -1237,6 +1408,8 @@ mod tests {
                 mac_address: Some("AA:BB:CC:DD:EE:FF".to_string()),
                 capabilities: None,
                 board_code: None,
+                custom_firmware_active: None,
+                custom_firmware_about: None,
                 update: crate::update::UpdateInfo::initial("0.5.0"),
             },
             connectors: vec![
@@ -1257,6 +1430,7 @@ mod tests {
                     },
                     control: ConnectorControl {
                         setpoint_amps: 16,
+                        setpoint_amps_f: None,
                         applied_limit_amps: 16,
                         min_allowed_amps: 7,
                         max_hardware_amps: 32,
@@ -1278,6 +1452,8 @@ mod tests {
                         tic_connected: false,
                         tic_mode: "none".to_string(),
                         tic_baud_rate: None,
+                        operating_mode: None,
+                        telemetry: None,
                     },
                 },
             ],
@@ -1322,6 +1498,8 @@ mod tests {
                 mac_address: None,
                 capabilities: None,
                 board_code: None,
+                custom_firmware_active: None,
+                custom_firmware_about: None,
                 update: crate::update::UpdateInfo::initial("0.5.0"),
             },
             connectors: vec![
@@ -1342,6 +1520,7 @@ mod tests {
                     },
                     control: ConnectorControl {
                         setpoint_amps: 16,
+                        setpoint_amps_f: None,
                         applied_limit_amps: 16,
                         min_allowed_amps: 7,
                         max_hardware_amps: 32,
@@ -1363,6 +1542,8 @@ mod tests {
                         tic_connected: false,
                         tic_mode: "none".to_string(),
                         tic_baud_rate: None,
+                        operating_mode: None,
+                        telemetry: None,
                     },
                 },
             ],
@@ -1421,6 +1602,8 @@ mod tests {
                 mac_address: None,
                 capabilities: None,
                 board_code: None,
+                custom_firmware_active: None,
+                custom_firmware_about: None,
                 update: crate::update::UpdateInfo::initial("0.5.0"),
             },
             connectors: vec![
@@ -1441,6 +1624,7 @@ mod tests {
                     },
                     control: ConnectorControl {
                         setpoint_amps: 16,
+                        setpoint_amps_f: None,
                         applied_limit_amps: 16,
                         min_allowed_amps: 7,
                         max_hardware_amps: 32,
@@ -1462,6 +1646,8 @@ mod tests {
                         tic_connected: false,
                         tic_mode: "none".to_string(),
                         tic_baud_rate: None,
+                        operating_mode: None,
+                        telemetry: None,
                     },
                 },
             ],
@@ -1474,5 +1660,137 @@ mod tests {
         assert!(power_cfg.0.starts_with("homeassistant/sensor/greenup_058001/"));
         assert!(power_cfg.1.contains("\"identifiers\":[\"greenup_058001\"]"));
         assert!(power_cfg.1.contains("\"model\":\"058001\""));
+    }
+
+    #[test]
+    fn test_custom_mqtt_topics_and_commands_isolated_from_stock() {
+        assert_eq!(
+            parse_command_topic(
+                "greenup",
+                "greenup/connector/1/grid/operating_mode/set",
+                "telemetry_only"
+            ),
+            Some(MqttCommand::SetTicMode {
+                side: 1,
+                mode: "telemetry_only".to_string(),
+            })
+        );
+        assert_eq!(
+            parse_command_topic("greenup", "greenup/connector/1/grid/tic/pull/set", "1"),
+            Some(MqttCommand::PullTicInfo { side: 1 })
+        );
+
+        let mut snap = StationSnapshot {
+            station: StationData {
+                vendor: "Legrand".to_string(),
+                model: "059001".to_string(),
+                serial_number: "TEST1234".to_string(),
+                hardware_version: "V1.0".to_string(),
+                firmware_version: "V01.19.02".to_string(),
+                link_version: "2.2.0".to_string(),
+                serial_connection: SerialConnection::default(),
+                is_dual: false,
+                available_connectors: vec![1],
+                production_date: None,
+                bluetooth_enabled: None,
+                mac_address: None,
+                capabilities: None,
+                board_code: None,
+                custom_firmware_active: None,
+                custom_firmware_about: None,
+                update: crate::update::UpdateInfo::initial("2.2.0"),
+            },
+            connectors: vec![ConnectorData {
+                id: 1,
+                status: ConnectorStatus {
+                    ocpp: OcppChargePointStatus::Available,
+                    iec: "A".to_string(),
+                    raw_code: "A".to_string(),
+                    active_socket: "none".to_string(),
+                    vehicle_connected: false,
+                    charging: false,
+                    session_stopped: false,
+                    charge_complete: false,
+                    local_override: false,
+                    error_code: String::new(),
+                    error_description: None,
+                },
+                control: ConnectorControl {
+                    setpoint_amps: 16,
+                    setpoint_amps_f: None,
+                    applied_limit_amps: 16,
+                    min_allowed_amps: 7,
+                    max_hardware_amps: 32,
+                    charge_authorized: true,
+                    local_override: false,
+                    pilot_voltage: None,
+                },
+                meter: ConnectorMeter {
+                    power_w: 0.0,
+                    energy_kwh: 0.0,
+                    energy_total_wh: 0.0,
+                    current_a: 0.0,
+                    voltage_v: 230.0,
+                    voltage_source: "default".to_string(),
+                    voltage_ttl_remaining_s: None,
+                    frequency_hz: 50.0,
+                },
+                grid: ConnectorGrid {
+                    tic_connected: true,
+                    tic_mode: "standard".to_string(),
+                    tic_baud_rate: Some(9600),
+                    operating_mode: None,
+                    telemetry: None,
+                },
+            }],
+        };
+
+        let stock_topics: HashMap<String, String> =
+            generate_telemetry_topics("greenup", &snap).into_iter().collect();
+        assert!(!stock_topics.keys().any(|k| k.contains("/grid/operating_mode")));
+        assert!(!stock_topics.keys().any(|k| k.contains("/grid/tic/")));
+
+        snap.station.custom_firmware_active = Some(true);
+        snap.connectors[0].control.setpoint_amps_f = Some(8.7);
+        snap.connectors[0].grid.operating_mode = Some(TicOperatingMode::TelemetryOnly);
+        snap.connectors[0].grid.telemetry =
+            greenup_protocol::custom::TicInfoData::parse("STANDARD;URMS1:227;LTARF:HEURE PLEINE");
+
+        let custom_topics: HashMap<String, String> =
+            generate_telemetry_topics("greenup", &snap).into_iter().collect();
+        assert_eq!(
+            custom_topics.get("greenup/connector/1/control/setpoint_amps_f").map(String::as_str),
+            Some("8.7")
+        );
+        assert_eq!(
+            custom_topics.get("greenup/connector/1/grid/operating_mode").map(String::as_str),
+            Some("telemetry_only")
+        );
+        assert_eq!(
+            custom_topics.get("greenup/connector/1/grid/tic/mode").map(String::as_str),
+            Some("standard")
+        );
+        assert_eq!(
+            custom_topics.get("greenup/connector/1/grid/tic/urms1").map(String::as_str),
+            Some("227")
+        );
+        assert_eq!(
+            custom_topics.get("greenup/connector/1/grid/tic/ltarf").map(String::as_str),
+            Some("HEURE PLEINE")
+        );
+
+        let ha_configs = generate_ha_discovery_payloads("greenup", &snap);
+        assert!(ha_configs
+            .iter()
+            .any(|(t, _)| t.contains("point_1_tic_operating_mode")));
+        assert!(ha_configs
+            .iter()
+            .any(|(t, _)| t.contains("point_1_tic_pull")));
+        let urms1_cfg = ha_configs
+            .iter()
+            .find(|(t, _)| t.contains("point_1_tic_urms1"))
+            .expect("TIC URMS1 HA discovery missing");
+        assert!(urms1_cfg.1.contains("\"unit_of_measurement\":\"V\""));
+        assert!(urms1_cfg.1.contains("\"device_class\":\"voltage\""));
     }
 }

@@ -32,6 +32,7 @@ Il communique avec la carte de puissance de la borne via un câble USB interne e
 - Un client **MQTT natif** avec **Auto-Discovery Home Assistant** : intégration plug-and-play immédiate des capteurs, interrupteurs, curseurs de courant et Dashboard Énergie sans aucune configuration YAML manuelle (voir le [Guide d'intégration Home Assistant](docs/HOME_ASSISTANT_INTEGRATION.md) et le [Guide MQTT](docs/GREENUP_LINK_MQTT.md)).
 - Une compatibilité totale avec **EVCC** via MQTT ou API REST pour la charge solaire dynamique monosite ou multisite (voir le [Guide d'intégration EVCC](docs/EVCC_INTEGRATION.md)).
 - Le **support d'OverlayFS sur Raspberry Pi** grâce à des options de stockage configurables (`max_sessions = 0`, `log_retention_days = 0`, `log_level = "WARN"`) supprimant les écritures sur disque pour éviter de saturer la RAM en mode système en lecture seule.
+- Le **support optionnel des firmwares custom** (`custom_firmware = true` + `V00.X.X` via `greenup-flash`) : débloque la télémétrie **TIC Standard** (`TICInfo?`, `TICMode:0..4`), un **plancher PWM à 6,0 A** et la modulation au **0,1 A**, tout en préservant intégralement la compatibilité stock Legrand lorsqu'il est désactivé (voir [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
 
 *(Expérimental / Démonstrateur)* : Un module `greenup-everest` autonome est également proposé à titre de démonstrateur expérimental pour interfacer la borne avec le framework open-source EVerest via MQTT (il ne constitue pas le cœur du projet ; voir également le projet [evorada/everest-greenup](https://github.com/evorada/everest-greenup)).
 
@@ -336,6 +337,16 @@ Pistes et idées d'exploration pour les versions futures :
 - **Rapports d'énergie & Suivi financier automatisés** : Bilans périodiques de consommation et calcul des coûts de recharge basés sur la grille tarifaire Linky HP/HC, exportables en PDF/CSV.
 - **Gestionnaire solaire autonome intégré** : Moteur interne de délestage et surplus solaire branché directement sur les données d'un onduleur ou compteur Linky, pour ceux qui ne souhaitent pas déployer EVCC.
 - **Recherches exploratoires sur la carte de puissance** : Études et rétro-ingénierie avancée autour des capacités du microcontrôleur ATmega2560.
+
+---
+
+## 🧩 Écosystème
+
+- **`greenup-link`** *(ce dépôt)* : Passerelle de supervision sur Raspberry Pi (API REST, interface Web, MQTT, EVCC, Home Assistant). Il est totalement indépendant et fonctionne nativement avec les firmwares officiels Legrand (`V01.X.X`).
+- **[`greenup-flash`](https://github.com/BolzaW/greenup-flash)** : Utilitaire de sauvegarde, patch sans binaire propriétaire et flashage sécurisé pour la carte de puissance ATmega2560. C'est **l'outil officiellement supporté et recommandé** par le projet pour flasher les versions de firmware custom en toute sécurité.
+
+> [!NOTE]
+> **À propos de `greenup-flash` & du Firmware Custom (`V00.X.X`) :** `greenup-flash` reste **entièrement optionnel**. Toutefois, si vous flashez un firmware custom (`V00.X.X`) pour débloquer la **TIC Standard (9600 bauds)**, le **plancher PWM à 6,0 A**, la **consigne au `0,1 A`**, **`TICMode`** et **`TICInfo?`**, Green'Up Link le supporte nativement en activant `[station] custom_firmware = true` dans `greenup.toml` (voir [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
 
 ---
 
