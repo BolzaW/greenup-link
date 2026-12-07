@@ -1226,7 +1226,7 @@ async fn run_mqtt_loop(
         if config.ha_discovery {
             let station_id_raw = if !snapshot.station.serial_number.is_empty() {
                 snapshot.station.serial_number.as_str()
-            } else if !snapshot.station.model.is_empty() {
+            } else if station.is_init_completed() && !snapshot.station.model.is_empty() {
                 snapshot.station.model.as_str()
             } else {
                 ""
