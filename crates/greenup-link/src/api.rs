@@ -547,8 +547,8 @@ async fn init_sequence(
     }
     logger::log("API", &format!("Starting initialization sequence (Side {})", state.side()));
     tokio::spawn(async move {
-        // TIC detection is never started automatically:
-        // it must be explicitly requested via POST /api/tic/refresh.
+        // Runs driver handshake + startup queries, then factorized post-init checks
+        // (`About?`/`TICMode?`/`TICInfo?` on custom firmware, or `TICTM:1` on stock when eligible).
         crate::station::trigger_init_sequence(&state).await;
     });
     (StatusCode::OK, Json(json!({"status": "success", "message": "Initialization sequence started"})))

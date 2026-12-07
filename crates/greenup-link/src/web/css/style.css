@@ -217,15 +217,15 @@
 .console-badge-err { color: #f43f5e; font-weight: 700; white-space: nowrap; }
 .console-badge-sys { color: #94a3b8; font-weight: 700; white-space: nowrap; }
 
-.console-msg { word-break: break-all; }
-.console-msg-err { color: #fb7185; word-break: break-all; }
-.console-msg-warn { color: #fcd34d; word-break: break-all; }
-.console-msg-rx { color: #6ee7b7; word-break: break-all; }
-.console-msg-tx { color: #7dd3fc; word-break: break-all; }
-.console-msg-side1 { color: #6ee7b7; word-break: break-all; }
-.console-msg-side2 { color: #d8b4fe; word-break: break-all; }
-.console-msg-api { color: #e2e8f0; word-break: break-all; }
-.console-msg-dbg { color: #94a3b8; word-break: break-all; }
+.console-msg { word-break: break-all; white-space: pre-wrap; }
+.console-msg-err { color: #fb7185; word-break: break-all; white-space: pre-wrap; }
+.console-msg-warn { color: #fcd34d; word-break: break-all; white-space: pre-wrap; }
+.console-msg-rx { color: #6ee7b7; word-break: break-all; white-space: pre-wrap; }
+.console-msg-tx { color: #7dd3fc; word-break: break-all; white-space: pre-wrap; }
+.console-msg-side1 { color: #6ee7b7; word-break: break-all; white-space: pre-wrap; }
+.console-msg-side2 { color: #d8b4fe; word-break: break-all; white-space: pre-wrap; }
+.console-msg-api { color: #e2e8f0; word-break: break-all; white-space: pre-wrap; }
+.console-msg-dbg { color: #94a3b8; word-break: break-all; white-space: pre-wrap; }
 
 /* Bottom Prompt Area */
 .console-prompt-box {
@@ -1345,6 +1345,10 @@
 
 .update-dot {
     transition: transform 0.15s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.custom-fw-badge {
+    margin-left: 0.45rem;
 }
 
 /* Software Update Modal */

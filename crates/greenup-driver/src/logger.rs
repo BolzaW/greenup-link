@@ -302,14 +302,20 @@ pub fn parse_log_line(line: &str, id: u64) -> LogEntry {
                     if rest2.starts_with('[') {
                         if let Some(third_end) = rest2.find(']') {
                             let cat_str = &rest2[1..third_end];
-                            let mut remainder = rest2[third_end + 1..].trim();
+                            let mut remainder = rest2[third_end + 1..].trim_end();
+                            if let Some(after_space) = remainder.strip_prefix(' ') {
+                                remainder = after_space;
+                            }
 
                             let mut side = None;
                             if remainder.starts_with("[SIDE") {
                                 if let Some(side_end) = remainder.find(']') {
                                     let side_str = &remainder[5..side_end];
                                     side = side_str.parse::<u8>().ok();
-                                    remainder = remainder[side_end + 1..].trim();
+                                    remainder = remainder[side_end + 1..].trim_end();
+                                    if let Some(after_space) = remainder.strip_prefix(' ') {
+                                        remainder = after_space;
+                                    }
                                 }
                             }
 
@@ -656,6 +662,11 @@ mod tests {
         assert_eq!(entry3.id, 44);
         assert_eq!(entry3.category, "SYS");
         assert_eq!(entry3.message, "=== GreenUp Log started on 2026-11-02 ===");
+
+        // Preserves leading indentation in message (e.g. ASCII-art startup banner)
+        let line4 = "[2026-12-07 23:32:29.383] [INFO] [SYS]      ▄▄█▀     ";
+        let entry4 = parse_log_line(line4, 45);
+        assert_eq!(entry4.message, "     ▄▄█▀");
     }
 
     #[test]

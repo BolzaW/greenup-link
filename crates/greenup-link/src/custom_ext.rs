@@ -53,11 +53,6 @@ pub fn handle_software_version(state: &AppState, version: &str) -> bool {
                     version
                 ),
             );
-            if !state.sniffer_mode() {
-                let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetAbout));
-                let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicMode));
-                let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicInfo));
-            }
         }
         true
     } else {
@@ -69,6 +64,25 @@ pub fn handle_software_version(state: &AppState, version: &str) -> bool {
         }
         false
     }
+}
+
+/// Queues the custom-firmware post-init queries (`About?`, `TICMode?`, `TICInfo?`),
+/// invalidates the 30s `TICInfo?` freshness cache, and marks `tic_mode = "detecting"`
+/// if no `TICInfo` has been received yet so startup waits for the first TIC snapshot.
+pub fn queue_custom_init_queries(state: &AppState) -> bool {
+    if !state.is_custom_firmware_active() || state.sniffer_mode() {
+        return false;
+    }
+    if let Ok(mut tel) = state.telemetry.lock() {
+        tel.last_tic_info_at = None;
+        if tel.custom_tic_info.is_none() {
+            tel.tic_mode = "detecting".to_string();
+        }
+    }
+    let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetAbout));
+    let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicMode));
+    let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicInfo));
+    true
 }
 
 /// Synchronizes `CustomRawState` fields into `BoardInfo` and `Telemetry`
@@ -109,7 +123,10 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
                     tel.tic_mode = "0".to_string();
                     tel.tic_active = false;
                 }
-                TicFrameMode::Other(_) => {}
+                TicFrameMode::Other(_) => {
+                    tel.tic_mode = "0".to_string();
+                    tel.tic_active = false;
+                }
             }
             tel.custom_tic_info = Some(tic_info.clone());
         }
@@ -375,7 +392,10 @@ mod tests {
         let state = Arc::new(AppState::new(tx));
         state.set_custom_firmware_enabled(true);
 
-        state.driver.update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
         state.driver.update_raw(|raw| {
             raw.apply_event(&parse_line("Reference:059007")); // 3-phase
             raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
@@ -389,10 +409,15 @@ mod tests {
         assert!(state.driver.allows_custom_firmware());
         assert_eq!(min_allowed_amps(&state), 6);
 
-        // Initial handshake queries queued (including TICInfo? regardless of auto_pull_tic)
-        assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetAbout));
-        assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetTicMode));
-        assert_eq!(rx.try_recv().unwrap(), Command::Custom(CustomCommand::GetTicInfo));
+        // Initial post-init queries queued (including TICInfo? regardless of auto_pull_tic)
+        let mut init_cmds = Vec::new();
+        while let Ok(cmd) = rx.try_recv() {
+            init_cmds.push(cmd);
+        }
+        assert!(init_cmds.contains(&Command::Custom(CustomCommand::GetAbout)));
+        assert!(init_cmds.contains(&Command::Custom(CustomCommand::GetTicMode)));
+        assert!(init_cmds.contains(&Command::Custom(CustomCommand::GetTicInfo)));
+        assert!(!init_cmds.contains(&Command::SetTicTestMode(true)));
 
         // Float CC modulation (0.1A)
         let (amps_u8, amps_f) = send_current_limit(&state, 8.7).await.unwrap();
@@ -422,12 +447,14 @@ mod tests {
         let state = Arc::new(AppState::new(tx));
         state.set_custom_firmware_enabled(true);
 
-        state.driver.update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
         state.driver.update_raw(|raw| {
             raw.apply_event(&parse_line("Reference:059007"));
             raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
             raw.apply_event(&parse_line("State:A"));
-            raw.apply_event(&parse_line("Initialized:1"));
         });
         state.sync_from_driver();
 
@@ -436,7 +463,88 @@ mod tests {
             sent.push(cmd);
         }
         assert!(!sent.contains(&Command::SetTicTestMode(true)), "TICTM:1 must not be sent in custom mode");
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetAbout)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicMode)));
         assert!(sent.contains(&Command::Custom(CustomCommand::GetTicInfo)), "TICInfo? must be sent at startup in custom mode");
+    }
+
+    #[tokio::test]
+    async fn test_trigger_init_sequence_custom_firmware_sends_tic_info_not_tictm() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("Reference:058001")); // TIC-capable board
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&parse_line("State:A"));
+            raw.apply_event(&parse_line("TICInfo:STANDARD;URMS1:230"));
+        });
+        state.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        // Trigger manual re-init (`POST /api/init`)
+        crate::station::trigger_init_sequence(&state).await;
+
+        let mut sent = Vec::new();
+        while let Ok(cmd) = rx.try_recv() {
+            sent.push(cmd);
+        }
+        assert_eq!(sent.first(), Some(&Command::RaspberryPiModeOk));
+        assert!(
+            !sent.contains(&Command::SetTicTestMode(true)),
+            "POST /api/init must never send TICTM:1 when custom firmware is active"
+        );
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetAbout)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicMode)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicInfo)));
+    }
+
+    #[tokio::test]
+    async fn test_reconnect_custom_firmware_re_queries_tic_info() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+
+        // Initial startup
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("Reference:058001"));
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&parse_line("State:A"));
+        });
+        state.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        // Simulate USB disconnect -> init_completed = false
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbDisconnected;
+            u.init_completed = false;
+        });
+        state.sync_from_driver();
+
+        // Simulate USB reconnect -> init_completed = true again
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
+        state.sync_from_driver();
+
+        let mut sent = Vec::new();
+        while let Ok(cmd) = rx.try_recv() {
+            sent.push(cmd);
+        }
+        assert!(!sent.contains(&Command::SetTicTestMode(true)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetAbout)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicMode)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicInfo)));
     }
 
     #[tokio::test]
