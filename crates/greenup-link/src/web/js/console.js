@@ -327,7 +327,18 @@ function createLogLineElement(entry) {
     // Message
     const msgSpan = document.createElement('span');
     msgSpan.className = getMessageClass(entry);
-    msgSpan.textContent = entry.message;
+    const boltMatch = typeof entry.message === 'string' && entry.message.match(/^(\s*[▄█▀]+\s*)(.*)$/);
+    if (boltMatch) {
+        const boltSpan = document.createElement('span');
+        boltSpan.className = 'text-sky-400';
+        boltSpan.textContent = boltMatch[1];
+        msgSpan.appendChild(boltSpan);
+        if (boltMatch[2]) {
+            msgSpan.appendChild(document.createTextNode(boltMatch[2]));
+        }
+    } else {
+        msgSpan.textContent = entry.message;
+    }
     line.appendChild(msgSpan);
 
     return line;
