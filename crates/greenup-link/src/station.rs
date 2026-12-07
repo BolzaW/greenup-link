@@ -35,6 +35,7 @@ struct SyncCursor {
     last_cph: Option<String>,
     auto_tic_triggered: bool,
     last_cc_el_reset_attempt: Option<std::time::Instant>,
+    last_fm_reset_attempt: Option<std::time::Instant>,
 }
 
 /// High-level supervisor state for a single charge point (Side 1 or Side 2).
@@ -484,6 +485,45 @@ impl AppState {
                     );
                     if self.serial_tx.try_send(Command::SetCurrentLimit(32)).is_ok() {
                         cursor.last_cc_el_reset_attempt = Some(std::time::Instant::now());
+                    }
+                }
+            }
+
+            // Ensure functioning mode remains in FM:1/2 (Direct / Contact Conditioning);
+            // exit unsupported modes (FM:4/5/6) when not actively charging, preserving CC.
+            if matches!(raw.fm.as_deref(), Some("1") | Some("2")) {
+                cursor.last_fm_reset_attempt = None;
+            } else if !usb.sniffer_mode
+                && usb.status == SerialStatus::UsbConnected
+                && usb.init_completed
+                && matches!(raw.fm.as_deref(), Some("4") | Some("5") | Some("6"))
+                && !matches!(raw.state.as_deref(), Some("D") | Some("E") | Some("G") | Some("H"))
+            {
+                let should_retry = cursor
+                    .last_fm_reset_attempt
+                    .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5));
+                if should_retry {
+                    logger::warn(
+                        "SERIAL",
+                        &format!(
+                            "Side {}: Unsupported functioning mode FM:{} detected (expected FM:1/2) -> enforcing FM:1",
+                            side,
+                            raw.fm.as_deref().unwrap_or("?")
+                        ),
+                    );
+                    if self
+                        .serial_tx
+                        .try_send(Command::SetFunctioningMode(FunctioningMode::DirectCharge))
+                        .is_ok()
+                    {
+                        cursor.last_fm_reset_attempt = Some(std::time::Instant::now());
+                        if let Some(cc_val) = raw.cc {
+                            if cc_val > 0 && cc_val < 32 {
+                                let _ = self
+                                    .serial_tx
+                                    .try_send(Command::SetDirectCurrentLimit(cc_val as u8));
+                            }
+                        }
                     }
                 }
             }
@@ -1917,5 +1957,69 @@ mod tests {
         let snap3 = manager.snapshot();
         assert_eq!(snap3.connectors[0].control.setpoint_amps, 20);
         assert_eq!(snap3.connectors[0].control.applied_limit_amps, 10);
+    }
+
+    #[tokio::test]
+    async fn test_fm_mode_1_2_enforcement() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
+
+        // 1. FM:1 and FM:2 must NOT trigger FM:1
+        state.driver.update_raw(|raw| {
+            raw.state = Some("A".to_string());
+            raw.fm = Some("2".to_string());
+            raw.cc_el = Some(32);
+        });
+        state.sync_from_driver();
+        while let Ok(cmd) = rx.try_recv() {
+            assert_ne!(cmd, Command::SetFunctioningMode(FunctioningMode::DirectCharge));
+        }
+
+        // 2. FM:4 during active charge (State:D) must wait (not interrupt charge)
+        state.driver.update_raw(|raw| {
+            raw.state = Some("D".to_string());
+            raw.fm = Some("4".to_string());
+            raw.cc = Some(16);
+        });
+        state.sync_from_driver();
+        assert!(rx.try_recv().is_err());
+
+        // 3. Returning to State:B (non-charging) with FM:4 -> enforces FM:1 and preserves CC:16
+        state.driver.update_raw(|raw| {
+            raw.state = Some("B".to_string());
+        });
+        state.sync_from_driver();
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Command::SetFunctioningMode(FunctioningMode::DirectCharge)
+        );
+        assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(16));
+        assert!(rx.try_recv().is_err());
+
+        // 4. Cooldown prevents immediate duplicate FM:1 on another snapshot update
+        state.driver.update_raw(|raw| {
+            raw.fm = Some("5".to_string());
+        });
+        state.sync_from_driver();
+        assert!(rx.try_recv().is_err());
+
+        // 5. Sniffer mode never sends FM:1
+        let (tx_sniff, mut rx_sniff) = tokio::sync::mpsc::channel(16);
+        let sniff_state = Arc::new(AppState::new_with_side_and_sniffer(1, true, tx_sniff));
+        sniff_state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
+        sniff_state.driver.update_raw(|raw| {
+            raw.state = Some("A".to_string());
+            raw.fm = Some("6".to_string());
+        });
+        sniff_state.sync_from_driver();
+        assert!(rx_sniff.try_recv().is_err());
     }
 }
