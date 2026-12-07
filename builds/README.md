@@ -12,7 +12,6 @@ All batch scripts can be executed directly from Windows (by double-clicking or f
 *Uses the standard `cargo build` cross-compiler with `gcc-aarch64-linux-gnu`.*
 
 - **`build-link-aarch64.bat`**: Compiles `greenup-link` in Debug mode to `target/aarch64-unknown-linux-gnu/debug/greenup-link`.
-- **`build-everest-aarch64.bat`**: Compiles `greenup-everest` in Debug mode to `target/aarch64-unknown-linux-gnu/debug/greenup-everest`.
 - **`release-aarch64.bat`**: Compiles `greenup-link` in Release mode (optimized, stripped) and packages `greenup-link-vX.Y.Z-aarch64.zip`.
 
 ---
@@ -21,7 +20,6 @@ All batch scripts can be executed directly from Windows (by double-clicking or f
 *Uses `cargo-zigbuild` targeting glibc 2.24 for binary compatibility with Legrand's historical Debian 9 Stretch image.*
 
 - **`build-link-legacy.bat`**: Compiles `greenup-link` in Debug mode to `target/armv7-unknown-linux-gnueabihf/debug/greenup-link`.
-- **`build-everest-legacy.bat`**: Compiles `greenup-everest` in Debug mode to `target/armv7-unknown-linux-gnueabihf/debug/greenup-everest`.
 - **`release-legacy.bat`**: Compiles `greenup-link` in Release mode and packages `greenup-link-vX.Y.Z-armv7-legacy.zip`.
 
 ---

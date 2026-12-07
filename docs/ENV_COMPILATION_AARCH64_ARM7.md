@@ -168,10 +168,8 @@ For convenience, ready-to-use Windows batch scripts are provided in the [`builds
 | :--- | :--- | :--- | :--- |
 | **`build-link-aarch64.bat`** | 64-bit ARM | Debug | `target/aarch64-unknown-linux-gnu/debug/greenup-link` |
 | **`release-aarch64.bat`** | 64-bit ARM | Release + ZIP | `target/aarch64-unknown-linux-gnu/release/greenup-link`<br>`greenup-link-vX.Y.Z-aarch64.zip` |
-| **`build-everest-aarch64.bat`** | 64-bit ARM | Debug | `target/aarch64-unknown-linux-gnu/debug/greenup-everest` |
 | **`build-link-legacy.bat`** | 32-bit ARM (glibc 2.24) | Debug | `target/armv7-unknown-linux-gnueabihf/debug/greenup-link` |
 | **`release-legacy.bat`** | 32-bit ARM (glibc 2.24) | Release + ZIP | `target/armv7-unknown-linux-gnueabihf/release/greenup-link`<br>`greenup-link-vX.Y.Z-armv7-legacy.zip` |
-| **`build-everest-legacy.bat`** | 32-bit ARM (glibc 2.24) | Debug | `target/armv7-unknown-linux-gnueabihf/debug/greenup-everest` |
 
 > [!TIP]
 > The release scripts (`release-aarch64.bat` and `release-legacy.bat`) package the binary along with `scripts/install.sh` and `README.md` into ready-to-distribute `.zip` archives.

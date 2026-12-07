@@ -34,8 +34,6 @@ It communicates with the charging station's power board via an internal USB cabl
 - **Raspberry Pi OverlayFS support** out of the box through configurable storage options (`max_sessions = 0`, `log_retention_days = 0`, `log_level = "WARN"`) that completely prevent disk writes and avoid RAM saturation on read-only systems.
 - **Optional custom firmware support** (`custom_firmware = true` + `V00.X.X` via `greenup-flash`): unlocks native Linky **TIC Standard** telemetry (`TICInfo?`, `TICMode:0..4`), a **6.0 A PWM floor**, and **0.1 A** current modulation while keeping stock Legrand compatibility 100% intact when disabled (see [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
 
-*(Experimental / PoC)*: A standalone `greenup-everest` module is included as an experimental proof of concept to interface with the open-source EVerest framework via MQTT (not the core focus of this project; see also [evorada/everest-greenup](https://github.com/evorada/everest-greenup)).
-
 > [!NOTE]
 > **Mobile Apps & Bluetooth Interface:**
 > Green'Up Link does **not** replace the official Legrand mobile applications (**EV Charge Light** or the newer generation **EV Charge** introduced in early 2026), which communicate directly with the wallbox over Bluetooth. If you use one of these mobile apps and are unsure whether your station is equipped with the Communication Kit, you most likely do not have it: the IP Communication Kit (reference 059056) is an optional accessory sold separately.

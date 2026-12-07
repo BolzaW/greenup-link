@@ -514,6 +514,17 @@ watchdog_timeout_secs = 60
 # - true  : Sniffer mode — passive RX-only monitoring, zero TX commands are ever sent to the ATmega.
 sniffer_mode = false
 
+# Enable detection and support for custom ATmega2560 firmwares (V00.X.X).
+# - false : (Default) Disabled. Strict stock Legrand protocol only; no custom commands are ever sent.
+# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
+custom_firmware = false
+
+# Automatically poll Linky TIC telemetry (TICInfo?) every 10 seconds.
+# Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
+# - false : (Default) No automatic 10s polling (manual pull via REST/MQTT remains available).
+# - true  : Polls TICInfo? every 10 seconds when a Linky TIC signal is expected.
+auto_pull_tic = false
+
 [mqtt]
 # Enable or disable the MQTT client:
 # - false : (Default) MQTT client is not started.
@@ -617,6 +628,17 @@ watchdog_timeout_secs = 60
 # - false : (Default) Active supervision — manages charging and communicates with the ATmega board.
 # - true  : Sniffer mode — passive RX-only monitoring, zero TX commands are ever sent to the ATmega.
 sniffer_mode = false
+
+# Enable detection and support for custom ATmega2560 firmwares (V00.X.X).
+# - false : (Default) Disabled. Strict stock Legrand protocol only; no custom commands are ever sent.
+# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
+custom_firmware = false
+
+# Automatically poll Linky TIC telemetry (TICInfo?) every 10 seconds.
+# Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
+# - false : (Default) No automatic 10s polling (manual pull via REST/MQTT remains available).
+# - true  : Polls TICInfo? every 10 seconds when a Linky TIC signal is expected.
+auto_pull_tic = false
 
 [mqtt]
 # Enable or disable the MQTT client:

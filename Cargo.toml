@@ -1,7 +1,6 @@
 [workspace]
 members = [
     "crates/greenup-driver", 
-    "crates/greenup-everest",
     "crates/greenup-link",
     "crates/greenup-protocol",
     "crates/greenup-simulator"
