@@ -228,13 +228,13 @@ async fn serve_js_console() -> impl IntoResponse {
 /// GET /api/logs
 async fn get_logs() -> impl IntoResponse {
     let logs = logger::get_recent_logs();
-    logger::trace("API", &format!("📋 Fetching recent logs buffer ({} entries)", logs.len()));
+    logger::trace("API", &format!("Fetching recent logs buffer ({} entries)", logs.len()));
     Json(logs)
 }
 
 /// GET /api/logs/stream (SSE)
 async fn stream_logs() -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
-    logger::debug("API", "📡 SSE log stream client connected");
+    logger::debug("API", "SSE log stream client connected");
     let rx = logger::subscribe();
     let stream = BroadcastStream::new(rx).filter_map(|res| match res {
         Ok(entry) => {
@@ -253,7 +253,7 @@ async fn stream_logs() -> Sse<impl tokio_stream::Stream<Item = Result<Event, Inf
 /// GET /api/logs/export
 async fn export_logs() -> impl IntoResponse {
     let (filename, content) = logger::get_current_log_content();
-    logger::debug("API", &format!("💾 Exporting log archive: {} ({} bytes)", filename, content.len()));
+    logger::debug("API", &format!("Exporting log archive: {} ({} bytes)", filename, content.len()));
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
         axum::http::header::CONTENT_TYPE,
@@ -274,7 +274,7 @@ pub struct LogLevelPayload {
 async fn get_log_level_handler() -> impl IntoResponse {
     let current = logger::get_log_level();
     let max_console_logs = logger::get_max_recent_logs();
-    logger::debug("API", &format!("🎚️ Log level requested: {}", current.as_str()));
+    logger::debug("API", &format!("Log level requested: {}", current.as_str()));
     Json(json!({ "level": current.as_str(), "max_console_logs": max_console_logs }))
 }
 
@@ -282,13 +282,13 @@ async fn get_log_level_handler() -> impl IntoResponse {
 async fn set_log_level_handler(Json(payload): Json<LogLevelPayload>) -> impl IntoResponse {
     if let Some(level) = logger::LogLevel::from_str_loose(&payload.level) {
         logger::set_log_level(level);
-        logger::log("API", &format!("⚙️ Log level set to: {}", level.as_str()));
+        logger::log("API", &format!("Log level set to: {}", level.as_str()));
         (
             StatusCode::OK,
             Json(json!({ "status": "success", "level": level.as_str() })),
         )
     } else {
-        logger::log("API", &format!("⚠️ Invalid log level requested: '{}'", payload.level));
+        logger::warn("API", &format!("Invalid log level requested: '{}'", payload.level));
         (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": format!("Invalid log level: '{}'. Expected ERROR, WARN, INFO, DEBUG, or TRACE", payload.level) })),
@@ -299,7 +299,7 @@ async fn set_log_level_handler(Json(payload): Json<LogLevelPayload>) -> impl Int
 /// GET /api/state
 /// Returns the full unified station snapshot (OCPP 1.6-J & EVCC aligned).
 async fn get_state(State(station): State<SharedStation>) -> impl IntoResponse {
-    logger::trace("API", "🔍 GET request /api/state");
+    logger::trace("API", "GET request /api/state");
     Json(station.snapshot())
 }
 
@@ -309,14 +309,14 @@ async fn get_station(
     State(station): State<SharedStation>,
     Query(query): Query<SideQuery>,
 ) -> impl IntoResponse {
-    logger::trace("API", "🔍 GET request /api/station");
+    logger::trace("API", "GET request /api/station");
     Json(station.station_for_side(query.side))
 }
 
 /// POST /api/update/check
 /// Triggers an immediate GitHub release check (subject to a 30s cooldown).
 async fn check_updates_handler(State(station): State<SharedStation>) -> impl IntoResponse {
-    logger::debug("API", "🔄 POST request /api/update/check");
+    logger::debug("API", "POST request /api/update/check");
     match station.update_manager().check_manual().await {
         crate::update::ManualCheckResult::Checked(info) => (
             StatusCode::OK,
@@ -342,7 +342,7 @@ async fn check_updates_handler(State(station): State<SharedStation>) -> impl Int
 /// GET /api/connectors
 /// Returns all charge point connectors and their current states.
 async fn get_connectors(State(station): State<SharedStation>) -> impl IntoResponse {
-    logger::trace("API", "🔍 GET request /api/connectors");
+    logger::trace("API", "GET request /api/connectors");
     Json(station.snapshot().connectors)
 }
 
@@ -352,7 +352,7 @@ async fn get_connector_by_id(
     State(station): State<SharedStation>,
     axum::extract::Path(id): axum::extract::Path<u8>,
 ) -> impl IntoResponse {
-    logger::trace("API", &format!("🔍 GET request /api/connectors/{}", id));
+    logger::trace("API", &format!("GET request /api/connectors/{}", id));
     let snap = station.snapshot();
     if let Some(conn) = snap.connectors.into_iter().find(|c| c.id == id) {
         (StatusCode::OK, Json(json!(conn)))
@@ -521,7 +521,7 @@ async fn set_current(
     let validated_amps = match validated_amps {
         Some(a) => a,
         None => {
-            logger::log("API", &format!("⛔ Rejecting out of bounds current: {:.2}A", amps));
+            logger::log("API", &format!("Rejecting out of bounds current: {:.2}A", amps));
             return (
                 StatusCode::BAD_REQUEST,
                 Json(json!({"error": format!(
@@ -535,7 +535,7 @@ async fn set_current(
     if (amps - validated_amps as f64).abs() > 0.01 {
         logger::debug(
             "API",
-            &format!("⚡ Current limit setpoint {:.2}A rounded to {}A", amps, validated_amps),
+            &format!("Current limit setpoint {:.2}A rounded to {}A", amps, validated_amps),
         );
     }
 
@@ -543,7 +543,7 @@ async fn set_current(
     logger::debug(
         "API",
         &format!(
-            "⚡ Current limit modification → {}A (sending CC:{:02})",
+            "Current limit modification → {}A (sending CC:{:02})",
             validated_amps, validated_amps
         ),
     );
@@ -582,7 +582,7 @@ async fn init_sequence(
     if let Err(res) = check_serial_connected(&state) {
         return res;
     }
-    logger::log("API", &format!("🔄 Starting initialization sequence (Side {})", state.side()));
+    logger::log("API", &format!("Starting initialization sequence (Side {})", state.side()));
     tokio::spawn(async move {
         // TIC detection is never started automatically:
         // it must be explicitly requested via POST /api/tic/refresh.
@@ -605,7 +605,7 @@ async fn reset_board(
     if let Err(res) = check_serial_connected(&state) {
         return res;
     }
-    logger::log("API", &format!("⚠️ Hardware restart request (Reset) on Side {}", state.side()));
+    logger::warn("API", &format!("Hardware restart request (Reset) on Side {}", state.side()));
     if state.serial_tx.send(Command::Reset).await.is_ok() {
         (StatusCode::OK, Json(json!({"status": "success", "message": "ATmega board restart requested"})))
     } else {
@@ -645,7 +645,7 @@ async fn send_raw_command(
     }
     let cmd = body.trim();
     if !is_valid_raw_command(cmd) {
-        logger::warn("API", &format!("⛔ Rejected invalid raw command: '{}'", cmd));
+        logger::warn("API", &format!("Rejected invalid raw command: '{}'", cmd));
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
@@ -656,9 +656,9 @@ async fn send_raw_command(
     }
 
     if cmd.eq_ignore_ascii_case("service") {
-        logger::warn("API", "⚠️ Warning: ATmega interactive service menu triggered via raw command");
+        logger::warn("API", "Warning: ATmega interactive service menu triggered via raw command");
     } else {
-        logger::info("API", &format!("🔧 Raw command: {}", cmd));
+        logger::info("API", &format!("Raw command: {}", cmd));
     }
 
     if state.serial_tx.send(Command::Raw(cmd.to_string())).await.is_ok() {
@@ -680,7 +680,7 @@ async fn refresh_tic(
     if let Err(res) = check_serial_connected(&state) {
         return res;
     }
-    logger::log("API", &format!("🔄 Manual TIC detection request (TICTM:1) on Side {}", state.side()));
+    logger::log("API", &format!("Manual TIC detection request (TICTM:1) on Side {}", state.side()));
     match crate::station::start_tic_detection(&state).await {
         Ok(()) => (StatusCode::OK, Json(json!({"status": "success", "message": "TIC detection started"}))),
         Err(TicStartError::NotSupported) => (
@@ -712,7 +712,7 @@ async fn set_voltage(
     Json(payload): Json<SetVoltagePayload>,
 ) -> impl IntoResponse {
     if payload.voltage < 100.0 || payload.voltage > 300.0 {
-        logger::log("API", &format!("⛔ Rejecting out of bounds external voltage: {:.1}V", payload.voltage));
+        logger::log("API", &format!("Rejecting out of bounds external voltage: {:.1}V", payload.voltage));
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
@@ -725,7 +725,7 @@ async fn set_voltage(
     let ttl = payload.ttl_seconds.unwrap_or(60);
     logger::trace(
         "API",
-        &format!("⚡ External grid voltage updated → {:.1}V (TTL: {}s)", payload.voltage, ttl),
+        &format!("External grid voltage updated → {:.1}V (TTL: {}s)", payload.voltage, ttl),
     );
 
     // Apply to Point 1
@@ -765,7 +765,7 @@ async fn set_bluetooth(
         return res;
     }
     let cmd = Command::SetBluetooth(payload.enabled);
-    let log_msg = if payload.enabled { "🔵 Activating" } else { "⚪ Deactivating" };
+    let log_msg = if payload.enabled { "Activating" } else { "Deactivating" };
     
     logger::log("API", &format!("{} Bluetooth requested", log_msg));
     
@@ -804,9 +804,9 @@ async fn set_charge_state(
     let action = match crate::station::ChargeAction::from_api_str(&payload.action) {
         Some(a) => a,
         None => {
-            logger::log(
+            logger::warn(
                 "API",
-                &format!("⚠️ Invalid charge action received: '{}'", payload.action),
+                &format!("Invalid charge action received: '{}'", payload.action),
             );
             return (
                 StatusCode::BAD_REQUEST,

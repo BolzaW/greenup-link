@@ -181,12 +181,12 @@ impl AppState {
                             logger::log(
                                 "SERIAL",
                                 &format!(
-                                    "⚠️ Unknown reference ({}), assuming basic model (Single-phase 4.6kW)",
+                                    "Unknown reference ({}), assuming basic model (Single-phase 4.6kW)",
                                     r
                                 ),
                             );
                         } else {
-                            logger::log("SERIAL", &format!("ℹ️ Model identified: {}", spec.name));
+                            logger::log("SERIAL", &format!("Model identified: {}", spec.name));
                         }
                         info.reference = r.clone();
                         info.capabilities = Some(spec);
@@ -443,7 +443,7 @@ impl AppState {
                 logger::debug(
                     "SERIAL",
                     &format!(
-                        "⚡ Side {}: Idle / end-of-session state reached with CC={}A → resetting CC:32",
+                        "Side {}: Idle / end-of-session state reached with CC={}A → resetting CC:32",
                         side,
                         raw.cc.unwrap_or(0)
                     ),
@@ -470,7 +470,7 @@ impl AppState {
                     logger::debug(
                         "SERIAL",
                         &format!(
-                            "🛡️ Side {}: CCEl={}A != 32A → enforcing CCEl:32 (non-limiting EEPROM baseline)",
+                            "Side {}: CCEl={}A != 32A → enforcing CCEl:32 (non-limiting EEPROM baseline)",
                             side,
                             raw.cc_el.unwrap_or(0)
                         ),
@@ -511,7 +511,7 @@ impl AppState {
                 Some(side),
                 logger::LogLevel::Info,
                 &format!(
-                    "🔄 State transition: {} → {} (Legrand: {}, IEC: {}, OCPP: {:?})",
+                    "State transition: {} → {} (Legrand: {}, IEC: {}, OCPP: {:?})",
                     prev_state, new_state, status.raw_code, status.iec, status.ocpp
                 ),
             );
@@ -520,7 +520,7 @@ impl AppState {
         if should_query_cau {
             logger::debug(
                 "SERIAL",
-                "🔍 Querying CAU? after init sequence (no active charge in progress)",
+                "Querying CAU? after init sequence (no active charge in progress)",
             );
             let _ = self.serial_tx.try_send(Command::GetChargeAuthorization);
         }
@@ -530,7 +530,7 @@ impl AppState {
                 Ok(()) => {
                     logger::debug(
                         "SERIAL",
-                        "🚀 Starting automatic TIC detection after init sequence (Hardware compatible & State:A)",
+                        "Starting automatic TIC detection after init sequence (Hardware compatible & State:A)",
                     );
                     if let Ok(mut tel) = self.telemetry.lock() {
                         tel.tic_mode = "detecting".to_string();
@@ -549,14 +549,14 @@ impl AppState {
                 Err(TicStartError::NotSupported) => {
                     logger::log(
                         "SERIAL",
-                        "ℹ️ Skipping automatic TIC detection: hardware model does not support TIC",
+                        "Skipping automatic TIC detection: hardware model does not support TIC",
                     );
                 }
                 Err(TicStartError::NotInStateA(ref current_state)) => {
                     logger::log(
                         "SERIAL",
                         &format!(
-                            "ℹ️ Skipping automatic TIC detection: charging station not free (State: {})",
+                            "Skipping automatic TIC detection: charging station not free (State: {})",
                             current_state
                         ),
                     );
@@ -717,7 +717,7 @@ pub async fn start_tic_detection(state: &SharedState) -> Result<(), TicStartErro
         Err(TicStartError::NotSupported) => {
             logger::log(
                 "SERIAL",
-                "⛔ TIC detection rejected: charging station hardware does not support TIC",
+                "TIC detection rejected: charging station hardware does not support TIC",
             );
             return Err(TicStartError::NotSupported);
         }
@@ -725,7 +725,7 @@ pub async fn start_tic_detection(state: &SharedState) -> Result<(), TicStartErro
             logger::log(
                 "SERIAL",
                 &format!(
-                    "⛔ TIC detection ignored: charging station not free (State: {})",
+                    "TIC detection ignored: charging station not free (State: {})",
                     current_state
                 ),
             );
@@ -852,15 +852,15 @@ impl ChargeAction {
     pub fn commands(self) -> (&'static str, Vec<Command>) {
         match self {
             Self::Enable => (
-                "⚡ Charge enable (FM2:0 + DOK)",
+                "Charge enable (FM2:0 + DOK)",
                 vec![Command::SetExternalSignal(false), Command::SetDerogation(true)],
             ),
             Self::Disable => (
-                "🛑 Charge disable (DNOK + FM2:1)",
+                "Charge disable (DNOK + FM2:1)",
                 vec![Command::SetDerogation(false), Command::SetExternalSignal(true)],
             ),
             Self::Standalone => (
-                "🔓 Standalone charge (clear locks & overrides)",
+                "Standalone charge (clear locks & overrides)",
                 vec![],
             ),
             Self::Authorize => (
@@ -868,7 +868,7 @@ impl ChargeAction {
                 vec![Command::SetChargeAuthorization(true)],
             ),
             Self::Suspend => (
-                "⏸ Charge suspend (CAUNOK)",
+                "Charge suspend (CAUNOK)",
                 vec![Command::SetChargeAuthorization(false)],
             ),
             Self::StartSession => (
@@ -876,59 +876,59 @@ impl ChargeAction {
                 vec![Command::SetStartButton(true)],
             ),
             Self::StopSession => (
-                "⏹ Stop session & unlock / button press (SBNOK)",
+                "Stop session & unlock / button press (SBNOK)",
                 vec![Command::SetStartButton(false)],
             ),
             Self::EnableType2 => (
-                "🔌 Enable Type 2 socket (T2COK)",
+                "Enable Type 2 socket (T2COK)",
                 vec![Command::AuthorizeType2(true)],
             ),
             Self::DisableType2 => (
-                "🚫 Disable Type 2 socket (T2CNOK)",
+                "Disable Type 2 socket (T2CNOK)",
                 vec![Command::AuthorizeType2(false)],
             ),
             Self::EnableDomestic => (
-                "🔌 Enable domestic Schuko socket (2PCOK)",
+                "Enable domestic Schuko socket (2PCOK)",
                 vec![Command::AuthorizeDomestic(true)],
             ),
             Self::DisableDomestic => (
-                "🚫 Disable domestic Schuko socket (2PCNOK)",
+                "Disable domestic Schuko socket (2PCNOK)",
                 vec![Command::AuthorizeDomestic(false)],
             ),
             Self::ForceType2 => (
-                "⚡ Force Type 2 charge (T2FOK)",
+                "Force Type 2 charge (T2FOK)",
                 vec![Command::ForceType2(true)],
             ),
             Self::UnforceType2 => (
-                "🔓 Unforce Type 2 charge (T2FNOK)",
+                "Unforce Type 2 charge (T2FNOK)",
                 vec![Command::ForceType2(false)],
             ),
             Self::ForceDomestic => (
-                "⚡ Force domestic Schuko charge (2PFOK)",
+                "Force domestic Schuko charge (2PFOK)",
                 vec![Command::ForceDomestic(true)],
             ),
             Self::UnforceDomestic => (
-                "🔓 Unforce domestic Schuko charge (2PFNOK)",
+                "Unforce domestic Schuko charge (2PFNOK)",
                 vec![Command::ForceDomestic(false)],
             ),
             Self::EnableDerogation => (
-                "🔓 Enable off-peak derogation (DOK)",
+                "Enable off-peak derogation (DOK)",
                 vec![Command::SetDerogation(true)],
             ),
             Self::DisableDerogation => (
-                "🔒 Disable off-peak derogation (DNOK)",
+                "Disable off-peak derogation (DNOK)",
                 vec![Command::SetDerogation(false)],
             ),
             Self::Unlock => (
-                "🔓 Unlock Type 2 cable (Unlock)",
+                "Unlock Type 2 cable (Unlock)",
                 vec![Command::Unlock],
             ),
             Self::Sleep => (
-                "💤 Enter station deep sleep (SOK -> State:Y)",
+                "Enter station deep sleep (SOK -> State:Y)",
                 vec![Command::SetSleep(true)],
             ),
             Self::Wake => (
-                "☀ Wake station from deep sleep (SNOK -> State:A)",
+                "Wake station from deep sleep (SNOK -> State:A)",
                 vec![Command::SetSleep(false)],
             ),
         }
@@ -955,7 +955,7 @@ pub async fn execute_charge_action(
         logger::warn(
             log_source,
             &format!(
-                "⛔ Side {}: Charge action '{:?}' rejected (not supported while TIC active)",
+                "Side {}: Charge action '{:?}' rejected (not supported while TIC active)",
                 point.side(),
                 action
             ),
@@ -973,7 +973,7 @@ pub async fn execute_charge_action(
             logger::log(
                 log_source,
                 &format!(
-                    "🛡️ Side {}: Charge disable ignored (local_override active: {})",
+                    "Side {}: Charge disable ignored (local_override active: {})",
                     point.side(),
                     lock_desc
                 ),
@@ -1163,7 +1163,7 @@ impl StationManager {
                             logger::log(
                                 "SYS",
                                 &format!(
-                                    "⚡ Station reference '{}' identified as Dual Charge Point: requesting driver to initialize Point 2 on {}",
+                                    "Station reference '{}' identified as Dual Charge Point: requesting driver to initialize Point 2 on {}",
                                     ref_str, port2_target
                                 ),
                             );
@@ -1189,7 +1189,7 @@ impl StationManager {
                             logger::log(
                                 "SYS",
                                 &format!(
-                                    "ℹ️ Station reference '{}' confirmed Single Charge Point",
+                                    "Station reference '{}' confirmed Single Charge Point",
                                     ref_str
                                 ),
                             );

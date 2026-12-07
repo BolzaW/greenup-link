@@ -182,7 +182,7 @@ pub async fn start_tic_detection(driver: &SharedDriver) -> Result<(), TicStartEr
             logger::log(
                 "SERIAL",
                 &format!(
-                    "⛔ TIC detection ignored: charging station not free (State: {})",
+                    "TIC detection ignored: charging station not free (State: {})",
                     current_state
                 ),
             );
@@ -191,7 +191,7 @@ pub async fn start_tic_detection(driver: &SharedDriver) -> Result<(), TicStartEr
         Err(e) => return Err(e),
     }
 
-    logger::debug("SERIAL", "🚀 Starting TIC detection (TICTM:1)");
+    logger::debug("SERIAL", "Starting TIC detection (TICTM:1)");
     if let Ok(mut tic) = driver.tic_detection.lock() {
         tic.is_active = true;
         tic.zero_count = 0;
@@ -232,7 +232,7 @@ pub fn send_command_sync(
         logger::log_with_level_side("SERIAL_TX", Some(driver.side()), tx_level, encoded.trim());
 
         if let Err(e) = port.write_all(encoded.as_bytes()) {
-            logger::error("SERIAL", &format!("❌ Serial write error on port: {}", e));
+            logger::error("SERIAL", &format!("Serial write error on port: {}", e));
             is_running.store(false, Ordering::Relaxed);
             return false;
         }
@@ -267,7 +267,7 @@ pub fn send_command_sync(
                     logger::warn(
                         "SERIAL",
                         &format!(
-                            "❌ Command {} rejected by station (Default), retry: {}",
+                            "Command {} rejected by station (Default), retry: {}",
                             cmd.as_frame(),
                             retries
                         ),
@@ -276,7 +276,7 @@ pub fn send_command_sync(
                     logger::warn(
                         "SERIAL",
                         &format!(
-                            "⏳ Command {} timeout, retry: {}",
+                            "Command {} timeout, retry: {}",
                             cmd.as_frame(),
                             retries
                         ),
@@ -356,7 +356,7 @@ pub fn run_serial_loop_with_options(
                     logger::error(
                         "SERIAL",
                         &format!(
-                            "❌ USB serial port not found or inaccessible ({}: {}). Check the USB cable connected to the Raspberry Pi. Retrying in 2s...",
+                            "USB serial port not found or inaccessible ({}: {}). Check the USB cable connected to the Raspberry Pi. Retrying in 2s...",
                             port_name, e
                         ),
                     );
@@ -380,7 +380,7 @@ pub fn run_serial_loop_with_options(
                 while let Ok(cmd) = rx_channel.try_recv() {
                     logger::debug(
                         "SERIAL",
-                        &format!("🗑️ Command {} dropped (USB disconnected)", cmd.as_frame()),
+                        &format!("Command {} dropped (USB disconnected)", cmd.as_frame()),
                     );
                 }
 
@@ -393,7 +393,7 @@ pub fn run_serial_loop_with_options(
         logger::info(
             "SERIAL",
             &format!(
-                "🔌 USB serial port opened successfully on {} at {} baud. Initializing communication with ATmega...",
+                "USB serial port opened successfully on {} at {} baud. Initializing communication with ATmega...",
                 port_name, baud_rate
             ),
         );
@@ -413,7 +413,7 @@ pub fn run_serial_loop_with_options(
             Err(e) => {
                 logger::error(
                     "SERIAL",
-                    &format!("❌ Failed to clone serial port {}: {}", port_name, e),
+                    &format!("Failed to clone serial port {}: {}", port_name, e),
                 );
                 std::thread::sleep(Duration::from_secs(2));
                 continue;
@@ -437,7 +437,7 @@ pub fn run_serial_loop_with_options(
                     logger::warn(
                         "SERIAL",
                         &format!(
-                            "⚠️ Serial buffer exceeded {} bytes without newline delimiter (noise or invalid baud). Discarding corrupted buffer.",
+                            "Serial buffer exceeded {} bytes without newline delimiter (noise or invalid baud). Discarding corrupted buffer.",
                             MAX_SERIAL_LINE_LEN
                         ),
                     );
@@ -467,7 +467,7 @@ pub fn run_serial_loop_with_options(
                                         logger::info(
                                             "SERIAL",
                                             &format!(
-                                                "✅ USB serial communication established on {} (ATmega link active)",
+                                                "USB serial communication established on {} (ATmega link active)",
                                                 port_name_reader
                                             ),
                                         );
@@ -484,7 +484,7 @@ pub fn run_serial_loop_with_options(
                             logger::warn(
                                 "SERIAL",
                                 &format!(
-                                    "⚠️ Serial buffer exceeded {} bytes without newline delimiter (noise or invalid baud). Discarding corrupted buffer.",
+                                    "Serial buffer exceeded {} bytes without newline delimiter (noise or invalid baud). Discarding corrupted buffer.",
                                     MAX_SERIAL_LINE_LEN
                                 ),
                             );
@@ -494,7 +494,7 @@ pub fn run_serial_loop_with_options(
                     Ok(_) => {
                         logger::error(
                             "SERIAL",
-                            &format!("🔌 USB cable disconnected (EOF on {}).", port_name_reader),
+                            &format!("USB cable disconnected (EOF on {}).", port_name_reader),
                         );
                         is_running_reader.store(false, Ordering::Relaxed);
                         break;
@@ -504,7 +504,7 @@ pub fn run_serial_loop_with_options(
                         logger::error(
                             "SERIAL",
                             &format!(
-                                "🔌 I/O error on USB serial port {} : {}. Cable disconnected or link broken.",
+                                "I/O error on USB serial port {} : {}. Cable disconnected or link broken.",
                                 port_name_reader, e
                             ),
                         );
@@ -521,7 +521,7 @@ pub fn run_serial_loop_with_options(
         } else {
             logger::info(
                 "SERIAL",
-                "👂 Operating in Sniffer mode: passive monitoring enabled. ATmega init sequence bypassed (zero serial transmission).",
+                "Operating in Sniffer mode: passive monitoring enabled. ATmega init sequence bypassed (zero serial transmission).",
             );
         }
 
@@ -546,7 +546,7 @@ pub fn run_serial_loop_with_options(
                     logger::warn(
                         "SERIAL",
                         &format!(
-                            "⛔ Command {} dropped: station operating in Sniffer mode (passive)",
+                            "Command {} dropped: station operating in Sniffer mode (passive)",
                             cmd.as_frame()
                         ),
                     );
@@ -598,7 +598,7 @@ pub fn run_serial_loop_with_options(
                         logger::warn(
                             "SERIAL",
                             &format!(
-                                "⚠️ No response from station board on {} for {}s (ping probes unanswered). Check station power or power-cycle station if ATmega is frozen.",
+                                "No response from station board on {} for {}s (ping probes unanswered). Check station power or power-cycle station if ATmega is frozen.",
                                 port_name,
                                 elapsed_since_rx.as_secs()
                             ),
@@ -618,7 +618,7 @@ pub fn run_serial_loop_with_options(
                         logger::warn(
                             "SERIAL",
                             &format!(
-                                "⏳ USB port open on {} but no response from ATmega after {}s. Check station power or power-cycle station if ATmega is frozen.",
+                                "USB port open on {} but no response from ATmega after {}s. Check station power or power-cycle station if ATmega is frozen.",
                                 port_name,
                                 elapsed_since_rx.as_secs()
                             ),
@@ -634,7 +634,7 @@ pub fn run_serial_loop_with_options(
                     logger::warn(
                         "SERIAL",
                         &format!(
-                            "🚨 Attempting emergency ATmega interface reset (RaspberryPiModeOK) on {}...",
+                            "Attempting emergency ATmega interface reset (RaspberryPiModeOK) on {}...",
                             port_name
                         ),
                     );
@@ -653,7 +653,7 @@ pub fn run_serial_loop_with_options(
         let _ = reader_thread.join();
         drop(port);
 
-        logger::warn("SERIAL", "🔌 Serial session ended. Resuming USB search in 2s...");
+        logger::warn("SERIAL", "Serial session ended. Resuming USB search in 2s...");
         std::thread::sleep(Duration::from_secs(2));
     }
 }
@@ -749,12 +749,12 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
     match &event {
         ProtocolEvent::Ping => {
             if !driver.sniffer_mode() {
-                logger::log("SERIAL", "🤝 Hardware ping detected, sending RaspberryPiModeOK");
+                logger::log("SERIAL", "Hardware ping detected, sending RaspberryPiModeOK");
                 let _ = driver.serial_tx.try_send(Command::RaspberryPiModeOk);
             } else {
                 logger::log(
                     "SERIAL",
-                    "👂 Hardware ping detected, ignored in Sniffer mode (no RaspberryPiModeOK sent)",
+                    "Hardware ping detected, ignored in Sniffer mode (no RaspberryPiModeOK sent)",
                 );
             }
         }
@@ -763,7 +763,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
             logger::debug(
                 "SERIAL",
                 &format!(
-                    "ℹ️ Active socket side = {} (raw: {})",
+                    "Active socket side = {} (raw: {})",
                     side_num
                         .map(|s| s.to_string())
                         .unwrap_or_else(|| "Unknown".to_string()),
@@ -790,7 +790,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
                     logger::log(
                         "SERIAL",
                         &format!(
-                            "🔌 Charge interrupted/ended (State {}): current set to 0",
+                            "Charge interrupted/ended (State {}): current set to 0",
                             state_val
                         ),
                     );
@@ -807,16 +807,16 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
         }
         ProtocolEvent::FmMode(fm_val) => {
             if let Some(mode) = FunctioningMode::from_code(fm_val) {
-                logger::debug("SERIAL", &format!("ℹ️ FM Mode detected = {:?}", mode));
+                logger::debug("SERIAL", &format!("FM Mode detected = {:?}", mode));
             } else {
-                logger::debug("SERIAL", &format!("⚠️ Unknown FM Mode detected = {}", fm_val));
+                logger::debug("SERIAL", &format!("Unknown FM Mode detected = {}", fm_val));
             }
         }
         ProtocolEvent::ExternalSignal(mask) | ProtocolEvent::ExternalSignalForced(mask) => {
             logger::debug(
                 "SERIAL",
                 &format!(
-                    "ℹ️ FM2 (External Signal) = {} ({})",
+                    "FM2 (External Signal) = {} ({})",
                     mask,
                     if *mask != 0 {
                         "BLOCK CHARGE"
@@ -830,18 +830,18 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
             logger::debug(
                 "SERIAL",
                 &format!(
-                    "ℹ️ Front button derogation = {}",
+                    "Front button derogation = {}",
                     if *enabled { "ON" } else { "OFF" }
                 ),
             );
         }
         ProtocolEvent::SbfState(v) => {
-            logger::debug("SERIAL", &format!("ℹ️ SBF (Front Stop Button) = {}", v));
+            logger::debug("SERIAL", &format!("SBF (Front Stop Button) = {}", v));
         }
         ProtocolEvent::EnergyManagementMask(mask) => {
             logger::debug(
                 "SERIAL",
-                &format!("ℹ️ EM (Energy Management Mask) = {}", mask),
+                &format!("EM (Energy Management Mask) = {}", mask),
             );
             if !driver.sniffer_mode() {
                 let bytes = mask.as_bytes();
@@ -860,7 +860,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
         ProtocolEvent::SessionTicket(ticket) => {
             logger::debug(
                 "SERIAL",
-                &format!("🎫 Legrand session ticket received: {}", ticket),
+                &format!("Legrand session ticket received: {}", ticket),
             );
         }
         ProtocolEvent::TicTestBaud(val) => {
@@ -881,7 +881,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
             }
 
             if val != "0" {
-                logger::log("SERIAL", &format!("🔌 TIC detected: {} baud", val));
+                logger::log("SERIAL", &format!("TIC detected: {} baud", val));
                 driver.update_raw(|raw| {
                     raw.tic_test_b = Some(val.clone());
                     if should_stop_test {
@@ -889,7 +889,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
                     }
                 });
             } else if should_stop_test {
-                logger::log("SERIAL", "🔌 TIC not detected (absent)");
+                logger::log("SERIAL", "TIC not detected (absent)");
                 driver.update_raw(|raw| {
                     raw.tic_test_b = Some("0".to_string());
                     raw.tic_tm = Some(false);
@@ -920,7 +920,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
                     Some(side),
                     logger::LogLevel::Warn,
                     &format!(
-                        "⚠️ Command rejected by charging station (Default): '{}'",
+                        "Command rejected by charging station (Default): '{}'",
                         cmd
                     ),
                 );
@@ -931,7 +931,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
                     Some(side),
                     logger::LogLevel::Warn,
                     &format!(
-                        "⚠️ Unknown serial frame received (unrecognized protocol): '{}'",
+                        "Unknown serial frame received (unrecognized protocol): '{}'",
                         raw_text
                     ),
                 );
@@ -942,7 +942,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
                     Some(side),
                     logger::LogLevel::Warn,
                     &format!(
-                        "⚠️ Unmapped serial frame received (not retained in raw state model): '{}'",
+                        "Unmapped serial frame received (not retained in raw state model): '{}'",
                         line
                     ),
                 );

@@ -781,7 +781,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
                 logger::warn(
                     "MQTT",
                     &format!(
-                        "⛔ Rejecting MQTT charge action on Side {}: sniffer mode active",
+                        "Rejecting MQTT charge action on Side {}: sniffer mode active",
                         side
                     ),
                 );
@@ -791,7 +791,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
                 logger::warn(
                     "MQTT",
                     &format!(
-                        "⛔ Rejecting MQTT charge action on Side {}: USB serial link disconnected",
+                        "Rejecting MQTT charge action on Side {}: USB serial link disconnected",
                         side
                     ),
                 );
@@ -803,7 +803,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
                     let _ = crate::station::execute_charge_action(&point, parsed_action, "MQTT").await;
                 }
                 None => {
-                    logger::warn("MQTT", &format!("⚠️ Point {}: Unknown charge action '{}' via MQTT", side, action));
+                    logger::warn("MQTT", &format!("Point {}: Unknown charge action '{}' via MQTT", side, action));
                 }
             }
         }
@@ -813,7 +813,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
                 logger::warn(
                     "MQTT",
                     &format!(
-                        "⛔ Rejecting MQTT current limit on Side {}: sniffer mode active",
+                        "Rejecting MQTT current limit on Side {}: sniffer mode active",
                         side
                     ),
                 );
@@ -823,7 +823,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
                 logger::warn(
                     "MQTT",
                     &format!(
-                        "⛔ Rejecting MQTT current limit on Side {}: USB serial link disconnected",
+                        "Rejecting MQTT current limit on Side {}: USB serial link disconnected",
                         side
                     ),
                 );
@@ -856,7 +856,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
                     logger::warn(
                         "MQTT",
                         &format!(
-                            "⛔ Rejecting out of bounds current: {:.2}A (allowed {}-{}A)",
+                            "Rejecting out of bounds current: {:.2}A (allowed {}-{}A)",
                             amps, min_amps, MAX_CURRENT_AMPS
                         ),
                     );
@@ -867,7 +867,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
             if (amps - validated_amps as f64).abs() > 0.01 {
                 logger::debug(
                     "MQTT",
-                    &format!("⚡ MQTT current limit {:.2}A rounded to {}A on Side {}", amps, validated_amps, side),
+                    &format!("MQTT current limit {:.2}A rounded to {}A on Side {}", amps, validated_amps, side),
                 );
             }
 
@@ -875,7 +875,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
             logger::debug(
                 "MQTT",
                 &format!(
-                    "⚡ Current limit modification on Side {} → {}A (sending CC:{:02})",
+                    "Current limit modification on Side {} → {}A (sending CC:{:02})",
                     side, validated_amps, validated_amps
                 ),
             );
@@ -887,7 +887,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
             if voltage < 100.0 || voltage > 300.0 {
                 logger::warn(
                     "MQTT",
-                    &format!("⛔ Rejecting out of bounds external voltage via MQTT: {:.1}V", voltage),
+                    &format!("Rejecting out of bounds external voltage via MQTT: {:.1}V", voltage),
                 );
                 return;
             }
@@ -895,7 +895,7 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
             let ttl = ttl_seconds.unwrap_or(60);
             logger::trace(
                 "MQTT",
-                &format!("⚡ External grid voltage updated via MQTT → {:.1}V (TTL: {}s)", voltage, ttl),
+                &format!("External grid voltage updated via MQTT → {:.1}V (TTL: {}s)", voltage, ttl),
             );
 
             // Apply to Point 1 if target is side 1 or global
@@ -961,7 +961,7 @@ async fn run_mqtt_loop(
         logger::log(
             "MQTT",
             &format!(
-                "🔑 Authenticating to MQTT broker '{}:{}' as user '{}'",
+                "Authenticating to MQTT broker '{}:{}' as user '{}'",
                 host, port, user
             ),
         );
@@ -993,7 +993,7 @@ async fn run_mqtt_loop(
                     if !was_connected {
                         logger::log(
                             "MQTT",
-                            &format!("✅ Connected to MQTT broker '{}:{}'", host_el, port),
+                            &format!("Connected to MQTT broker '{}:{}'", host_el, port),
                         );
                     }
 
@@ -1023,9 +1023,9 @@ async fn run_mqtt_loop(
                     let cmd = parse_command_topic(&base_topic_el, topic, &payload_str);
 
                     if matches!(cmd, Some(MqttCommand::SetVoltage { .. })) {
-                        logger::trace("MQTT", &format!("📩 Incoming message on '{}': {}", topic, payload_str.trim()));
+                        logger::trace("MQTT", &format!("Incoming message on '{}': {}", topic, payload_str.trim()));
                     } else {
-                        logger::debug("MQTT", &format!("📩 Incoming message on '{}': {}", topic, payload_str.trim()));
+                        logger::debug("MQTT", &format!("Incoming message on '{}': {}", topic, payload_str.trim()));
                     }
 
                     if let Some(cmd) = cmd {
@@ -1034,12 +1034,12 @@ async fn run_mqtt_loop(
                 }
                 Ok(Event::Incoming(Packet::Disconnect)) => {
                     is_connected_el.store(false, Ordering::SeqCst);
-                    logger::warn("MQTT", "⚠️ Disconnected from MQTT broker");
+                    logger::warn("MQTT", "Disconnected from MQTT broker");
                 }
                 Err(e) => {
                     let was_connected = is_connected_el.swap(false, Ordering::SeqCst);
                     if was_connected {
-                        logger::warn("MQTT", &format!("⚠️ MQTT connection error: {}. Reconnecting...", e));
+                        logger::warn("MQTT", &format!("MQTT connection error: {}. Reconnecting...", e));
                     }
                     sleep(Duration::from_secs(2)).await;
                 }
@@ -1088,7 +1088,7 @@ async fn run_mqtt_loop(
                     logger::log(
                         "MQTT",
                         &format!(
-                            "📢 Publishing Home Assistant MQTT Discovery entities for station '{}'",
+                            "Publishing Home Assistant MQTT Discovery entities for station '{}'",
                             clean_serial
                         ),
                     );

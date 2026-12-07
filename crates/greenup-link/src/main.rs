@@ -48,7 +48,7 @@ async fn wait_for_station_initialization(station: &Arc<StationManager>, timeout:
         if status == SerialStatus::UsbDisconnected && start.elapsed() > Duration::from_secs(4) {
             greenup_driver::logger::warn(
                 "SYS",
-                "⚠️ USB serial port inaccessible or disconnected. Proceeding with Web server and MQTT for diagnostics.",
+                "USB serial port inaccessible or disconnected. Proceeding with Web server and MQTT for diagnostics.",
             );
             return;
         }
@@ -75,7 +75,7 @@ async fn wait_for_station_initialization(station: &Arc<StationManager>, timeout:
                 greenup_driver::logger::log(
                     "SYS",
                     &format!(
-                        "✅ Station initialization complete (Model: {}, SN: {}, {})",
+                        "Station initialization complete (Model: {}, SN: {}, {})",
                         model, serial, tic_summary
                     ),
                 );
@@ -88,7 +88,7 @@ async fn wait_for_station_initialization(station: &Arc<StationManager>, timeout:
 
     greenup_driver::logger::warn(
         "SYS",
-        "⏳ Hardware initialization timeout (15s). Proceeding with Web server and MQTT.",
+        "Hardware initialization timeout (15s). Proceeding with Web server and MQTT.",
     );
 }
 
@@ -100,13 +100,13 @@ async fn wait_for_sniffer_usb_connection(station: &Arc<StationManager>, timeout:
     while start.elapsed() < timeout {
         let status = station.usb_status();
         if matches!(status, SerialStatus::UsbConnecting | SerialStatus::UsbConnected) {
-            greenup_driver::logger::log("SYS", "✅ USB serial port connected (Sniffer mode enabled).");
+            greenup_driver::logger::log("SYS", "USB serial port connected (Sniffer mode enabled).");
             return;
         }
         if status == SerialStatus::UsbDisconnected && start.elapsed() > Duration::from_secs(3) {
             greenup_driver::logger::warn(
                 "SYS",
-                "⚠️ USB serial port not detected in sniffer mode. Proceeding with Web server and MQTT for diagnostics.",
+                "USB serial port not detected in sniffer mode. Proceeding with Web server and MQTT for diagnostics.",
             );
             return;
         }
@@ -141,22 +141,23 @@ async fn main() {
             } else {
                 greenup_driver::logger::warn(
                     "SYS",
-                    &format!("⚠️ Unknown log_level '{}' in config, keeping default INFO", lvl_str),
+                    &format!("Unknown log_level '{}' in config, keeping default INFO", lvl_str),
                 );
             }
         }
     }
 
-    greenup_driver::logger::log("SYS", "===================================================");
-    greenup_driver::logger::log(
-        "SYS",
-        &format!("               GREEN'UP LINK v{:<15}     ", pkg_version),
-    );
-    greenup_driver::logger::log("SYS", "===================================================");
+    greenup_driver::logger::info("SYS", "=======================================================");
+    greenup_driver::logger::info("SYS", "     ▄▄█▀     ");
+    greenup_driver::logger::info("SYS", &format!("   ▄██▀         GREEN'UP LINK v{}", pkg_version));
+    greenup_driver::logger::info("SYS", "  ███████▄      ---------------------------------------");
+    greenup_driver::logger::info("SYS", "     ▄██▀       Legrand Green'Up Premium Supervisor");
+    greenup_driver::logger::info("SYS", "   ▄█▀        ");
+    greenup_driver::logger::info("SYS", "=======================================================");
 
     greenup_driver::logger::log(
         "SYS",
-        &format!("📄 Configuration loaded from '{}'", app_config.config_path),
+        &format!("Configuration loaded from '{}'", app_config.config_path),
     );
 
     // Reconcile any orphan session CSVs left from previous interrupted runs
@@ -164,7 +165,7 @@ async fn main() {
     if recovered_sessions > 0 {
         greenup_driver::logger::log(
             "SYS",
-            &format!("📊 Reconciled {} orphan charging session(s) from previous run", recovered_sessions),
+            &format!("Reconciled {} orphan charging session(s) from previous run", recovered_sessions),
         );
     }
 
@@ -189,7 +190,7 @@ async fn main() {
     greenup_driver::logger::log(
         "SYS",
         &format!(
-            "📁 Storage paths: logs = {} (retention: {}, max_console_logs: {}, level: {}), sessions = {} (max_sessions: {})",
+            "Storage paths: logs = {} (retention: {}, max_console_logs: {}, level: {}), sessions = {} (max_sessions: {})",
             app_config.storage.log_dir,
             log_retention_desc,
             app_config.storage.max_console_logs,
@@ -204,23 +205,23 @@ async fn main() {
         } else {
             "STANDARD (Web GUI & all REST APIs protected)"
         };
-        greenup_driver::logger::log("SYS", &format!("🔒 API authentication: ENABLED [{}]", auth_desc));
+        greenup_driver::logger::log("SYS", &format!("API authentication: ENABLED [{}]", auth_desc));
     } else {
         greenup_driver::logger::warn(
             "SYS",
-            "🔓 API authentication: DISABLED (open LAN mode — set api_token in greenup.toml to secure)",
+            "API authentication: DISABLED (open LAN mode — set api_token in greenup.toml to secure)",
         );
     }
 
     if app_config.station.sniffer_mode {
         greenup_driver::logger::warn(
             "SYS",
-            "👂 Sniffer mode: ENABLED (passive monitoring — zero TX commands will be sent to ATmega)",
+            "Sniffer mode: ENABLED (passive monitoring — zero TX commands will be sent to ATmega)",
         );
     } else {
         greenup_driver::logger::log(
             "SYS",
-            "⚡ Sniffer mode: DISABLED (active supervision enabled)",
+            "Sniffer mode: DISABLED (active supervision enabled)",
         );
     }
 
@@ -232,7 +233,7 @@ async fn main() {
     greenup_driver::logger::log(
         "SYS",
         &format!(
-            "🔌 Serial port resolved: Point 1 = {} (Point 2 candidate = {})",
+            "Serial port resolved: Point 1 = {} (Point 2 candidate = {})",
             port1_name, port2_candidate
         ),
     );
@@ -250,7 +251,7 @@ async fn main() {
             greenup_driver::logger::log(
                 "SYS",
                 &format!(
-                    "⚡ Dual charge point mode: FORCED (Point 1: active, Point 2: {})",
+                    "Dual charge point mode: FORCED (Point 1: active, Point 2: {})",
                     port2_candidate
                 ),
             );
@@ -265,14 +266,14 @@ async fn main() {
             Arc::new(StationManager::new(app_state_1, Some(app_state_2)))
         }
         config::DualPointMode::False => {
-            greenup_driver::logger::log("SYS", "⚡ Single charge point mode: FORCED");
+            greenup_driver::logger::log("SYS", "Single charge point mode: FORCED");
             greenup_driver::logger::set_dual_station(false);
             Arc::new(StationManager::new(app_state_1, None))
         }
         config::DualPointMode::Auto => {
             greenup_driver::logger::log(
                 "SYS",
-                "⚡ Dual charge point mode: AUTO (detecting from board reference via driver watch)",
+                "Dual charge point mode: AUTO (detecting from board reference via driver watch)",
             );
             greenup_driver::logger::set_dual_station(false);
             let st = Arc::new(StationManager::new(app_state_1, None));
@@ -290,7 +291,7 @@ async fn main() {
     greenup_driver::logger::log(
         "SYS",
         &format!(
-            "🛡️ Local override disable lock: {}",
+            "Local override disable lock: {}",
             match app_config.station.local_override_disable_lock_secs {
                 -1 => "until end of charge (-1)".to_string(),
                 0 => "disabled (0s)".to_string(),
@@ -303,13 +304,13 @@ async fn main() {
     if app_config.station.sniffer_mode {
         greenup_driver::logger::log(
             "SYS",
-            "👂 Waiting for USB serial link connection (Sniffer mode)...",
+            "Waiting for USB serial link connection (Sniffer mode)...",
         );
         wait_for_sniffer_usb_connection(&station, Duration::from_secs(5)).await;
     } else {
         greenup_driver::logger::log(
             "SYS",
-            "⏳ Initializing station hardware (ATmega handshake, queries & Linky TIC)...",
+            "Initializing station hardware (ATmega handshake, queries & Linky TIC)...",
         );
         wait_for_station_initialization(&station, Duration::from_secs(15)).await;
     }
@@ -320,7 +321,7 @@ async fn main() {
     } else {
         greenup_driver::logger::log(
             "SYS",
-            "🔄 Software update check: DISABLED (check_updates = false in greenup.toml)",
+            "Software update check: DISABLED (check_updates = false in greenup.toml)",
         );
     }
 
@@ -329,7 +330,7 @@ async fn main() {
         greenup_driver::logger::log(
             "SYS",
             &format!(
-                "📡 MQTT client: ENABLED (broker: {}, base topic: '{}', HA discovery: {})",
+                "MQTT client: ENABLED (broker: {}, base topic: '{}', HA discovery: {})",
                 app_config.mqtt.broker, app_config.mqtt.base_topic, app_config.mqtt.ha_discovery
             ),
         );
@@ -339,14 +340,14 @@ async fn main() {
             app_config.http.api_token.clone(),
         );
     } else {
-        greenup_driver::logger::log("SYS", "📡 MQTT client: DISABLED (enable in greenup.toml)");
+        greenup_driver::logger::log("SYS", "MQTT client: DISABLED (enable in greenup.toml)");
     }
 
     // Start the Axum HTTP server with graceful shutdown handling
     let router = api::build_router(station.clone(), app_config.http.clone());
 
     let addr = &app_config.http.bind;
-    greenup_driver::logger::log("SYS", &format!("🌍 Web server started: http://{}", addr));
+    greenup_driver::logger::log("SYS", &format!("Web server started: http://{}", addr));
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -356,7 +357,7 @@ async fn main() {
         shutdown_signal().await;
         greenup_driver::logger::log(
             "SYS",
-            "🛑 Shutdown signal received (SIGTERM / Ctrl+C), terminating web server...",
+            "Shutdown signal received (SIGTERM / Ctrl+C), terminating web server...",
         );
     };
 
@@ -367,10 +368,10 @@ async fn main() {
 
     greenup_driver::logger::log(
         "SYS",
-        "🛑 Closing any active charging sessions before exit...",
+        "Closing any active charging sessions before exit...",
     );
     session::close_all_active_sessions("Service stopped (shutdown signal)", &station);
-    greenup_driver::logger::log("SYS", "👋 Green'up Link stopped cleanly");
+    greenup_driver::logger::log("SYS", "Green'up Link stopped cleanly");
 }
 
 async fn shutdown_signal() {
