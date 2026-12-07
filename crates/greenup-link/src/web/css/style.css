@@ -1347,6 +1347,10 @@
     transition: transform 0.15s ease, background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
+.custom-fw-badge {
+    margin-left: 0.45rem;
+}
+
 /* Software Update Modal */
 .update-modal-card {
     width: 100%;
