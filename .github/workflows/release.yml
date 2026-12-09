@@ -117,6 +117,8 @@ jobs:
           cp "scripts/uninstall.sh" "$PKG_DIR/"
           cp "README.md" "$PKG_DIR/"
           cp "README.fr.md" "$PKG_DIR/"
+          cp "LICENSE" "$PKG_DIR/"
+          cp "THIRD_PARTY_LICENSES.md" "$PKG_DIR/"
           
           # 2. Create ZIP archive
           ZIP_NAME="greenup-link-${{ env.VERSION }}-${{ matrix.artifact_suffix }}.zip"

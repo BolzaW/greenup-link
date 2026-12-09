@@ -2,6 +2,7 @@
 name = "greenup-link"
 version.workspace = true
 edition = "2021"
+license.workspace = true
 
 [dependencies]
 serialport = { version = "4.10.1", default-features = false }

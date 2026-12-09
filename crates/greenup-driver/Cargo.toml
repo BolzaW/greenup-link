@@ -2,6 +2,7 @@
 name = "greenup-driver"
 version.workspace = true
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 chrono = "0.4.45"

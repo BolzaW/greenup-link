@@ -2,6 +2,7 @@
 name = "greenup-protocol"
 version.workspace = true
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
