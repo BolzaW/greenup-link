@@ -125,6 +125,10 @@ pub fn build_router(station: SharedStation, config: HttpConfig) -> Router {
     Router::new()
         .route("/", get(serve_ui))
         .route("/favicon.ico", get(serve_favicon))
+        .route("/manifest.json", get(serve_manifest))
+        .route("/icons/icon-192.png", get(serve_icon_192))
+        .route("/icons/icon-512.png", get(serve_icon_512))
+        .route("/icons/apple-touch-icon.png", get(serve_apple_touch_icon))
         .route("/locales/fr.json", get(serve_fr_json))
         .route("/locales/en.json", get(serve_en_json))
         .route("/css/style.css", get(serve_css))
@@ -158,6 +162,36 @@ async fn serve_favicon() -> impl IntoResponse {
         [(axum::http::header::CONTENT_TYPE, "image/x-icon")],
         include_bytes!("web/favicon.ico"),
     )
+}
+
+/// GET /manifest.json
+async fn serve_manifest() -> impl IntoResponse {
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/manifest+json; charset=utf-8",
+        )],
+        include_str!("web/manifest.json"),
+    )
+}
+
+fn serve_png(bytes: &'static [u8]) -> impl IntoResponse {
+    ([(axum::http::header::CONTENT_TYPE, "image/png")], bytes)
+}
+
+/// GET /icons/icon-192.png
+async fn serve_icon_192() -> impl IntoResponse {
+    serve_png(include_bytes!("web/icons/icon-192.png"))
+}
+
+/// GET /icons/icon-512.png
+async fn serve_icon_512() -> impl IntoResponse {
+    serve_png(include_bytes!("web/icons/icon-512.png"))
+}
+
+/// GET /icons/apple-touch-icon.png
+async fn serve_apple_touch_icon() -> impl IntoResponse {
+    serve_png(include_bytes!("web/icons/apple-touch-icon.png"))
 }
 
 /// GET /locales/fr.json
@@ -1936,5 +1970,49 @@ mod tests {
                 .unwrap(),
         ).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_pwa_assets_are_public() {
+        use tower::ServiceExt;
+        use axum::body::Body;
+
+        let (station, _p1, _rx) = make_test_station();
+        let strict_config = HttpConfig {
+            bind: "0.0.0.0:8080".to_string(),
+            api_token: Some("secret_pass_123".to_string()),
+            kiosk_mode: false,
+        };
+        let app = build_router(station, strict_config);
+
+        let res = app.clone().oneshot(
+            axum::http::Request::builder()
+                .uri("/manifest.json")
+                .body(Body::empty())
+                .unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get(axum::http::header::CONTENT_TYPE).unwrap(),
+            "application/manifest+json; charset=utf-8"
+        );
+
+        for icon_path in [
+            "/icons/icon-192.png",
+            "/icons/icon-512.png",
+            "/icons/apple-touch-icon.png",
+        ] {
+            let res = app.clone().oneshot(
+                axum::http::Request::builder()
+                    .uri(icon_path)
+                    .body(Body::empty())
+                    .unwrap(),
+            ).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(
+                res.headers().get(axum::http::header::CONTENT_TYPE).unwrap(),
+                "image/png"
+            );
+        }
     }
 }

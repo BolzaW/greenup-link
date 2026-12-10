@@ -1,0 +1,32 @@
+# Green'Up Link - Systemd Service Unit Template
+#
+# Copy to /etc/systemd/system/greenup-link.service and adjust User/Group/paths
+# if you do not install into /opt/greenup-link as the `greenup` system user.
+#
+# Ensure the service user belongs to the `dialout` group for /dev/ttyUSB* access:
+#   sudo useradd --system --no-create-home --home-dir /opt/greenup-link --shell /usr/sbin/nologin greenup
+#   sudo usermod -a -G dialout greenup
+
+[Unit]
+Description=GreenUp Link Service
+After=network.target
+
+[Service]
+Type=simple
+User=greenup
+Group=greenup
+WorkingDirectory=/opt/greenup-link
+ExecStart=/opt/greenup-link/greenup-link
+StandardOutput=inherit
+StandardError=inherit
+Restart=always
+RestartSec=5s
+
+# Security hardening
+ProtectSystem=full
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
