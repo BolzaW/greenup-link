@@ -149,7 +149,7 @@ pub struct BluetoothPayload {
 
 /// GET /
 async fn serve_ui() -> Html<&'static str> {
-    Html(include_str!("index.html"))
+    Html(include_str!("web/index.html"))
 }
 
 /// GET /favicon.ico

@@ -160,19 +160,14 @@ Zig embeds complete header definitions and symbol stubs for **every historical v
 
 ---
 
-## 4. Ready-to-Use Windows Batch Scripts (`builds/`)
+## 4. Quick Build Reference & Release Scripts (`builds/`)
 
-For convenience, ready-to-use Windows batch scripts are provided in the [`builds/`](../builds/) folder. They can be launched directly from Windows (via double-click or cmd/PowerShell). Each script automatically invokes the WSL Ubuntu environment and outputs the compiled binary:
+See [`builds/README.md`](../builds/README.md) for a concise cheat sheet of Linux compilation commands.
 
-| Script | Architecture | Build Mode | Output Files |
-| :--- | :--- | :--- | :--- |
-| **`build-link-aarch64.bat`** | 64-bit ARM | Debug | `target/aarch64-unknown-linux-gnu/debug/greenup-link` |
-| **`release-aarch64.bat`** | 64-bit ARM | Release + ZIP | `target/aarch64-unknown-linux-gnu/release/greenup-link`<br>`greenup-link-vX.Y.Z-aarch64.zip` |
-| **`build-link-legacy.bat`** | 32-bit ARM (glibc 2.24) | Debug | `target/armv7-unknown-linux-gnueabihf/debug/greenup-link` |
-| **`release-legacy.bat`** | 32-bit ARM (glibc 2.24) | Release + ZIP | `target/armv7-unknown-linux-gnueabihf/release/greenup-link`<br>`greenup-link-vX.Y.Z-armv7-legacy.zip` |
+To publish a new GitHub release (which triggers the GitHub Actions workflow to build and package both `aarch64` and `armv7-legacy` binaries and `.zip` archives), use the interactive release assistant in [`builds/`](../builds/):
 
-> [!TIP]
-> The release scripts (`release-aarch64.bat` and `release-legacy.bat`) package the binary along with `scripts/install.sh` and `README.md` into ready-to-distribute `.zip` archives.
+- **Linux / macOS / WSL**: `./builds/release.sh`
+- **Windows (PowerShell)**: `.\builds\release.ps1`
 
 ---
 
@@ -207,7 +202,7 @@ chmod +x ./greenup-link
 
 ### `version 'GLIBC_2.XX' not found`
 - **Cause**: The binary was compiled against a newer glibc than the one installed on the target Raspberry Pi.
-- **Solution**: Make sure you use `cargo zigbuild --target armv7-unknown-linux-gnueabihf.2.24` (or `builds/release-legacy.bat`) for the official Legrand Raspbian 9 Stretch image.
+- **Solution**: Make sure you use `cargo zigbuild --target armv7-unknown-linux-gnueabihf.2.24` for the official Legrand Raspbian 9 Stretch image.
 
 ### `error: linker 'aarch64-linux-gnu-gcc' not found`
 - **Cause**: The GCC AArch64 cross-linker is not installed in the WSL environment.
