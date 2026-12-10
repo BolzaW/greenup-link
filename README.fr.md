@@ -38,7 +38,7 @@ Il communique avec la carte de puissance de la borne via un câble USB interne e
 > **Applications mobiles & Interface Bluetooth :**
 > Green'Up Link ne remplace **pas** les applications mobiles officielles Legrand (**EV Charge Light** ou la nouvelle génération **EV Charge** sortie début 2026), qui communiquent directement avec la borne en Bluetooth. Si vous utilisez l'une de ces applications mobiles et ne savez pas si votre borne est équipée du kit de communication, c'est que vous ne le possédez très probablement pas : le kit de communication IP (référence 059056) est en effet un accessoire vendu en option.
 > 
-> Un travail complet de rétro-ingénierie du protocole Bluetooth a été réalisé (voir la [Documentation du protocole Bluetooth](docs/LEGRAND_BLE_PROTOCOL.md)). Toutefois, ce protocole n'est pour l'instant pas exploité par Green'Up Link car la liaison série USB physique interne s'avère nettement plus polyvalente et fiable pour la supervision domotique permanente. Cette documentation est fournie à titre indicatif et pourra servir à d'autres projets communautaires.
+> Un travail complet de rétro-ingénierie du protocole Bluetooth a été réalisé (voir la [Documentation du protocole Bluetooth](docs/PROTOCOL_BLE.md)). Toutefois, ce protocole n'est pour l'instant pas exploité par Green'Up Link car la liaison série USB physique interne s'avère nettement plus polyvalente et fiable pour la supervision domotique permanente. Cette documentation est fournie à titre indicatif et pourra servir à d'autres projets communautaires.
 
 ## 🤔 Pourquoi ce projet ?
 
@@ -270,7 +270,7 @@ Consultez le [Guide du kit de communication alternatif DIY](docs/KIT_COMMUNICATI
 <details>
 <summary><strong>2. Green'Up Link remplace-t-il les applications mobiles Legrand (EV Charge / EV Charge Light) ?</strong></summary>
 
-**Non.** Les applications mobiles Legrand communiquent directement en Bluetooth avec la carte de puissance de la borne. Green'Up Link remplace la couche réseau IP (Ethernet / Wi-Fi). Si vous pilotez actuellement votre borne uniquement depuis votre smartphone en Bluetooth, vous n'avez très probablement pas de kit IP installé : il vous faudra une carte Raspberry Pi (officielle ou DIY) pour utiliser Green'Up Link. Un travail complet de rétro-ingénierie du protocole Bluetooth a été réalisé (voir la [Documentation du protocole Bluetooth](docs/LEGRAND_BLE_PROTOCOL.md)), mais Green'Up Link privilégie la liaison série USB pour une supervision locale continue, réactive et pérenne.
+**Non.** Les applications mobiles Legrand communiquent directement en Bluetooth avec la carte de puissance de la borne. Green'Up Link remplace la couche réseau IP (Ethernet / Wi-Fi). Si vous pilotez actuellement votre borne uniquement depuis votre smartphone en Bluetooth, vous n'avez très probablement pas de kit IP installé : il vous faudra une carte Raspberry Pi (officielle ou DIY) pour utiliser Green'Up Link. Un travail complet de rétro-ingénierie du protocole Bluetooth a été réalisé (voir la [Documentation du protocole Bluetooth](docs/PROTOCOL_BLE.md)), mais Green'Up Link privilégie la liaison série USB pour une supervision locale continue, réactive et pérenne.
 </details>
 
 <details>

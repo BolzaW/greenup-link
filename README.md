@@ -38,7 +38,7 @@ It communicates with the charging station's power board via an internal USB cabl
 > **Mobile Apps & Bluetooth Interface:**
 > Green'Up Link does **not** replace the official Legrand mobile applications (**EV Charge Light** or the newer generation **EV Charge** introduced in early 2026), which communicate directly with the wallbox over Bluetooth. If you use one of these mobile apps and are unsure whether your station is equipped with the Communication Kit, you most likely do not have it: the IP Communication Kit (reference 059056) is an optional accessory sold separately.
 > 
-> A thorough reverse-engineering of the native Bluetooth protocol has been conducted (see the [Bluetooth Protocol Documentation](docs/LEGRAND_BLE_PROTOCOL.md)). However, this protocol is currently not utilized by Green'Up Link because the internal USB serial bus is significantly more versatile and reliable for permanent home-automation supervision. This documentation is provided for reference and may serve other community projects.
+> A thorough reverse-engineering of the native Bluetooth protocol has been conducted (see the [Bluetooth Protocol Documentation](docs/PROTOCOL_BLE.md)). However, this protocol is currently not utilized by Green'Up Link because the internal USB serial bus is significantly more versatile and reliable for permanent home-automation supervision. This documentation is provided for reference and may serve other community projects.
 
 ## 🤔 Why this project?
 
@@ -273,7 +273,7 @@ See our step-by-step [DIY Communication Kit Guide](docs/KIT_COMMUNICATION_DIY.md
 <details>
 <summary><strong>2. Does Green'Up Link replace the Legrand mobile apps (EV Charge / EV Charge Light)?</strong></summary>
 
-**No.** Legrand's mobile apps communicate directly with the charging station's power board over Bluetooth Low Energy (BLE). Green'Up Link replaces the IP network kit (Ethernet/Wi-Fi). If you currently control your station solely with the mobile app and do not have an IP kit, you will need a communication board (official or DIY) to run Green'Up Link. A full reverse-engineering of the native Bluetooth protocol has been conducted (see [Bluetooth Protocol Documentation](docs/LEGRAND_BLE_PROTOCOL.md)), but Green'Up Link focuses on the internal USB serial bus for continuous, reliable, and latency-free local supervision.
+**No.** Legrand's mobile apps communicate directly with the charging station's power board over Bluetooth Low Energy (BLE). Green'Up Link replaces the IP network kit (Ethernet/Wi-Fi). If you currently control your station solely with the mobile app and do not have an IP kit, you will need a communication board (official or DIY) to run Green'Up Link. A full reverse-engineering of the native Bluetooth protocol has been conducted (see [Bluetooth Protocol Documentation](docs/PROTOCOL_BLE.md)), but Green'Up Link focuses on the internal USB serial bus for continuous, reliable, and latency-free local supervision.
 </details>
 
 <details>
