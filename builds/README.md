@@ -1,27 +1,46 @@
-# Build & Release Scripts
+# Build & Release
 
-This directory centralizes all compilation and release packaging scripts for Raspberry Pi.
+Quick reference for cross-compiling `greenup-link` on Linux (or WSL Ubuntu) and triggering GitHub releases.
 
-All batch scripts can be executed directly from Windows (by double-clicking or from a terminal): they automatically change directory to the repository root (`cd /d "%~dp0\.."`).
-
-**Requirement:** These batch scripts require **WSL (Ubuntu)** with the cross-compilation toolchains installed.
+For full toolchain setup instructions, see [`docs/ENV_COMPILATION_AARCH64_ARM7.md`](../docs/ENV_COMPILATION_AARCH64_ARM7.md).
 
 ---
 
-## 🚀 AArch64 Target (Modern Raspberry Pi OS 64-bit)
-*Uses the standard `cargo build` cross-compiler with `gcc-aarch64-linux-gnu`.*
+## AArch64 (Raspberry Pi OS 64-bit)
 
-- **`build-link-aarch64.bat`**: Compiles `greenup-link` in Debug mode to `target/aarch64-unknown-linux-gnu/debug/greenup-link`.
-- **`release-aarch64.bat`**: Compiles `greenup-link` in Release mode (optimized, stripped) and packages `greenup-link-vX.Y.Z-aarch64.zip`.
+Uses standard `cargo build` with `gcc-aarch64-linux-gnu`:
+
+```bash
+# Debug
+cargo build -p greenup-link --target aarch64-unknown-linux-gnu
+
+# Release
+cargo build --release -p greenup-link --target aarch64-unknown-linux-gnu
+```
+
+Output binary: `target/aarch64-unknown-linux-gnu/<debug|release>/greenup-link`
 
 ---
 
-## 🏛️ Legacy ARMv7 Target (32-bit Legrand Factory OS)
-*Uses `cargo-zigbuild` targeting glibc 2.24 for binary compatibility with Legrand's historical Debian 9 Stretch image.*
+## ARMv7 Legacy (32-bit Legrand Factory OS — glibc 2.24)
 
-- **`build-link-legacy.bat`**: Compiles `greenup-link` in Debug mode to `target/armv7-unknown-linux-gnueabihf/debug/greenup-link`.
-- **`release-legacy.bat`**: Compiles `greenup-link` in Release mode and packages `greenup-link-vX.Y.Z-armv7-legacy.zip`.
+Uses `cargo-zigbuild` targeting glibc 2.24 for compatibility with Legrand's Debian 9 Stretch image:
+
+```bash
+# Debug
+cargo zigbuild -p greenup-link --target armv7-unknown-linux-gnueabihf.2.24
+
+# Release
+cargo zigbuild --release -p greenup-link --target armv7-unknown-linux-gnueabihf.2.24
+```
+
+Output binary: `target/armv7-unknown-linux-gnueabihf/<debug|release>/greenup-link`
 
 ---
 
-For full instructions on configuring the WSL compilation environment, see [`docs/ENV_COMPILATION_AARCH64_ARM7.md`](../docs/ENV_COMPILATION_AARCH64_ARM7.md).
+## Release Scripts
+
+Interactive scripts to bump versions in `Cargo.toml` / `Cargo.lock`, tag, push to GitHub (triggering the CI release workflow), and bump to the next `-dev` version:
+
+- **Linux / macOS / WSL**: `./builds/release.sh`
+- **Windows (PowerShell)**: `.\builds\release.ps1`

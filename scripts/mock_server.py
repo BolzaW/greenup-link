@@ -700,7 +700,7 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
                 return
 
         if url == "/":
-            self.serve_file(BASE_DIR / "index.html", "text/html; charset=utf-8")
+            self.serve_file(BASE_DIR / "web" / "index.html", "text/html; charset=utf-8")
         elif url == "/favicon.ico":
             self.serve_file(BASE_DIR / "web" / "favicon.ico", "image/x-icon")
         elif url == "/css/style.css":

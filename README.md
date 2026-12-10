@@ -78,16 +78,8 @@ This project is actively in development:
 
 ## 🛠️ Compiling the project (For developers)
 
-The project is structured as a Cargo workspace and supports cross-compilation for both legacy 32-bit ARM (Debian Stretch) and modern 64-bit ARM (Raspberry Pi OS 64-bit).
+The project is structured as a Cargo workspace and supports cross-compilation on Linux (or WSL Ubuntu) for both legacy 32-bit ARM (Debian Stretch) and modern 64-bit ARM (Raspberry Pi OS 64-bit):
 
-Ready-to-use compilation scripts are available in the [`builds/`](builds/) directory. **Note:** These batch scripts are designed to be run from Windows using **WSL (Ubuntu)** with the cross-compilation toolchains installed.
-
-| Script | Target Architecture | Build Type | Output Binary / Package |
-| :--- | :--- | :--- | :--- |
-| **`builds/release-legacy.bat`** | 32-bit ARM (`armv7`) | Release (glibc 2.24) | `target/armv7-unknown-linux-gnueabihf/release/greenup-link` + `.zip` |
-| **`builds/release-aarch64.bat`** | 64-bit ARM (`aarch64`) | Release (Standard) | `target/aarch64-unknown-linux-gnu/release/greenup-link` + `.zip` |
-
-For manual compilation in WSL or Linux:
 ```bash
 # For modern 64-bit Raspberry Pi OS (Pi 3 / 4 / 5):
 cargo build --release -p greenup-link --target aarch64-unknown-linux-gnu
@@ -95,7 +87,8 @@ cargo build --release -p greenup-link --target aarch64-unknown-linux-gnu
 # For legacy 32-bit Legrand image (glibc 2.24 / Debian Stretch):
 cargo zigbuild --release -p greenup-link --target armv7-unknown-linux-gnueabihf.2.24
 ```
-For full environment setup details, see the [Compilation Environment Guide](docs/ENV_COMPILATION_AARCH64_ARM7.md).
+
+See [`builds/README.md`](builds/README.md) for quick build & release commands (`builds/release.sh` / `builds/release.ps1`), or the [Compilation Environment Guide](docs/ENV_COMPILATION_AARCH64_ARM7.md) for full toolchain setup.
 
 ---
 
@@ -234,7 +227,6 @@ The automated installer performs all required setup steps:
 - **MQTT Integration**: Refer to the [Green'Up Link MQTT Guide](docs/GREENUP_LINK_MQTT.md) for published topics, command topics, and JSON payload schemas.
 - **REST API**: Refer to the complete [REST API Documentation](docs/GREENUP_LINK_REST_API.md) to integrate with Home Assistant, Jeedom, Node-RED, or custom scripts.
 - **EVCC Integration**: Refer to the [EVCC Integration Guide](docs/EVCC_INTEGRATION.md) for smart solar diversion charging via MQTT or HTTP REST.
-- **Interactive CLI**: Use `scripts/cli-greenup-link.ps1` from PowerShell on Windows to test endpoints or send raw serial commands.
 
 ### 7. Rollback & Uninstallation (Restoring Legrand software)
 
