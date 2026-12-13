@@ -648,7 +648,14 @@ async fn refresh_tic(
         logger::debug("API", &format!("Manual TIC refresh (TICInfo?) on Side {}", state.side()));
         return match crate::custom_ext::pull_tic_info(&state).await {
             Ok(true) => (StatusCode::OK, Json(json!({"status": "success", "message": "TICInfo? query sent"}))),
-            Ok(false) => (StatusCode::OK, Json(json!({"status": "success", "cached": true, "message": "TICInfo cache is fresh (< 30s)"}))),
+            Ok(false) => (
+                StatusCode::OK,
+                Json(json!({
+                    "status": "success",
+                    "cached": true,
+                    "message": format!("TICInfo cache is fresh (< {}s)", state.tic_pull_interval_secs())
+                })),
+            ),
             Err(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"error": "Serial communication error"})),
@@ -775,7 +782,11 @@ async fn pull_tic_info_handler(
         ),
         Ok(false) => (
             StatusCode::OK,
-            Json(json!({"status": "success", "cached": true, "message": "TICInfo cache is fresh (< 30s)"})),
+            Json(json!({
+                "status": "success",
+                "cached": true,
+                "message": format!("TICInfo cache is fresh (< {}s)", state.tic_pull_interval_secs())
+            })),
         ),
         Err(crate::custom_ext::CustomActionError::NotActive) => (
             StatusCode::FORBIDDEN,
@@ -1408,6 +1419,53 @@ mod tests {
         }
         let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_refresh_tic_custom_cache_uses_configured_interval() {
+        let (station, point1, mut rx) = make_test_station();
+        point1.set_custom_firmware_enabled(true);
+        station.set_tic_pull_interval_secs(15);
+
+        point1.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+        });
+        point1.driver.update_raw(|raw| {
+            raw.apply_event(&greenup_protocol::parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&greenup_protocol::parse_line("TICInfo:STANDARD;URMS1:230"));
+        });
+        point1.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        let res_refresh = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        assert_eq!(res_refresh.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(res_refresh.into_body(), usize::MAX).await.unwrap();
+        let json_val: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json_val["cached"], true);
+        assert_eq!(json_val["message"], "TICInfo cache is fresh (< 15s)");
+
+        let res_info = pull_tic_info_handler(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        assert_eq!(res_info.status(), StatusCode::OK);
+        let body_info = axum::body::to_bytes(res_info.into_body(), usize::MAX).await.unwrap();
+        let json_info: serde_json::Value = serde_json::from_slice(&body_info).unwrap();
+        assert_eq!(json_info["cached"], true);
+        assert_eq!(json_info["message"], "TICInfo cache is fresh (< 15s)");
+        assert!(rx.try_recv().is_err());
+
+        // Expire cache beyond configured 15s -> triggers fresh TICInfo? query
+        if let Ok(mut tel) = point1.telemetry.lock() {
+            tel.last_tic_info_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(16));
+        }
+        let res_expired = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        assert_eq!(res_expired.status(), StatusCode::OK);
+        let body_expired = axum::body::to_bytes(res_expired.into_body(), usize::MAX).await.unwrap();
+        let json_expired: serde_json::Value = serde_json::from_slice(&body_expired).unwrap();
+        assert!(json_expired.get("cached").is_none());
+        assert_eq!(json_expired["message"], "TICInfo? query sent");
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Command::Custom(greenup_protocol::custom::CustomCommand::GetTicInfo)
+        );
     }
 
     #[tokio::test]

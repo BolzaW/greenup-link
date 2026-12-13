@@ -1033,7 +1033,11 @@ async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
                 Ok(false) => {
                     logger::debug(
                         "MQTT",
-                        &format!("Side {}: Skipping TICInfo? pull (cached data < 30s)", side),
+                        &format!(
+                            "Side {}: Skipping TICInfo? pull (cached data < {}s)",
+                            side,
+                            point.tic_pull_interval_secs()
+                        ),
                     );
                 }
                 Err(err) => {

@@ -519,11 +519,17 @@ sniffer_mode = false
 # - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
 custom_firmware = false
 
-# Automatically poll Linky TIC telemetry (TICInfo?) every 10 seconds.
+# Automatically poll Linky TIC telemetry (TICInfo?) at the interval configured by `tic_pull_interval_secs`.
 # Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
-# - false : (Default) No automatic 10s polling (manual pull via REST/MQTT remains available).
-# - true  : Polls TICInfo? every 10 seconds when a Linky TIC signal is expected.
+# - false : (Default) No automatic polling (manual pull via REST/MQTT remains available).
+# - true  : Polls TICInfo? periodically when custom firmware is active.
 auto_pull_tic = false
+
+# Interval / cache freshness duration (in seconds) for Linky TIC telemetry pulls (`TICInfo?`).
+# Used both as the polling period when `auto_pull_tic = true` and as the freshness cache window
+# for manual refresh requests (`POST /api/tic/refresh`, `POST /api/tic/info`, and MQTT `tic/pull/set`).
+# Minimum: 1 second. Default: 10
+tic_pull_interval_secs = 10
 
 [mqtt]
 # Enable or disable the MQTT client:
@@ -634,11 +640,17 @@ sniffer_mode = false
 # - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
 custom_firmware = false
 
-# Automatically poll Linky TIC telemetry (TICInfo?) every 10 seconds.
+# Automatically poll Linky TIC telemetry (TICInfo?) at the interval configured by `tic_pull_interval_secs`.
 # Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
-# - false : (Default) No automatic 10s polling (manual pull via REST/MQTT remains available).
-# - true  : Polls TICInfo? every 10 seconds when a Linky TIC signal is expected.
+# - false : (Default) No automatic polling (manual pull via REST/MQTT remains available).
+# - true  : Polls TICInfo? periodically when custom firmware is active.
 auto_pull_tic = false
+
+# Interval / cache freshness duration (in seconds) for Linky TIC telemetry pulls (`TICInfo?`).
+# Used both as the polling period when `auto_pull_tic = true` and as the freshness cache window
+# for manual refresh requests (`POST /api/tic/refresh`, `POST /api/tic/info`, and MQTT `tic/pull/set`).
+# Minimum: 1 second. Default: 10
+tic_pull_interval_secs = 10
 
 [mqtt]
 # Enable or disable the MQTT client:
