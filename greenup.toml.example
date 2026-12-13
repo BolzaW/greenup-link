@@ -115,6 +115,12 @@ auto_pull_tic = false
 # Minimum: 1 second. Default: 10
 tic_pull_interval_secs = 10
 
+# Automatically enforce functioning mode FM:1 when the board reports an unsupported mode
+# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging.
+# - true  : (Default) Automatically resets FM:4/5/6 back to FM:1 (preserving CC setpoint).
+# - false : Disables automatic FM:1 enforcement (for debugging).
+force_fm1 = true
+
 [mqtt]
 # Enable or disable the MQTT client:
 # - false : (Default) MQTT client is not started.

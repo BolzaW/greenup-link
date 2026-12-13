@@ -292,6 +292,7 @@ async fn main() {
     station.set_local_override_disable_lock_secs(app_config.station.local_override_disable_lock_secs);
     station.set_custom_firmware_enabled(app_config.station.custom_firmware);
     station.set_tic_pull_interval_secs(app_config.station.tic_pull_interval_secs);
+    station.set_force_fm1(app_config.station.force_fm1);
     if app_config.station.custom_firmware && app_config.station.auto_pull_tic {
         custom_ext::spawn_tic_info_poller(station.clone());
     }
