@@ -1998,4 +1998,71 @@ mod tests {
         ).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
     }
+
+    #[tokio::test]
+    async fn test_console_refresh_button_assets_and_logs_endpoint() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let (station, _point1, _rx) = make_test_station();
+        let app = build_router(station, HttpConfig::default());
+
+        let html_res = app
+            .clone()
+            .oneshot(axum::http::Request::builder().uri("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(html_res.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            axum::body::to_bytes(html_res.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        let idx_refresh = html.find("id=\"btnConsoleRefresh\"").expect("btnConsoleRefresh present");
+        let idx_copy = html.find("id=\"btnConsoleCopy\"").expect("btnConsoleCopy present");
+        assert!(idx_refresh < idx_copy, "btnConsoleRefresh must appear to the left of btnConsoleCopy");
+
+        let js_res = app
+            .clone()
+            .oneshot(axum::http::Request::builder().uri("/js/console.js").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(js_res.status(), StatusCode::OK);
+        let js = String::from_utf8(
+            axum::body::to_bytes(js_res.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(js.contains("refreshConsoleLogs"));
+        assert!(js.contains("btnConsoleRefresh"));
+
+        for path in ["/locales/fr.json", "/locales/en.json"] {
+            let loc_res = app
+                .clone()
+                .oneshot(axum::http::Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(loc_res.status(), StatusCode::OK);
+            let loc: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(loc_res.into_body(), usize::MAX).await.unwrap(),
+            )
+            .unwrap();
+            assert!(loc["console"]["refresh_title"].is_string(), "missing console.refresh_title in {}", path);
+        }
+
+        let logs_res = app
+            .oneshot(axum::http::Request::builder().uri("/api/logs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(logs_res.status(), StatusCode::OK);
+        let logs: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(logs_res.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert!(logs.is_array());
+    }
 }

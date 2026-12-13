@@ -38,6 +38,7 @@
     "search_placeholder": "Filtrer...",
     "prompt_placeholder": "Commande raw (ex: State?, CC?, Side?...)",
     "send": "Envoyer",
+    "refresh_title": "Actualiser les logs",
     "copy_title": "Copier les logs affichés",
     "clear_title": "Effacer la console",
     "pause_title": "Mettre en pause le défilement",

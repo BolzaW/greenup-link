@@ -38,6 +38,7 @@
     "search_placeholder": "Filter logs...",
     "prompt_placeholder": "Raw command (e.g. State?, CC?, Side?...)",
     "send": "Send",
+    "refresh_title": "Refresh logs",
     "copy_title": "Copy visible logs",
     "clear_title": "Clear console",
     "pause_title": "Pause auto-scroll",
