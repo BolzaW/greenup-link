@@ -149,18 +149,12 @@ pub fn min_allowed_amps(state: &AppState) -> u8 {
         if info
             .custom_spec
             .as_ref()
-            .map(|s| s.has_16bit_pwm_6a)
-            .unwrap_or(false)
+            .is_some_and(|s| s.has_16bit_pwm_6a)
         {
             return 6;
         }
-        if info
-            .capabilities
-            .as_ref()
-            .map(|c| c.phases == 3)
-            .unwrap_or(false)
-        {
-            return 13;
+        if let Some(ref caps) = info.capabilities {
+            return caps.min_current_amps;
         }
     }
     7

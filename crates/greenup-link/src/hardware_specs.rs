@@ -13,6 +13,8 @@ pub struct HardwareCapabilities {
     pub phases: u8,
     /// Theoretical maximum power in kW (e.g. 4.6, 7.4, 22.0).
     pub max_power_kw: f32,
+    /// Minimum current limit per phase in Amperes (e.g. 7 single-phase stock, 13 three-phase stock, 6 custom firmware).
+    pub min_current_amps: u8,
     /// Maximum current limit per phase in Amperes (e.g. 20, 32).
     pub max_current_amps: u8,
     /// Presence of a domestic socket (Schuko).
@@ -33,6 +35,7 @@ impl Default for HardwareCapabilities {
             reference: "UNKNOWN".to_string(),
             phases: 1,
             max_power_kw: 4.6,
+            min_current_amps: 7,
             max_current_amps: 20,
             has_schuko: false,
             charging_points: 1,
@@ -125,17 +128,26 @@ impl HardwareCapabilities {
         charging_points: u8,
         has_tic: bool,
     ) -> Self {
+        let min_current_amps = if phases == 3 { 13 } else { 7 };
         Self {
             name: name.to_string(),
             reference: reference.to_string(),
             phases,
             max_power_kw,
+            min_current_amps,
             max_current_amps,
             has_schuko,
             charging_points,
             is_known: true,
             has_tic,
         }
+    }
+
+    /// Returns a copy of these capabilities with `min_current_amps` adjusted
+    /// (for example lowered to 6 A when custom firmware 16-bit PWM is active).
+    pub fn with_min_current_amps(mut self, min_current_amps: u8) -> Self {
+        self.min_current_amps = min_current_amps;
+        self
     }
 }
 
@@ -210,9 +222,18 @@ mod tests {
     fn test_reference_with_spaces() {
         let spec = HardwareCapabilities::from_reference("0 580 01");
         assert!(spec.has_tic);
+        assert_eq!(spec.min_current_amps, 7);
         assert_eq!(spec.max_current_amps, 32);
         assert_eq!(spec.phases, 1);
         assert!(!spec.has_schuko);
         assert_eq!(spec.charging_points, 1);
+
+        let tri = HardwareCapabilities::from_reference("058002");
+        assert_eq!(tri.phases, 3);
+        assert_eq!(tri.min_current_amps, 13);
+        assert_eq!(tri.max_current_amps, 32);
+
+        let custom_tri = tri.with_min_current_amps(6);
+        assert_eq!(custom_tri.min_current_amps, 6);
     }
 }

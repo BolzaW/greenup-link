@@ -1546,7 +1546,7 @@ impl StationManager {
             },
             bluetooth_enabled: p1_info.bluetooth_enabled,
             mac_address: p1_info.mac_address.clone(),
-            capabilities: p1_info.capabilities.clone(),
+            capabilities: effective_capabilities(&p1_info),
             board_code: p1_info.board_code.clone(),
             custom_firmware_active: p1_info.custom_firmware_active,
             custom_firmware_about: p1_info.custom_firmware_about.clone(),
@@ -1586,13 +1586,27 @@ impl StationManager {
             },
             bluetooth_enabled: info.bluetooth_enabled,
             mac_address: info.mac_address.clone(),
-            capabilities: info.capabilities.clone(),
+            capabilities: effective_capabilities(&info),
             board_code: info.board_code.clone(),
             custom_firmware_active: info.custom_firmware_active,
             custom_firmware_about: info.custom_firmware_about.clone(),
             update: self.update_manager.snapshot(),
         }
     }
+}
+
+fn effective_capabilities(info: &BoardInfo) -> Option<HardwareCapabilities> {
+    info.capabilities.as_ref().map(|caps| {
+        if info
+            .custom_spec
+            .as_ref()
+            .is_some_and(|spec| spec.has_16bit_pwm_6a)
+        {
+            caps.clone().with_min_current_amps(6)
+        } else {
+            caps.clone()
+        }
+    })
 }
 
 fn crc16_modbus(data: &[u8]) -> u16 {

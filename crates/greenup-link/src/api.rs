@@ -2023,6 +2023,23 @@ mod tests {
         let idx_refresh = html.find("id=\"btnConsoleRefresh\"").expect("btnConsoleRefresh present");
         let idx_copy = html.find("id=\"btnConsoleCopy\"").expect("btnConsoleCopy present");
         assert!(idx_refresh < idx_copy, "btnConsoleRefresh must appear to the left of btnConsoleCopy");
+        assert!(html.contains("id=\"lblSliderMin\""));
+        assert!(html.contains("id=\"lblSliderMax\""));
+
+        let controls_res = app
+            .clone()
+            .oneshot(axum::http::Request::builder().uri("/js/controls.js").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(controls_res.status(), StatusCode::OK);
+        let controls_js = String::from_utf8(
+            axum::body::to_bytes(controls_res.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(controls_js.contains("updateSliderBounds"));
 
         let js_res = app
             .clone()

@@ -107,6 +107,11 @@ async fn test_e2e_custom_firmware_v00_11_91_about_tic_modes_and_float_modulation
         })
         .await;
     assert_eq!(snap.station.firmware_version, "V00.11.91");
+    assert_eq!(
+        snap.station.capabilities.as_ref().map(|c| c.min_current_amps),
+        Some(6)
+    );
+    assert_eq!(snap.connectors[0].control.min_allowed_amps, 6);
     assert!(snap
         .station
         .custom_firmware_about
