@@ -1,6 +1,7 @@
 use crate::engine::{AtmegaEngine, EngineConfig, EngineState};
 #[cfg(unix)]
 use crate::pty::PtyPair;
+use crate::tic::TicGridInput;
 #[cfg(unix)]
 use std::io::Write;
 #[cfg(unix)]
@@ -13,11 +14,16 @@ use tokio::sync::mpsc;
 #[derive(Debug, Clone)]
 pub enum UserEvent {
     Plug,
+    PlugCable(u8),
     Charge,
     PauseCar,
     ResumeCar,
     Unplug,
+    DomPlug(bool),
     CarLimit(u8),
+    DryContacts { hc: bool, onoff: bool },
+    Mains(bool),
+    TicGrid(TicGridInput),
     Fault(String),
     ClearFault,
 }
@@ -83,7 +89,7 @@ impl AtmegaWorker {
 
         // 2. Tâche d'écriture asynchrone sur le PTY maître
         let side_color = if side == 1 { "\x1b[32m" } else { "\x1b[35m" };
-        tokio::spawn(async move {
+        let writer_handle = tokio::spawn(async move {
             while let Some(frame) = rx_out.recv().await {
                 let wire = format!("{}\r\n", frame);
                 if master_write.write_all(wire.as_bytes()).is_err() || master_write.flush().is_err() {
@@ -92,10 +98,27 @@ impl AtmegaWorker {
             }
         });
 
+        struct AbortOnDrop(tokio::task::JoinHandle<()>);
+        impl Drop for AbortOnDrop {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
+
         // 3. Tâche principale d'orchestration (dispatch commandes, ticks 1Hz et événements utilisateur)
         let tx_out_clone = tx_out.clone();
         let handle = tokio::spawn(async move {
             let _pty_guard = pty;
+            let _writer_guard = AbortOnDrop(writer_handle);
+            let boot_frames = {
+                let mut eng = engine_clone.lock().unwrap();
+                eng.boot()
+            };
+            for frame in boot_frames {
+                println!("{}[Point {} BOOT]\x1b[0m > {}", side_color, side, frame);
+                let _ = tx_out_clone.send(frame).await;
+            }
+
             let mut interval = tokio::time::interval(Duration::from_millis(1000));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -122,12 +145,20 @@ impl AtmegaWorker {
                             let mut eng = engine_clone.lock().unwrap();
                             match event {
                                 UserEvent::Plug => eng.event_plug(),
+                                UserEvent::PlugCable(pp) => eng.event_plug_with_cable(pp),
                                 UserEvent::Charge => eng.event_charge(),
                                 UserEvent::PauseCar => eng.event_pause_car(),
                                 UserEvent::ResumeCar => eng.event_resume_car(),
                                 UserEvent::Unplug => eng.event_unplug(),
+                                UserEvent::DomPlug(present) => eng.event_dom_plug(present),
                                 UserEvent::CarLimit(amps) => {
                                     eng.set_car_limit(amps);
+                                    vec![]
+                                }
+                                UserEvent::DryContacts { hc, onoff } => eng.set_dry_contacts(hc, onoff),
+                                UserEvent::Mains(present) => eng.set_mains_present(present),
+                                UserEvent::TicGrid(grid) => {
+                                    eng.set_tic_grid(grid);
                                     vec![]
                                 }
                                 UserEvent::Fault(code) => eng.event_fault(&code),
@@ -143,12 +174,12 @@ impl AtmegaWorker {
 
                     // Tick périodique (1 seconde) : physique électrique & émission CCI
                     _ = interval.tick() => {
-                        let spontaneous_opt = {
+                        let spontaneous_frames = {
                             let mut eng = engine_clone.lock().unwrap();
                             eng.tick()
                         };
 
-                        if let Some(frame) = spontaneous_opt {
+                        for frame in spontaneous_frames {
                             println!("{}[Point {} TELEM]\x1b[0m > {}", side_color, side, frame);
                             let _ = tx_out_clone.send(frame).await;
                         }

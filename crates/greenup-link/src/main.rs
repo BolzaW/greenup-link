@@ -1,13 +1,6 @@
-mod api;
-mod auth;
-mod config;
-pub mod custom_ext;
-pub mod hardware_specs;
-pub mod mqtt;
-pub mod session;
-pub mod station;
-pub mod telemetry;
-pub mod update;
+use greenup_link::{
+    api, config, custom_ext, mqtt, session, station, update,
+};
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -299,7 +292,7 @@ async fn main() {
     station.set_local_override_disable_lock_secs(app_config.station.local_override_disable_lock_secs);
     station.set_custom_firmware_enabled(app_config.station.custom_firmware);
     if app_config.station.custom_firmware && app_config.station.auto_pull_tic {
-        crate::custom_ext::spawn_tic_info_poller(station.clone());
+        custom_ext::spawn_tic_info_poller(station.clone());
     }
     greenup_driver::logger::log(
         "SYS",
@@ -383,7 +376,7 @@ async fn main() {
         "SYS",
         "Closing any active charging sessions before exit...",
     );
-    session::close_all_active_sessions("Service stopped (shutdown signal)", &station);
+    station.sessions.close_all_active_sessions("Service stopped (shutdown signal)", &station);
     greenup_driver::logger::log("SYS", "Green'up Link stopped cleanly");
 }
 

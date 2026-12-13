@@ -181,6 +181,19 @@ pub fn generate_telemetry_topics(
     base_topic: &str,
     snapshot: &StationSnapshot,
 ) -> Vec<(String, String)> {
+    generate_telemetry_topics_with_sessions(
+        base_topic,
+        snapshot,
+        crate::session::SessionStore::global(),
+    )
+}
+
+/// Generates all unitary scalar MQTT topics and their string values using an explicit [`SessionStore`].
+pub fn generate_telemetry_topics_with_sessions(
+    base_topic: &str,
+    snapshot: &StationSnapshot,
+    sessions: &crate::session::SessionStore,
+) -> Vec<(String, String)> {
     let mut topics = Vec::with_capacity(64);
     let base = base_topic.trim_end_matches('/');
 
@@ -444,13 +457,13 @@ pub fn generate_telemetry_topics(
         }
 
         // Session
-        let (active, duration, energy_wh) = match crate::session::get_active_session_id_for_side(conn.id) {
+        let (active, duration, energy_wh) = match sessions.get_active_session_id_for_side(conn.id) {
             Some(_) => {
-                let is_act = crate::session::is_active_for_side(conn.id);
+                let is_act = sessions.is_active_for_side(conn.id);
                 // Try to get live summary if possible
                 let mut dummy_tel = crate::telemetry::Telemetry::default();
                 dummy_tel.side = conn.id;
-                if let Some(summary) = crate::session::get_active_session_summary_for_side(conn.id, &dummy_tel) {
+                if let Some(summary) = sessions.get_active_session_summary_for_side(conn.id, &dummy_tel) {
                     (true, summary.elapsed_seconds, (summary.total_energy_kwh * 1000.0) as f64)
                 } else {
                     (is_act, 0, 0.0)
@@ -1284,7 +1297,11 @@ async fn run_mqtt_loop(
             last_periodic_refresh = now;
         }
 
-        let topics = generate_telemetry_topics(&base_topic, &snapshot);
+        let topics = generate_telemetry_topics_with_sessions(
+            &base_topic,
+            &snapshot,
+            &station.sessions,
+        );
         for (topic, value) in topics {
             let should_publish = force_refresh || match last_published_topics.get(&topic) {
                 Some(prev) => prev != &value,

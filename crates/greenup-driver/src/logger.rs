@@ -600,8 +600,33 @@ pub fn log(category: &str, message: &str) {
     log_with_level(category, level_enum, message);
 }
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    static LOGGER_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    pub(crate) struct LoggerTestGuard(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+    impl LoggerTestGuard {
+        pub(crate) fn acquire() -> Self {
+            let guard = LOGGER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            set_log_level(LogLevel::Info);
+            set_log_retention_days(DEFAULT_LOG_RETENTION_DAYS);
+            set_max_recent_logs(DEFAULT_MAX_RECENT_LOGS);
+            set_custom_log_dir(None);
+            RECENT_LOGS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            Self(guard)
+        }
+    }
+
+    impl Drop for LoggerTestGuard {
+        fn drop(&mut self) {
+            set_log_level(LogLevel::Info);
+            set_log_retention_days(DEFAULT_LOG_RETENTION_DAYS);
+            set_max_recent_logs(DEFAULT_MAX_RECENT_LOGS);
+            set_custom_log_dir(None);
+        }
+    }
 
     #[test]
     fn test_should_warn_file_size() {
@@ -671,6 +696,7 @@ mod tests {
 
     #[test]
     fn test_preload_recent_logs_tail() {
+        let _guard = LoggerTestGuard::acquire();
         let temp_dir = std::env::temp_dir();
         let test_file = temp_dir.join("test_greenup_seek_preload.log");
 
@@ -697,6 +723,7 @@ mod tests {
 
     #[test]
     fn test_in_memory_logs_filtered_by_log_level() {
+        let _guard = LoggerTestGuard::acquire();
         set_log_level(LogLevel::Info);
         {
             let mut guard = RECENT_LOGS.lock().unwrap_or_else(|e| e.into_inner());
@@ -715,6 +742,7 @@ mod tests {
 
     #[test]
     fn test_log_retention_zero_disables_file_writing() {
+        let _guard = LoggerTestGuard::acquire();
         let temp_dir = std::env::temp_dir().join("test_greenup_no_file_logs");
         let _ = fs::remove_dir_all(&temp_dir);
 
@@ -736,6 +764,7 @@ mod tests {
 
     #[test]
     fn test_max_recent_logs_zero_disables_ram_buffer() {
+        let _guard = LoggerTestGuard::acquire();
         set_log_level(LogLevel::Info);
         set_max_recent_logs(0);
 

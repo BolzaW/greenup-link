@@ -950,12 +950,12 @@ async fn list_sessions_handler(
     let target_side = query.side.unwrap_or(1);
     let state = station.get_point(Some(target_side));
     let active_summary = if let Ok(tel) = state.telemetry.lock() {
-        crate::session::get_active_session_summary_for_side(target_side, &tel)
+        station.sessions.get_active_session_summary_for_side(target_side, &tel)
     } else {
         None
     };
 
-    let saved_sessions = crate::session::list_saved_sessions_filtered(query.side);
+    let saved_sessions = station.sessions.list_saved_sessions_filtered(query.side);
     logger::debug(
         "API",
         &format!(
@@ -980,6 +980,7 @@ pub struct ExportSessionQuery {
 /// GET /api/sessions/:id/export?format=csv|txt|zip
 /// Exports a session file in the requested format (csv, txt, zip). Defaults to csv.
 async fn export_session_handler(
+    State(station): State<SharedStation>,
     Path(id): Path<String>,
     Query(query): Query<ExportSessionQuery>,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
@@ -990,7 +991,7 @@ async fn export_session_handler(
         ));
     }
 
-    let sessions_dir = crate::session::get_sessions_dir();
+    let sessions_dir = station.sessions.get_sessions_dir();
     let csv_path = sessions_dir.join(format!("{}.csv", id));
     let txt_path = sessions_dir.join(format!("{}.txt", id));
 
@@ -1142,6 +1143,7 @@ async fn export_session_handler(
 /// DELETE /api/sessions/:id
 /// Deletes the session files from disk.
 async fn delete_session_handler(
+    State(station): State<SharedStation>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     if id.trim().is_empty() || id.eq_ignore_ascii_case("active") {
@@ -1152,7 +1154,7 @@ async fn delete_session_handler(
     }
 
     logger::info("API", &format!("Delete requested for session '{}'", id));
-    match crate::session::delete_session(&id) {
+    match station.sessions.delete_session(&id) {
         Ok(true) => Ok(Json(json!({
             "message": "Session deleted successfully",
             "id": id,
@@ -1780,17 +1782,18 @@ mod tests {
         assert_eq!(res_sessions.status(), StatusCode::OK);
 
         // 2. DELETE /api/sessions/active -> 409 Conflict (cannot delete active session)
-        let res_del_active = delete_session_handler(Path("active".to_string())).await;
+        let res_del_active = delete_session_handler(State(station.clone()), Path("active".to_string())).await;
         assert!(res_del_active.is_err());
         assert_eq!(res_del_active.unwrap_err().0, StatusCode::CONFLICT);
 
         // 3. DELETE /api/sessions/non_existent -> 404 Not Found
-        let res_del_unknown = delete_session_handler(Path("non_existent_session_id_404".to_string())).await;
+        let res_del_unknown = delete_session_handler(State(station.clone()), Path("non_existent_session_id_404".to_string())).await;
         assert!(res_del_unknown.is_err());
         assert_eq!(res_del_unknown.unwrap_err().0, StatusCode::NOT_FOUND);
 
         // 4. GET /api/sessions/:id/export with invalid format -> 400 Bad Request
         let res_export_bad = export_session_handler(
+            State(station.clone()),
             Path("some_session".to_string()),
             Query(ExportSessionQuery { format: Some("invalid_format".to_string()) }),
         ).await;
