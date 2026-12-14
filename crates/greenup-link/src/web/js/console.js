@@ -174,6 +174,40 @@ function stopLogStream() {
     }
 }
 
+async function refreshConsoleLogs() {
+    if (maxLogEntries === 0) return;
+    if (!window.canReadData || !window.canReadData()) return;
+
+    const btn = document.getElementById('btnConsoleRefresh');
+    const icon = document.getElementById('iconConsoleRefresh');
+    if (btn) btn.disabled = true;
+    if (icon) icon.classList.add('animate-spin');
+
+    lastLogFetchTimestamp = Date.now();
+    try {
+        const res = await apiFetch('/api/logs');
+        if (res.ok) {
+            const logs = await res.json();
+            if (Array.isArray(logs)) {
+                logEntries = logs;
+                seenLogIds.clear();
+                for (const l of logs) {
+                    if (l && l.id) seenLogIds.add(l.id);
+                }
+                renderLogs();
+            }
+        }
+        if (!logEventSource || logEventSource.readyState === EventSource.CLOSED) {
+            connectSse();
+        }
+    } catch (err) {
+        console.warn('Could not refresh /api/logs:', err);
+    } finally {
+        if (icon) icon.classList.remove('animate-spin');
+        if (btn) btn.disabled = false;
+    }
+}
+
 function refreshLogsAndReconnect() {
     if (maxLogEntries === 0) return;
     if (!window.canReadData || !window.canReadData()) return;
@@ -458,6 +492,12 @@ function setupConsoleDomListeners() {
             currentSearchTerm = e.target.value.trim().toLowerCase();
             renderLogs();
         });
+    }
+
+    // Refresh logs button
+    const btnRefresh = document.getElementById('btnConsoleRefresh');
+    if (btnRefresh) {
+        btnRefresh.addEventListener('click', refreshConsoleLogs);
     }
 
     // Copy visible logs button
