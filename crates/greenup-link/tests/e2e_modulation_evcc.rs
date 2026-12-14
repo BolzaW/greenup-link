@@ -96,3 +96,42 @@ async fn test_e2e_evcc_dynamic_modulation_cable_clamp_and_voltage() {
     rig.trigger_p1(UserEvent::Unplug).await;
     rig.shutdown();
 }
+
+#[tokio::test]
+async fn test_e2e_force_fm1_disabled_allows_unsupported_fm_for_debug() {
+    let mut opts = TestRigOptions::stock("058001");
+    opts.force_fm1 = false;
+
+    let mut rig = TestRig::start(opts).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+    rig.wait_tic_detection_done(Duration::from_secs(10)).await;
+
+    // Switch station to FM:4 (Planning) while in State:A
+    let fm4 = rig.http_post_text("/api/command", "FM:4", &[]).await;
+    assert_eq!(fm4.status, 200);
+
+    // Wait for raw state to report FM:4
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let raw: serde_json::Value = rig.http_get("/api/driver/raw?side=1").await.json();
+        if raw["atmega"]["fm"] == "4" {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "FM:4 was not observed in raw snapshot: {}",
+            raw
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // Wait longer than the normal FM:1 cooldown (5s) and verify FM:4 is preserved
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let raw_after: serde_json::Value = rig.http_get("/api/driver/raw?side=1").await.json();
+    assert_eq!(
+        raw_after["atmega"]["fm"], "4",
+        "FM:1 must not be enforced when force_fm1 = false"
+    );
+
+    rig.shutdown();
+}

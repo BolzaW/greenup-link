@@ -56,6 +56,9 @@ pub struct AppState {
     /// Interval and freshness cache TTL (in seconds) for `TICInfo?` pulls
     /// (`[station] tic_pull_interval_secs`, default `10`).
     pub tic_pull_interval_secs: AtomicU64,
+    /// Configuration flag from `[station] force_fm1` (default `true`).
+    /// When `false`, disables automatic `FM:1` enforcement on `FM:4/5/6` for debugging.
+    pub force_fm1: AtomicBool,
     /// High-level interpreted telemetry (power, energy, IEC/OCPP state, external voltage).
     pub telemetry: Mutex<Telemetry>,
     /// High-level board metadata and hardware capabilities deduced from `Reference:`.
@@ -141,6 +144,7 @@ impl AppState {
             local_override_disable_lock_secs: AtomicI64::new(30),
             custom_firmware_enabled: AtomicBool::new(false),
             tic_pull_interval_secs: AtomicU64::new(crate::config::DEFAULT_TIC_PULL_INTERVAL_SECS),
+            force_fm1: AtomicBool::new(true),
             telemetry: Mutex::new(tel),
             info: Mutex::new(info),
             serial_tx,
@@ -544,7 +548,8 @@ impl AppState {
             // exit unsupported modes (FM:4/5/6) when not actively charging, preserving CC.
             if matches!(raw.fm.as_deref(), Some("1") | Some("2")) {
                 cursor.last_fm_reset_attempt = None;
-            } else if !usb.sniffer_mode
+            } else if self.force_fm1()
+                && !usb.sniffer_mode
                 && usb.status == SerialStatus::UsbConnected
                 && usb.init_completed
                 && matches!(raw.fm.as_deref(), Some("4") | Some("5") | Some("6"))
@@ -680,6 +685,16 @@ impl AppState {
     /// Returns the configured Linky TIC pull interval and refresh cache TTL in seconds (minimum `1`).
     pub fn tic_pull_interval_secs(&self) -> u64 {
         self.tic_pull_interval_secs.load(Ordering::Relaxed).max(1)
+    }
+
+    /// Configures automatic `FM:1` enforcement when unsupported modes (`FM:4/5/6`) are detected.
+    pub fn set_force_fm1(&self, enabled: bool) {
+        self.force_fm1.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Returns `true` if automatic `FM:1` enforcement is enabled (default `true`).
+    pub fn force_fm1(&self) -> bool {
+        self.force_fm1.load(Ordering::Relaxed)
     }
 
     /// Returns `true` if an active TIC interface has been detected (baudrate `"1200"` or `"9600"`).
@@ -1293,6 +1308,7 @@ impl StationManager {
         p2.set_local_override_disable_lock_secs(lock_secs);
         p2.set_custom_firmware_enabled(self.point1.custom_firmware_enabled());
         p2.set_tic_pull_interval_secs(self.point1.tic_pull_interval_secs());
+        p2.set_force_fm1(self.point1.force_fm1());
         let mut guard = self.point2.write().unwrap_or_else(|e| e.into_inner());
         *guard = Some(p2);
     }
@@ -1327,6 +1343,15 @@ impl StationManager {
     /// Returns the configured `tic_pull_interval_secs` for the station.
     pub fn tic_pull_interval_secs(&self) -> u64 {
         self.point1.tic_pull_interval_secs()
+    }
+
+    /// Configures automatic `FM:1` enforcement on all active charge points.
+    pub fn set_force_fm1(&self, enabled: bool) {
+        self.point1.set_force_fm1(enabled);
+        let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref p2) = *guard {
+            p2.set_force_fm1(enabled);
+        }
     }
 
     /// Watches Point 1's low-level driver via `tokio::sync::watch` and automatically requests
@@ -1388,6 +1413,7 @@ impl StationManager {
                             app_state_2.set_tic_pull_interval_secs(
                                 station.point1.tic_pull_interval_secs(),
                             );
+                            app_state_2.set_force_fm1(station.point1.force_fm1());
                             app_state_2.start_driver_watcher();
                             station.attach_point2(app_state_2);
                             logger::set_dual_station(true);
@@ -2132,5 +2158,23 @@ mod tests {
         });
         sniff_state.sync_from_driver();
         assert!(rx_sniff.try_recv().is_err());
+
+        // 6. force_fm1 = false disables automatic FM:1 enforcement (for debug)
+        let (tx_nofm1, mut rx_nofm1) = tokio::sync::mpsc::channel(16);
+        let nofm1_state = Arc::new(AppState::new(tx_nofm1));
+        nofm1_state.set_force_fm1(false);
+        nofm1_state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
+        nofm1_state.driver.update_raw(|raw| {
+            raw.state = Some("B".to_string());
+            raw.fm = Some("4".to_string());
+            raw.cc_el = Some(32);
+        });
+        nofm1_state.sync_from_driver();
+        while let Ok(cmd) = rx_nofm1.try_recv() {
+            assert_ne!(cmd, Command::SetFunctioningMode(FunctioningMode::DirectCharge));
+        }
     }
 }

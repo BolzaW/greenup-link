@@ -111,6 +111,12 @@ auto_pull_tic = false
 # Minimum: 1 second. Default: 10
 tic_pull_interval_secs = 10
 
+# Automatically enforce functioning mode FM:1 when the board reports an unsupported mode
+# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging.
+# - true  : (Default) Automatically resets FM:4/5/6 back to FM:1 (preserving CC setpoint).
+# - false : Disables automatic FM:1 enforcement (for debugging).
+force_fm1 = true
+
 [mqtt]
 # Enable or disable the MQTT client:
 # - false : (Default) MQTT client is not started.
@@ -232,6 +238,7 @@ pub struct StationConfig {
     pub custom_firmware: bool,
     pub auto_pull_tic: bool,
     pub tic_pull_interval_secs: u64,
+    pub force_fm1: bool,
 }
 
 impl Default for StationConfig {
@@ -243,6 +250,7 @@ impl Default for StationConfig {
             custom_firmware: false,
             auto_pull_tic: false,
             tic_pull_interval_secs: DEFAULT_TIC_PULL_INTERVAL_SECS,
+            force_fm1: true,
         }
     }
 }
@@ -494,6 +502,13 @@ impl AppConfig {
                                 }
                             }
                         }
+                        "force_fm1" => {
+                            match val.trim().to_lowercase().as_str() {
+                                "true" | "1" | "yes" => config.station.force_fm1 = true,
+                                "false" | "0" | "no" => config.station.force_fm1 = false,
+                                _ => {}
+                            }
+                        }
                         _ => {}
                     }
                 } else if current_section == "mqtt" {
@@ -600,6 +615,7 @@ mod tests {
         assert!(!cfg.http.kiosk_mode, "Default kiosk_mode should be false");
         assert!(!cfg.station.sniffer_mode, "Default sniffer_mode should be false");
         assert_eq!(cfg.station.tic_pull_interval_secs, DEFAULT_TIC_PULL_INTERVAL_SECS);
+        assert!(cfg.station.force_fm1, "Default force_fm1 should be true");
         assert_eq!(cfg.storage.log_dir, "logs");
         assert_eq!(cfg.storage.sessions_dir, "sessions");
         assert_eq!(cfg.storage.max_sessions, DEFAULT_MAX_SESSIONS);
@@ -929,5 +945,29 @@ mod tests {
                 .tic_pull_interval_secs,
             DEFAULT_TIC_PULL_INTERVAL_SECS
         );
+    }
+
+    #[test]
+    fn test_station_force_fm1_parsing() {
+        let default_cfg = AppConfig::default();
+        assert!(default_cfg.station.force_fm1);
+
+        let toml_false = r#"
+        [station]
+        force_fm1 = false
+        "#;
+        assert!(!AppConfig::parse_toml(toml_false).station.force_fm1);
+
+        let toml_zero = r#"
+        [station]
+        force_fm1 = "0"
+        "#;
+        assert!(!AppConfig::parse_toml(toml_zero).station.force_fm1);
+
+        let toml_true = r#"
+        [station]
+        force_fm1 = "true"
+        "#;
+        assert!(AppConfig::parse_toml(toml_true).station.force_fm1);
     }
 }
