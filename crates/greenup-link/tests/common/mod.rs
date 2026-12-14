@@ -55,6 +55,7 @@ pub struct TestRigOptions {
     pub custom_firmware: bool,
     pub link_custom_firmware: Option<bool>,
     pub auto_pull_tic: bool,
+    pub tic_pull_interval_secs: u64,
     pub dual_port: bool,
     pub auto_dual_port: bool,
     pub sniffer_mode: bool,
@@ -78,6 +79,7 @@ impl Default for TestRigOptions {
             custom_firmware: false,
             link_custom_firmware: None,
             auto_pull_tic: false,
+            tic_pull_interval_secs: greenup_link::config::DEFAULT_TIC_PULL_INTERVAL_SECS,
             dual_port: false,
             auto_dual_port: false,
             sniffer_mode: false,
@@ -174,6 +176,7 @@ impl TestRig {
         let link_custom_fw = opts.link_custom_firmware.unwrap_or(opts.custom_firmware);
         p1.set_local_override_disable_lock_secs(opts.local_override_disable_lock_secs);
         p1.set_custom_firmware_enabled(link_custom_fw);
+        p1.set_tic_pull_interval_secs(opts.tic_pull_interval_secs);
         p1.start_driver_watcher();
 
         let mut worker_handles = vec![worker1_handle];
@@ -211,6 +214,7 @@ impl TestRig {
                 ));
                 p2.set_local_override_disable_lock_secs(opts.local_override_disable_lock_secs);
                 p2.set_custom_firmware_enabled(link_custom_fw);
+                p2.set_tic_pull_interval_secs(opts.tic_pull_interval_secs);
                 p2.start_driver_watcher();
                 driver2 = Some(d2);
                 p2_state = Some(p2);
@@ -229,8 +233,8 @@ impl TestRig {
         }
 
         let mut handles = Vec::new();
+        station.set_tic_pull_interval_secs(opts.tic_pull_interval_secs);
         if link_custom_fw && opts.auto_pull_tic {
-            // spawn_tic_info_poller runs every 10s internally
             greenup_link::custom_ext::spawn_tic_info_poller(station.clone());
         }
 

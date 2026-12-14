@@ -197,3 +197,119 @@ async fn test_e2e_custom_firmware_v00_11_91_about_tic_modes_and_float_modulation
     rig.trigger_p1(UserEvent::Unplug).await;
     rig.shutdown();
 }
+
+#[tokio::test]
+async fn test_e2e_custom_tic_refresh_honors_configurable_interval() {
+    let mut opts = TestRigOptions::custom("058001");
+    opts.auto_pull_tic = false;
+    opts.tic_pull_interval_secs = 2;
+
+    let mut rig = TestRig::start(opts).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    // Wait for initial post-init TICInfo? snapshot so cache timestamp is populated
+    rig.wait_snapshot(Duration::from_secs(6), "initial TICInfo populated", |s| {
+        s.station.custom_firmware_active == Some(true) && s.connectors[0].grid.telemetry.is_some()
+    })
+    .await;
+
+    // 1. Immediate POST /api/tic/refresh is served from cache (< 2s)
+    let cached_res = rig.http_post_text("/api/tic/refresh", "", &[]).await;
+    assert_eq!(cached_res.status, 200);
+    let cached_json: serde_json::Value = cached_res.json();
+    assert_eq!(cached_json["cached"], true);
+    assert_eq!(cached_json["message"], "TICInfo cache is fresh (< 2s)");
+
+    // 2. Inject updated TIC telemetry and wait until the 2s TTL expires
+    rig.trigger_p1(UserEvent::TicGrid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        is_hc: true,
+        pref_kva: 9,
+        urms: [231, 230, 230],
+        irms: [10, 0, 0],
+        irms1: 10,
+        sinsts: [2400, 0, 0],
+        ..Default::default()
+    }))
+    .await;
+
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+
+    // 3. POST /api/tic/refresh now sends a fresh TICInfo? query and updates telemetry
+    let fresh_res = rig.http_post_text("/api/tic/refresh", "", &[]).await;
+    assert_eq!(fresh_res.status, 200);
+    let fresh_json: serde_json::Value = fresh_res.json();
+    assert!(fresh_json.get("cached").is_none());
+    assert_eq!(fresh_json["message"], "TICInfo? query sent");
+
+    let snap = rig
+        .wait_snapshot(Duration::from_secs(4), "TICInfo SINSTS updated to 2400", |s| {
+            s.connectors[0]
+                .grid
+                .telemetry
+                .as_ref()
+                .and_then(|t| t.fields.get("SINSTS"))
+                == Some(&greenup_protocol::custom::TicValue::Int(2400))
+        })
+        .await;
+    assert_eq!(
+        snap.connectors[0]
+            .grid
+            .telemetry
+            .as_ref()
+            .and_then(|t| t.fields.get("SINSTS")),
+        Some(&greenup_protocol::custom::TicValue::Int(2400))
+    );
+
+    rig.shutdown();
+}
+
+#[tokio::test]
+async fn test_e2e_custom_auto_pull_tic_uses_configured_interval() {
+    let mut opts = TestRigOptions::custom("058001");
+    opts.auto_pull_tic = true;
+    opts.tic_pull_interval_secs = 2;
+
+    let mut rig = TestRig::start(opts).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    rig.wait_snapshot(Duration::from_secs(6), "custom_firmware_active", |s| {
+        s.station.custom_firmware_active == Some(true)
+    })
+    .await;
+
+    // Inject new TIC telemetry WITHOUT calling /api/tic/refresh or /api/tic/info
+    rig.trigger_p1(UserEvent::TicGrid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        is_hc: false,
+        pref_kva: 12,
+        urms: [234, 230, 230],
+        irms: [15, 0, 0],
+        irms1: 15,
+        sinsts: [3456, 0, 0],
+        ..Default::default()
+    }))
+    .await;
+
+    // Periodic poller configured at 2s must automatically pull TICInfo?
+    let snap = rig
+        .wait_snapshot(Duration::from_secs(5), "auto_pull_tic updated SINSTS=3456", |s| {
+            s.connectors[0]
+                .grid
+                .telemetry
+                .as_ref()
+                .and_then(|t| t.fields.get("SINSTS"))
+                == Some(&greenup_protocol::custom::TicValue::Int(3456))
+        })
+        .await;
+    assert_eq!(
+        snap.connectors[0]
+            .grid
+            .telemetry
+            .as_ref()
+            .and_then(|t| t.fields.get("SINSTS")),
+        Some(&greenup_protocol::custom::TicValue::Int(3456))
+    );
+
+    rig.shutdown();
+}

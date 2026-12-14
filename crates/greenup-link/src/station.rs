@@ -11,7 +11,7 @@
 //! - Managing power/energy integration and driving [`crate::session`] CSV/TXT recording.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering},
     Arc, Mutex, RwLock,
 };
 use tokio::sync::mpsc;
@@ -53,6 +53,9 @@ pub struct AppState {
     pub local_override_disable_lock_secs: AtomicI64,
     /// Configuration flag from `[station] custom_firmware` (default `false`).
     pub custom_firmware_enabled: AtomicBool,
+    /// Interval and freshness cache TTL (in seconds) for `TICInfo?` pulls
+    /// (`[station] tic_pull_interval_secs`, default `10`).
+    pub tic_pull_interval_secs: AtomicU64,
     /// High-level interpreted telemetry (power, energy, IEC/OCPP state, external voltage).
     pub telemetry: Mutex<Telemetry>,
     /// High-level board metadata and hardware capabilities deduced from `Reference:`.
@@ -137,6 +140,7 @@ impl AppState {
             sniffer_mode: AtomicBool::new(sniffer_mode),
             local_override_disable_lock_secs: AtomicI64::new(30),
             custom_firmware_enabled: AtomicBool::new(false),
+            tic_pull_interval_secs: AtomicU64::new(crate::config::DEFAULT_TIC_PULL_INTERVAL_SECS),
             telemetry: Mutex::new(tel),
             info: Mutex::new(info),
             serial_tx,
@@ -665,6 +669,17 @@ impl AppState {
                 .ok()
                 .and_then(|i| i.custom_firmware_active)
                 .unwrap_or(false)
+    }
+
+    /// Configures the Linky TIC pull interval and refresh cache TTL in seconds (minimum `1`).
+    pub fn set_tic_pull_interval_secs(&self, secs: u64) {
+        self.tic_pull_interval_secs
+            .store(secs.max(1), Ordering::Relaxed);
+    }
+
+    /// Returns the configured Linky TIC pull interval and refresh cache TTL in seconds (minimum `1`).
+    pub fn tic_pull_interval_secs(&self) -> u64 {
+        self.tic_pull_interval_secs.load(Ordering::Relaxed).max(1)
     }
 
     /// Returns `true` if an active TIC interface has been detected (baudrate `"1200"` or `"9600"`).
@@ -1277,6 +1292,7 @@ impl StationManager {
             .load(Ordering::Relaxed);
         p2.set_local_override_disable_lock_secs(lock_secs);
         p2.set_custom_firmware_enabled(self.point1.custom_firmware_enabled());
+        p2.set_tic_pull_interval_secs(self.point1.tic_pull_interval_secs());
         let mut guard = self.point2.write().unwrap_or_else(|e| e.into_inner());
         *guard = Some(p2);
     }
@@ -1297,6 +1313,20 @@ impl StationManager {
         if let Some(ref p2) = *guard {
             p2.set_custom_firmware_enabled(enabled);
         }
+    }
+
+    /// Configures `tic_pull_interval_secs` on all active charge points.
+    pub fn set_tic_pull_interval_secs(&self, secs: u64) {
+        self.point1.set_tic_pull_interval_secs(secs);
+        let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref p2) = *guard {
+            p2.set_tic_pull_interval_secs(secs);
+        }
+    }
+
+    /// Returns the configured `tic_pull_interval_secs` for the station.
+    pub fn tic_pull_interval_secs(&self) -> u64 {
+        self.point1.tic_pull_interval_secs()
     }
 
     /// Watches Point 1's low-level driver via `tokio::sync::watch` and automatically requests
@@ -1354,6 +1384,9 @@ impl StationManager {
                             );
                             app_state_2.set_custom_firmware_enabled(
                                 station.point1.custom_firmware_enabled(),
+                            );
+                            app_state_2.set_tic_pull_interval_secs(
+                                station.point1.tic_pull_interval_secs(),
                             );
                             app_state_2.start_driver_watcher();
                             station.attach_point2(app_state_2);

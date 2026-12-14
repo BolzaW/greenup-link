@@ -500,16 +500,16 @@ Three standard authentication methods are supported simultaneously against the s
     ```json
     { "error": "TIC detection can only be done when the station is free (State:A). Current state: M" }
     ```
-  - **Custom Firmware (`custom_firmware = true` + `V00.X.X`)**: Sends `TICInfo?` directly (allowed in **any** state; `State:A` is not required).
+  - **Custom Firmware (`custom_firmware = true` + `V00.X.X`)**: Sends `TICInfo?` directly (allowed in **any** state; `State:A` is not required), unless cached data is fresher than `[station] tic_pull_interval_secs` (default `10s`).
 - **Typical Response (Success)**:
   - Stock: `{ "status": "success", "message": "TIC detection started" }`
-  - Custom FW: `{ "status": "success", "message": "TICInfo? query sent" }`
+  - Custom FW: `{ "status": "success", "message": "TICInfo? query sent" }` (or `{ "status": "success", "cached": true, "message": "TICInfo cache is fresh (< 10s)" }` when within the configured freshness window)
 
 ---
 
 ### 12a. Read or pull Linky TIC telemetry *(Custom Firmware only)*
 - **URL**: `/api/tic/info`
-- **Method**: `GET` (read cached model) or `POST` (trigger immediate `TICInfo?` query)
+- **Method**: `GET` (read cached model) or `POST` (trigger immediate `TICInfo?` query, honoring `[station] tic_pull_interval_secs` freshness cache)
 - **Query Parameter**: `side` (optional, `1` or `2`)
 - **Stock Guard**: Returns `403 Forbidden` if `[station] custom_firmware = false` or if the connected board is running an official Legrand firmware (`V01.X.X`).
 - **Typical `GET` Response (`200 OK`)**:

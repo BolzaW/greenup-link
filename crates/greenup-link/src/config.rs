@@ -99,11 +99,17 @@ check_updates = true
 # - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
 custom_firmware = false
 
-# Automatically poll Linky TIC telemetry (TICInfo?) every 10 seconds.
+# Automatically poll Linky TIC telemetry (TICInfo?) at the interval configured by `tic_pull_interval_secs`.
 # Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
-# - false : (Default) No automatic 10s polling (manual pull via REST/MQTT remains available).
-# - true  : Polls TICInfo? every 10 seconds when a Linky TIC signal is expected.
+# - false : (Default) No automatic polling (manual pull via REST/MQTT remains available).
+# - true  : Polls TICInfo? periodically when custom firmware is active.
 auto_pull_tic = false
+
+# Interval / cache freshness duration (in seconds) for Linky TIC telemetry pulls (`TICInfo?`).
+# Used both as the polling period when `auto_pull_tic = true` and as the freshness cache window
+# for manual refresh requests (`POST /api/tic/refresh`, `POST /api/tic/info`, and MQTT `tic/pull/set`).
+# Minimum: 1 second. Default: 10
+tic_pull_interval_secs = 10
 
 [mqtt]
 # Enable or disable the MQTT client:
@@ -216,6 +222,8 @@ impl Default for SerialConfig {
     }
 }
 
+pub const DEFAULT_TIC_PULL_INTERVAL_SECS: u64 = 10;
+
 #[derive(Debug, Clone)]
 pub struct StationConfig {
     pub sniffer_mode: bool,
@@ -223,6 +231,7 @@ pub struct StationConfig {
     pub check_updates: bool,
     pub custom_firmware: bool,
     pub auto_pull_tic: bool,
+    pub tic_pull_interval_secs: u64,
 }
 
 impl Default for StationConfig {
@@ -233,6 +242,7 @@ impl Default for StationConfig {
             check_updates: true,
             custom_firmware: false,
             auto_pull_tic: false,
+            tic_pull_interval_secs: DEFAULT_TIC_PULL_INTERVAL_SECS,
         }
     }
 }
@@ -477,6 +487,13 @@ impl AppConfig {
                                 _ => {}
                             }
                         }
+                        "tic_pull_interval_secs" => {
+                            if let Ok(secs) = val.trim().parse::<u64>() {
+                                if secs >= 1 {
+                                    config.station.tic_pull_interval_secs = secs;
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 } else if current_section == "mqtt" {
@@ -582,6 +599,7 @@ mod tests {
         assert_eq!(cfg.http.api_token, None);
         assert!(!cfg.http.kiosk_mode, "Default kiosk_mode should be false");
         assert!(!cfg.station.sniffer_mode, "Default sniffer_mode should be false");
+        assert_eq!(cfg.station.tic_pull_interval_secs, DEFAULT_TIC_PULL_INTERVAL_SECS);
         assert_eq!(cfg.storage.log_dir, "logs");
         assert_eq!(cfg.storage.sessions_dir, "sessions");
         assert_eq!(cfg.storage.max_sessions, DEFAULT_MAX_SESSIONS);
@@ -859,6 +877,57 @@ mod tests {
         assert_eq!(
             AppConfig::parse_toml(toml_invalid).storage.max_console_logs,
             DEFAULT_MAX_CONSOLE_LOGS
+        );
+    }
+
+    #[test]
+    fn test_station_tic_pull_interval_secs_parsing() {
+        let default_cfg = AppConfig::default();
+        assert_eq!(
+            default_cfg.station.tic_pull_interval_secs,
+            DEFAULT_TIC_PULL_INTERVAL_SECS
+        );
+
+        let toml_custom = r#"
+        [station]
+        auto_pull_tic = true
+        tic_pull_interval_secs = 25
+        "#;
+        let cfg_custom = AppConfig::parse_toml(toml_custom);
+        assert!(cfg_custom.station.auto_pull_tic);
+        assert_eq!(cfg_custom.station.tic_pull_interval_secs, 25);
+
+        let toml_min = r#"
+        [station]
+        tic_pull_interval_secs = 1
+        "#;
+        assert_eq!(
+            AppConfig::parse_toml(toml_min)
+                .station
+                .tic_pull_interval_secs,
+            1
+        );
+
+        let toml_zero = r#"
+        [station]
+        tic_pull_interval_secs = 0
+        "#;
+        assert_eq!(
+            AppConfig::parse_toml(toml_zero)
+                .station
+                .tic_pull_interval_secs,
+            DEFAULT_TIC_PULL_INTERVAL_SECS
+        );
+
+        let toml_negative = r#"
+        [station]
+        tic_pull_interval_secs = -5
+        "#;
+        assert_eq!(
+            AppConfig::parse_toml(toml_negative)
+                .station
+                .tic_pull_interval_secs,
+            DEFAULT_TIC_PULL_INTERVAL_SECS
         );
     }
 }
