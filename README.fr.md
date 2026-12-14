@@ -177,6 +177,12 @@ Si la borne n'a pas d'accès direct à Internet :
    ```
    *(Note : L'archive contient déjà le script `install.sh` et le binaire `greenup-link` adapté. Si `unzip` n'est pas installé sur la borne, décompressez l'archive sur votre PC et transférez les fichiers extraits).*
 
+#### Option C : Installation 100% manuelle (Configuration personnalisée)
+Si vous préférez déployer le binaire autonome ou votre propre compilation manuellement sans passer par `install.sh`, des modèles prêts à l'emploi sont disponibles dans [`deploy/`](deploy/) :
+- [`deploy/greenup-link.service`](deploy/greenup-link.service) — Modèle d'unité `systemd` durcie
+- [`deploy/greenup.toml.example`](deploy/greenup.toml.example) — Modèle de fichier de configuration
+- [`deploy/README.md`](deploy/README.md) — Guide d'installation manuelle étape par étape
+
 ---
 
 Le script d'installation configure l'ensemble du système automatiquement :

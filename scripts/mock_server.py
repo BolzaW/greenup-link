@@ -694,7 +694,7 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
 
         # Full auth check if kiosk_mode=false
         if mock_config["auth_required"] and not mock_config["kiosk_mode"]:
-            is_public = url in ("/", "/favicon.ico", "/css/style.css", "/api/auth/status") or url.startswith(("/js/", "/locales/"))
+            is_public = url in ("/", "/favicon.ico", "/manifest.json", "/css/style.css", "/api/auth/status") or url.startswith(("/js/", "/locales/", "/icons/"))
             if not is_public and not self.is_authenticated():
                 self.send_error(401, "Unauthorized")
                 return
@@ -703,6 +703,11 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
             self.serve_file(BASE_DIR / "web" / "index.html", "text/html; charset=utf-8")
         elif url == "/favicon.ico":
             self.serve_file(BASE_DIR / "web" / "favicon.ico", "image/x-icon")
+        elif url == "/manifest.json":
+            self.serve_file(BASE_DIR / "web" / "manifest.json", "application/manifest+json; charset=utf-8")
+        elif url.startswith("/icons/"):
+            filename = url[len("/icons/"):]
+            self.serve_file(BASE_DIR / "web" / "icons" / filename, "image/png")
         elif url == "/css/style.css":
             self.serve_file(BASE_DIR / "web" / "css" / "style.css", "text/css; charset=utf-8")
         elif url.startswith("/js/"):

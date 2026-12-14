@@ -180,6 +180,12 @@ If your charging station does not have direct internet access:
    ```
    *(Note: The archive already bundles `install.sh` and the pre-configured `greenup-link` binary. If `unzip` is not installed on the station, extract the archive on your PC and transfer the contents).*
 
+#### Option C: Fully Manual Installation (Custom Setup)
+If you prefer to deploy a standalone binary or self-compiled build manually without running `install.sh`, ready-to-use templates are provided in [`deploy/`](deploy/):
+- [`deploy/greenup-link.service`](deploy/greenup-link.service) — Hardened `systemd` service unit template
+- [`deploy/greenup.toml.example`](deploy/greenup.toml.example) — Configuration template
+- [`deploy/README.md`](deploy/README.md) — Step-by-step manual setup guide
+
 ---
 
 The automated installer performs all required setup steps:
