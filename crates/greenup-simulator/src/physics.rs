@@ -1,5 +1,5 @@
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 /// Control Pilot voltage level according to IEC 61851-1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -24,7 +24,7 @@ impl CpLevel {
 }
 
 /// Physical environment, vehicle & actuator hardware state.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct HardwarePhysics {
     // --- T2S Vehicle & Cable ---
     pub ev_plugged: bool,
@@ -64,7 +64,43 @@ pub struct HardwarePhysics {
     pub single_phase_detected: bool,
     pub overcurrent_sec_count: u8,
     pub noise_enabled: bool,
+    seed: u64,
     rng: StdRng,
+}
+
+impl Clone for HardwarePhysics {
+    fn clone(&self) -> Self {
+        Self {
+            ev_plugged: self.ev_plugged,
+            cable_pp_amps: self.cable_pp_amps,
+            cp_level: self.cp_level,
+            ev_diode_ok: self.ev_diode_ok,
+            car_max_amps: self.car_max_amps,
+            forced_car_currents: self.forced_car_currents,
+            dom_plug_present: self.dom_plug_present,
+            dom_load_amps: self.dom_load_amps,
+            t2s_locked: self.t2s_locked,
+            lock_jammed: self.lock_jammed,
+            contactor1_closed: self.contactor1_closed,
+            contactor1_stuck: self.contactor1_stuck,
+            contactor2_closed: self.contactor2_closed,
+            contactor2_stuck: self.contactor2_stuck,
+            cp_pwm_ocr: self.cp_pwm_ocr,
+            mains_present: self.mains_present,
+            mains_loss_since_ms: self.mains_loss_since_ms,
+            dry_contact_hc: self.dry_contact_hc,
+            dry_contact_onoff: self.dry_contact_onoff,
+            stop_input_fault: self.stop_input_fault,
+            rcd_6ma_fault: self.rcd_6ma_fault,
+            measured_currents: self.measured_currents,
+            voltage: self.voltage,
+            single_phase_detected: self.single_phase_detected,
+            overcurrent_sec_count: self.overcurrent_sec_count,
+            noise_enabled: self.noise_enabled,
+            seed: self.seed,
+            rng: StdRng::seed_from_u64(self.seed),
+        }
+    }
 }
 
 impl HardwarePhysics {
@@ -96,6 +132,7 @@ impl HardwarePhysics {
             single_phase_detected: phases == 1,
             overcurrent_sec_count: 0,
             noise_enabled,
+            seed,
             rng: StdRng::seed_from_u64(seed),
         }
     }
@@ -185,11 +222,11 @@ impl HardwarePhysics {
         if self.noise_enabled {
             for i in 0..3 {
                 if self.measured_currents[i] > 1.0 {
-                    let jitter: f32 = self.rng.gen_range(-0.12..0.12);
+                    let jitter: f32 = self.rng.random_range(-0.12..0.12);
                     self.measured_currents[i] = (self.measured_currents[i] + jitter).max(0.0);
                 }
             }
-            self.voltage = 230.0 + self.rng.gen_range(-1.5..1.5);
+            self.voltage = 230.0 + self.rng.random_range(-1.5..1.5);
         } else {
             self.voltage = 230.0;
         }
