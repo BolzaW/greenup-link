@@ -37,6 +37,8 @@ struct SyncCursor {
     auto_tic_triggered: bool,
     last_cc_el_reset_attempt: Option<std::time::Instant>,
     last_fm_reset_attempt: Option<std::time::Instant>,
+    last_lifetime_energy_persisted_wh: f64,
+    last_lifetime_energy_persisted_at: Option<std::time::Instant>,
 }
 
 /// High-level supervisor state for a single charge point (Side 1 or Side 2).
@@ -129,13 +131,19 @@ impl AppState {
         let sniffer_mode = driver.sniffer_mode();
         let serial_tx = driver.serial_tx.clone();
 
+        let initial_lifetime_wh = crate::session::load_lifetime_energy_wh(side);
+
         let mut tel = Telemetry::default();
         tel.side = side;
         tel.serial.sniffer_mode = sniffer_mode;
+        tel.lifetime_energy_wh = initial_lifetime_wh;
 
         let mut info = BoardInfo::default();
         info.side = Some(side);
         info.link_version = link_version.to_string();
+
+        let mut cursor = SyncCursor::default();
+        cursor.last_lifetime_energy_persisted_wh = initial_lifetime_wh;
 
         Self {
             driver,
@@ -149,7 +157,7 @@ impl AppState {
             info: Mutex::new(info),
             serial_tx,
             sessions,
-            cursor: Mutex::new(SyncCursor::default()),
+            cursor: Mutex::new(cursor),
         }
     }
 
@@ -276,6 +284,9 @@ impl AppState {
                 if self.sessions.check_state_a_timeout_for_side(side, &tel) {
                     tel.energy = 0.0;
                     tel.current = 0.0;
+                    tel.current_l1 = 0.0;
+                    tel.current_l2 = 0.0;
+                    tel.current_l3 = 0.0;
                     tel.power = 0.0;
                     tel.last_power_update = None;
                     tel.charge_complete = false;
@@ -389,6 +400,9 @@ impl AppState {
                                 self.sessions.end_session_for_side(side, &reason, &tel);
                             }
                             tel.current = 0.0;
+                            tel.current_l1 = 0.0;
+                            tel.current_l2 = 0.0;
+                            tel.current_l3 = 0.0;
                             tel.power = 0.0;
                             tel.energy = 0.0;
                             tel.last_power_update = None;
@@ -417,6 +431,9 @@ impl AppState {
                                 }
                             }
                             tel.current = 0.0;
+                            tel.current_l1 = 0.0;
+                            tel.current_l2 = 0.0;
+                            tel.current_l3 = 0.0;
                             tel.power = 0.0;
                             tel.last_power_update = None;
                             tel.em_mask = Some(greenup_driver::raw_state::clear_em_derogation_bit(
@@ -457,20 +474,50 @@ impl AppState {
                     if matches!(tel.greenup_state.as_str(), "D" | "E" | "G" | "H") {
                         let previous_power = tel.power;
                         tel.current = l1;
+                        tel.current_l1 = l1;
+                        tel.current_l2 = l2;
+                        tel.current_l3 = l3;
                         tel.power = tel.voltage * (l1 + l2 + l3);
                         let now = std::time::Instant::now();
                         if let Some(last_time) = tel.last_power_update {
                             let elapsed_hours = last_time.elapsed().as_secs_f32() / 3600.0;
                             let energy_wh = ((previous_power + tel.power) / 2.0) * elapsed_hours;
-                            tel.energy += energy_wh;
+                            if energy_wh > 0.0 && energy_wh.is_finite() {
+                                tel.energy += energy_wh;
+                                tel.lifetime_energy_wh += energy_wh as f64;
+                            }
                         }
                         tel.last_power_update = Some(now);
                     } else {
                         tel.current = 0.0;
+                        tel.current_l1 = 0.0;
+                        tel.current_l2 = 0.0;
+                        tel.current_l3 = 0.0;
                         tel.power = 0.0;
                         tel.last_power_update = None;
                     }
                     self.sessions.on_telemetry_tick_for_side(side, &tel);
+                }
+
+                // Persist cumulative lifetime energy to disk (throttled during charge, immediate flush when idle/stopped)
+                let lifetime_delta_wh =
+                    tel.lifetime_energy_wh - cursor.last_lifetime_energy_persisted_wh;
+                if lifetime_delta_wh > 0.0 {
+                    let is_charging_now =
+                        matches!(tel.greenup_state.as_str(), "D" | "E" | "G" | "H");
+                    let should_flush = !is_charging_now
+                        || lifetime_delta_wh >= 50.0
+                        || cursor
+                            .last_lifetime_energy_persisted_at
+                            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60));
+                    if should_flush {
+                        let wh_to_save = tel.lifetime_energy_wh;
+                        if crate::session::save_lifetime_energy_wh(side, wh_to_save) {
+                            cursor.last_lifetime_energy_persisted_wh = wh_to_save;
+                            cursor.last_lifetime_energy_persisted_at =
+                                Some(std::time::Instant::now());
+                        }
+                    }
                 }
 
                 if raw.wt_updates_count > cursor.last_ticket_count {
@@ -2190,5 +2237,75 @@ mod tests {
         while let Ok(cmd) = rx_nofm1.try_recv() {
             assert_ne!(cmd, Command::SetFunctioningMode(FunctioningMode::DirectCharge));
         }
+    }
+
+    #[tokio::test]
+    async fn test_three_phase_currents_and_lifetime_energy_survive_session_reset() {
+        let (tx, _rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
+
+        // Enter charging State:D with 3-phase currents
+        state.driver.update_raw(|raw| {
+            raw.state = Some("D".to_string());
+            raw.cci = Some(10.0);
+            raw.cci_l2 = Some(11.0);
+            raw.cci_l3 = Some(12.0);
+            raw.cci_updates_count = 1;
+        });
+        state.sync_from_driver();
+
+        {
+            let tel = state.telemetry.lock().unwrap();
+            assert_eq!(tel.current, 10.0);
+            assert_eq!(tel.current_l1, 10.0);
+            assert_eq!(tel.current_l2, 11.0);
+            assert_eq!(tel.current_l3, 12.0);
+            assert!((tel.power - 230.0 * 33.0).abs() < 0.1);
+        }
+
+        // Simulate elapsed time before next CCi tick so trapezoidal integration accumulates Wh
+        {
+            let mut tel = state.telemetry.lock().unwrap();
+            tel.last_power_update =
+                Some(std::time::Instant::now() - std::time::Duration::from_secs(36));
+        }
+        state.driver.update_raw(|raw| {
+            raw.cci = Some(10.0);
+            raw.cci_l2 = Some(11.0);
+            raw.cci_l3 = Some(12.0);
+            raw.cci_updates_count = 2;
+        });
+        state.sync_from_driver();
+
+        let accumulated_wh = {
+            let tel = state.telemetry.lock().unwrap();
+            // 7590W * (36 / 3600)h = 75.9 Wh
+            assert!(tel.energy > 70.0, "session energy should be ~75.9 Wh, got {}", tel.energy);
+            assert!(
+                tel.lifetime_energy_wh >= tel.energy as f64 - 0.1,
+                "lifetime energy must include session energy"
+            );
+            tel.lifetime_energy_wh
+        };
+
+        // Transition to immediate termination State:L -> session energy & phase currents reset,
+        // while cumulative lifetime_energy_wh MUST be preserved!
+        state.driver.update_raw(|raw| {
+            raw.state = Some("L".to_string());
+        });
+        state.sync_from_driver();
+
+        let snap = state.to_connector_data();
+        assert_eq!(snap.meter.current_a, 0.0);
+        assert_eq!(snap.meter.currents_a, [0.0, 0.0, 0.0]);
+        assert_eq!(snap.meter.energy_total_wh, 0.0);
+        assert!(
+            (snap.meter.lifetime_energy_wh - (accumulated_wh * 10.0).round() / 10.0).abs() < 0.2,
+            "lifetime_energy_wh must survive session reset"
+        );
     }
 }

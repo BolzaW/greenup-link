@@ -52,8 +52,16 @@ pub struct Telemetry {
     #[serde(skip)]
     pub external_voltage: Option<ExternalVoltage>,
     pub current: f32,
-    pub power: f32, // Calculated: V * I
+    #[serde(default)]
+    pub current_l1: f32,
+    #[serde(default)]
+    pub current_l2: f32,
+    #[serde(default)]
+    pub current_l3: f32,
+    pub power: f32, // Calculated: V * (L1 + L2 + L3)
     pub energy: f32,
+    #[serde(default)]
+    pub lifetime_energy_wh: f64,
     pub frequency: f32,
     pub error_code: String,
     pub limit_amps: u32,
@@ -114,8 +122,12 @@ impl Default for Telemetry {
             voltage_ttl_remaining_s: None,
             external_voltage: None,
             current: 0.0,
+            current_l1: 0.0,
+            current_l2: 0.0,
+            current_l3: 0.0,
             power: 0.0,
             energy: 0.0,
+            lifetime_energy_wh: 0.0,
             frequency: 0.0,
             greenup_state: String::from("DISCONNECTED"),
             error_code: String::new(),
@@ -189,7 +201,9 @@ impl Telemetry {
         }
         self.evaluate_voltage();
         if matches!(self.greenup_state.as_str(), "D" | "E" | "G" | "H") {
-            self.power = self.voltage * self.current;
+            let phase_sum = self.current_l1 + self.current_l2 + self.current_l3;
+            let total_current = if phase_sum > 0.0 { phase_sum } else { self.current };
+            self.power = self.voltage * total_current;
         }
     }
 
@@ -351,7 +365,10 @@ pub struct ConnectorMeter {
     pub power_w: f32,
     pub energy_kwh: f32,
     pub energy_total_wh: f32,
+    pub lifetime_energy_kwh: f64,
+    pub lifetime_energy_wh: f64,
     pub current_a: f32,
+    pub currents_a: [f32; 3],
     pub voltage_v: f32,
     pub voltage_source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -548,7 +565,10 @@ impl Telemetry {
             power_w: self.power,
             energy_kwh: (self.energy / 1000.0 * 1000.0).round() / 1000.0,
             energy_total_wh: self.energy,
+            lifetime_energy_kwh: (self.lifetime_energy_wh / 1000.0 * 1000.0).round() / 1000.0,
+            lifetime_energy_wh: (self.lifetime_energy_wh * 10.0).round() / 10.0,
             current_a: self.current,
+            currents_a: [self.current_l1, self.current_l2, self.current_l3],
             voltage_v: self.voltage,
             voltage_source: self.voltage_source.clone(),
             voltage_ttl_remaining_s: self.voltage_ttl_remaining_s,
@@ -874,5 +894,34 @@ mod tests {
         tel.tic_active = true;
         tel.update_charge_status();
         assert!(tel.charge_authorized);
+    }
+
+    #[test]
+    fn test_phase_currents_and_lifetime_energy_in_connector_meter() {
+        let mut tel = Telemetry::default();
+        let info = BoardInfo {
+            capabilities: Some(crate::hardware_specs::HardwareCapabilities::from_reference("058002")),
+            ..Default::default()
+        };
+        tel.serial.status = SerialStatus::UsbConnected;
+        tel.greenup_state = "D".to_string();
+        tel.current = 10.2;
+        tel.current_l1 = 10.2;
+        tel.current_l2 = 10.5;
+        tel.current_l3 = 9.8;
+        tel.energy = 1234.5;
+        tel.lifetime_energy_wh = 123456.78;
+
+        // External voltage recomputation uses sum of all 3 phases
+        tel.set_external_voltage(232.0, 60);
+        let expected_power = 232.0 * (10.2 + 10.5 + 9.8);
+        assert!((tel.power - expected_power).abs() < 0.1);
+
+        let conn = tel.to_connector_data(&info);
+        assert_eq!(conn.meter.current_a, 10.2);
+        assert_eq!(conn.meter.currents_a, [10.2, 10.5, 9.8]);
+        assert!((conn.meter.energy_kwh - 1.235).abs() < 0.001);
+        assert!((conn.meter.lifetime_energy_kwh - 123.457).abs() < 0.001);
+        assert!((conn.meter.lifetime_energy_wh - 123456.8).abs() < 0.1);
     }
 }

@@ -160,6 +160,122 @@ fn side_to_idx(side: u8) -> usize {
     }
 }
 
+const LIFETIME_ENERGY_FILENAME: &str = "lifetime_energy.json";
+static LIFETIME_ENERGY_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+struct LifetimeEnergyStore {
+    #[serde(default)]
+    side_1_wh: f64,
+    #[serde(default)]
+    side_2_wh: f64,
+}
+
+fn read_lifetime_energy_store(path: &Path) -> LifetimeEnergyStore {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return LifetimeEnergyStore::default();
+    };
+    match serde_json::from_str::<LifetimeEnergyStore>(&raw) {
+        Ok(mut store) => {
+            if !store.side_1_wh.is_finite() || store.side_1_wh < 0.0 {
+                store.side_1_wh = 0.0;
+            }
+            if !store.side_2_wh.is_finite() || store.side_2_wh < 0.0 {
+                store.side_2_wh = 0.0;
+            }
+            store
+        }
+        Err(e) => {
+            logger::warn(
+                "SESSION",
+                &format!(
+                    "Failed to parse '{}': {} (starting from 0 Wh)",
+                    path.display(),
+                    e
+                ),
+            );
+            LifetimeEnergyStore::default()
+        }
+    }
+}
+
+/// Loads the persisted cumulative lifetime energy (in Wh) for the given side (`1` or `2`).
+/// Returns `0.0` when disk recording is disabled (`max_sessions == 0`) or if no file exists yet.
+pub fn load_lifetime_energy_wh(side: u8) -> f64 {
+    if !are_session_files_enabled() {
+        return 0.0;
+    }
+    let _guard = LIFETIME_ENERGY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = get_sessions_dir().join(LIFETIME_ENERGY_FILENAME);
+    let store = read_lifetime_energy_store(&path);
+    if side == 2 {
+        store.side_2_wh
+    } else {
+        store.side_1_wh
+    }
+}
+
+/// Persists the cumulative lifetime energy (in Wh) for the given side (`1` or `2`) atomically.
+/// Preserves the other side's counter, enforces monotonicity (never decreases on disk),
+/// and is a no-op when disk recording is disabled (`max_sessions == 0`).
+pub fn save_lifetime_energy_wh(side: u8, wh: f64) -> bool {
+    if !are_session_files_enabled() || !wh.is_finite() || wh < 0.0 {
+        return false;
+    }
+    let _guard = LIFETIME_ENERGY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = get_sessions_dir();
+    if let Err(e) = fs::create_dir_all(&dir) {
+        logger::warn(
+            "SESSION",
+            &format!(
+                "Failed to create sessions dir '{}' for lifetime energy: {}",
+                dir.display(),
+                e
+            ),
+        );
+        return false;
+    }
+
+    let path = dir.join(LIFETIME_ENERGY_FILENAME);
+    let mut store = read_lifetime_energy_store(&path);
+    if side == 2 {
+        store.side_2_wh = store.side_2_wh.max(wh);
+    } else {
+        store.side_1_wh = store.side_1_wh.max(wh);
+    }
+
+    let Ok(payload) = serde_json::to_string_pretty(&store) else {
+        return false;
+    };
+
+    let tmp_path = dir.join(format!("{}.tmp", LIFETIME_ENERGY_FILENAME));
+    if let Err(e) = fs::write(&tmp_path, payload.as_bytes()) {
+        logger::warn(
+            "SESSION",
+            &format!(
+                "Failed to write temp lifetime energy file '{}': {}",
+                tmp_path.display(),
+                e
+            ),
+        );
+        return false;
+    }
+    if let Err(e) = fs::rename(&tmp_path, &path) {
+        logger::warn(
+            "SESSION",
+            &format!(
+                "Failed to rename '{}' -> '{}': {}",
+                tmp_path.display(),
+                path.display(),
+                e
+            ),
+        );
+        let _ = fs::remove_file(&tmp_path);
+        return false;
+    }
+    true
+}
+
 fn default_side() -> u8 {
     1
 }
@@ -2250,6 +2366,49 @@ timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh\n\
         assert!(!dir.join("session_side1_2026-11-01_10-00-00.csv").exists());
         assert!(!dir.join("session_side2_2026-11-02_10-00-00.txt").exists());
         assert!(!dir.join("session_side2_2026-11-02_10-00-00.csv").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_lifetime_energy_persistence_monotonic_dual_side_and_overlayfs() {
+        let (dir, _guard) = setup_test_env();
+        set_session_files_enabled(true);
+
+        // Fresh directory starts at 0.0 Wh for both sides
+        assert_eq!(load_lifetime_energy_wh(1), 0.0);
+        assert_eq!(load_lifetime_energy_wh(2), 0.0);
+
+        // Save Side 1 and Side 2 independently without clobbering
+        assert!(save_lifetime_energy_wh(1, 1250.5));
+        assert!(save_lifetime_energy_wh(2, 430.25));
+        assert!((load_lifetime_energy_wh(1) - 1250.5).abs() < 0.001);
+        assert!((load_lifetime_energy_wh(2) - 430.25).abs() < 0.001);
+
+        // Monotonic guard: saving a lower value must not decrease persisted total
+        assert!(save_lifetime_energy_wh(1, 500.0));
+        assert!((load_lifetime_energy_wh(1) - 1250.5).abs() < 0.001);
+
+        // Saving a higher value updates cleanly while preserving Side 2
+        assert!(save_lifetime_energy_wh(1, 2000.0));
+        assert!((load_lifetime_energy_wh(1) - 2000.0).abs() < 0.001);
+        assert!((load_lifetime_energy_wh(2) - 430.25).abs() < 0.001);
+
+        // Invalid values (negative / NaN) are rejected
+        assert!(!save_lifetime_energy_wh(1, -10.0));
+        assert!(!save_lifetime_energy_wh(1, f64::NAN));
+        assert!((load_lifetime_energy_wh(1) - 2000.0).abs() < 0.001);
+
+        // OverlayFS / max_sessions == 0 disables disk persistence
+        set_session_files_enabled(false);
+        assert_eq!(load_lifetime_energy_wh(1), 0.0);
+        assert!(!save_lifetime_energy_wh(1, 9999.0));
+        set_session_files_enabled(true);
+        assert!((load_lifetime_energy_wh(1) - 2000.0).abs() < 0.001);
+
+        // Corrupted JSON file falls back safely to 0.0
+        fs::write(dir.join(LIFETIME_ENERGY_FILENAME), "{corrupt json").unwrap();
+        assert_eq!(load_lifetime_energy_wh(1), 0.0);
 
         let _ = fs::remove_dir_all(&dir);
     }
