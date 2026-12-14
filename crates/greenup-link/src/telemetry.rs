@@ -503,22 +503,17 @@ impl Telemetry {
             error_description,
         };
 
-        let is_three_phase = info
-            .capabilities
-            .as_ref()
-            .map(|c| c.phases == 3)
-            .unwrap_or(false);
         let has_6a_floor = info
             .custom_spec
             .as_ref()
-            .map(|s| s.has_16bit_pwm_6a)
-            .unwrap_or(false);
+            .is_some_and(|s| s.has_16bit_pwm_6a);
         let min_allowed = if has_6a_floor {
             6
-        } else if is_three_phase {
-            13
         } else {
-            7
+            info.capabilities
+                .as_ref()
+                .map(|c| c.min_current_amps as u32)
+                .unwrap_or(7)
         };
         let max_hardware = info.capabilities.as_ref().map(|c| c.max_current_amps as u32).unwrap_or(32);
         let setpoint = self

@@ -36,14 +36,33 @@ impl PtyPair {
         let master = unsafe { OwnedFd::from_raw_fd(master_fd) };
         let slave = unsafe { OwnedFd::from_raw_fd(slave_fd) };
 
-        // Retrieve the slave PTY device path (e.g. /dev/pts/3)
-        let slave_path = unsafe {
-            let ptr = libc::ptsname(master.as_raw_fd());
-            if ptr.is_null() {
-                return Err(std::io::Error::last_os_error());
+        // Retrieve the slave PTY device path (e.g. /dev/pts/3) using thread-safe ptsname_r
+        let slave_path = {
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            unsafe {
+                let mut buf = [0u8; 256];
+                if libc::ptsname_r(
+                    master.as_raw_fd(),
+                    buf.as_mut_ptr() as *mut libc::c_char,
+                    buf.len(),
+                ) != 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                let cstr = std::ffi::CStr::from_ptr(buf.as_ptr() as *const libc::c_char);
+                PathBuf::from(cstr.to_string_lossy().into_owned())
             }
-            let cstr = std::ffi::CStr::from_ptr(ptr);
-            PathBuf::from(cstr.to_string_lossy().into_owned())
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
+            unsafe {
+                static PTSNAME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                let _guard = PTSNAME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                let ptr = libc::ptsname(master.as_raw_fd());
+                if ptr.is_null() {
+                    return Err(std::io::Error::last_os_error());
+                }
+                let cstr = std::ffi::CStr::from_ptr(ptr);
+                PathBuf::from(cstr.to_string_lossy().into_owned())
+            }
         };
 
         // Configure raw mode on the PTY so bytes pass through unbuffered
@@ -79,6 +98,11 @@ impl PtyPair {
 
     pub fn try_clone_master(&self) -> std::io::Result<OwnedFd> {
         self.master.try_clone()
+    }
+
+    /// Creates an anonymous PTY pair without creating any `/tmp` symlink (ideal for parallel tests).
+    pub fn new_anonymous() -> std::io::Result<Self> {
+        Self::new(None)
     }
 }
 

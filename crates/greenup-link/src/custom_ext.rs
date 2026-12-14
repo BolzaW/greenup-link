@@ -67,7 +67,7 @@ pub fn handle_software_version(state: &AppState, version: &str) -> bool {
 }
 
 /// Queues the custom-firmware post-init queries (`About?`, `TICMode?`, `TICInfo?`),
-/// invalidates the 30s `TICInfo?` freshness cache, and marks `tic_mode = "detecting"`
+/// invalidates the `TICInfo?` freshness cache, and marks `tic_mode = "detecting"`
 /// if no `TICInfo` has been received yet so startup waits for the first TIC snapshot.
 pub fn queue_custom_init_queries(state: &AppState) -> bool {
     if !state.is_custom_firmware_active() || state.sniffer_mode() {
@@ -149,18 +149,12 @@ pub fn min_allowed_amps(state: &AppState) -> u8 {
         if info
             .custom_spec
             .as_ref()
-            .map(|s| s.has_16bit_pwm_6a)
-            .unwrap_or(false)
+            .is_some_and(|s| s.has_16bit_pwm_6a)
         {
             return 6;
         }
-        if info
-            .capabilities
-            .as_ref()
-            .map(|c| c.phases == 3)
-            .unwrap_or(false)
-        {
-            return 13;
+        if let Some(ref caps) = info.capabilities {
+            return caps.min_current_amps;
         }
     }
     7
@@ -260,8 +254,8 @@ pub async fn send_current_limit(
     }
 }
 
-/// Freshness window for `TICInfo?` pull requests (30 seconds).
-pub const TIC_INFO_CACHE_TTL_SECS: u64 = 30;
+/// Default freshness window and polling interval for `TICInfo?` pull requests (10 seconds).
+pub const TIC_INFO_CACHE_TTL_SECS: u64 = crate::config::DEFAULT_TIC_PULL_INTERVAL_SECS;
 
 /// Sends `TICMode:<0..4>` to the ATmega (only when custom firmware is active)
 /// and invalidates the `TICInfo?` freshness cache.
@@ -289,7 +283,7 @@ pub async fn set_tic_mode(
 }
 
 /// Sends `TICInfo?` to the ATmega (only when custom firmware is active)
-/// if cached TIC data is missing or older than [`TIC_INFO_CACHE_TTL_SECS`] (30s).
+/// if cached TIC data is missing or older than `state.tic_pull_interval_secs()`.
 /// Returns `Ok(true)` if `TICInfo?` was sent, `Ok(false)` if served from fresh cache.
 pub async fn pull_tic_info(state: &AppState) -> Result<bool, CustomActionError> {
     if !state.is_custom_firmware_active() {
@@ -301,12 +295,13 @@ pub async fn pull_tic_info(state: &AppState) -> Result<bool, CustomActionError> 
     if !state.is_serial_connected() {
         return Err(CustomActionError::SerialDisconnected);
     }
+    let ttl_secs = state.tic_pull_interval_secs();
     let is_fresh = state
         .telemetry
         .lock()
         .ok()
         .and_then(|tel| tel.last_tic_info_at)
-        .is_some_and(|t| t.elapsed() < Duration::from_secs(TIC_INFO_CACHE_TTL_SECS));
+        .is_some_and(|t| t.elapsed() < Duration::from_secs(ttl_secs));
     if is_fresh {
         return Ok(false);
     }
@@ -318,10 +313,12 @@ pub async fn pull_tic_info(state: &AppState) -> Result<bool, CustomActionError> 
     Ok(true)
 }
 
-/// Spawns a periodic 10s poller for `TICInfo?` on points running a custom firmware.
+/// Spawns a periodic poller for `TICInfo?` on points running a custom firmware,
+/// using the interval configured by `[station] tic_pull_interval_secs`.
 pub fn spawn_tic_info_poller(station: Arc<StationManager>) {
+    let interval_secs = station.tic_pull_interval_secs().max(1);
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(10));
+        let mut interval = tokio::time::interval(Duration::from_secs(interval_secs));
         loop {
             interval.tick().await;
             let p2 = station.point2.read().ok().and_then(|g| g.clone());
@@ -548,7 +545,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_pull_tic_info_30s_cache_and_mode_invalidation() {
+    async fn test_pull_tic_info_configurable_cache_and_mode_invalidation() {
         let (tx, mut rx) = tokio::sync::mpsc::channel(16);
         let state = Arc::new(AppState::new(tx));
         state.set_custom_firmware_enabled(true);
@@ -560,11 +557,34 @@ mod tests {
         state.sync_from_driver();
         while rx.try_recv().is_ok() {}
 
-        // Freshly received (< 30s) -> pull_tic_info returns Ok(false) and sends nothing
+        // Default interval (10s): freshly received -> pull_tic_info returns Ok(false) and sends nothing
+        assert_eq!(state.tic_pull_interval_secs(), 10);
         assert_eq!(pull_tic_info(&state).await, Ok(false));
         assert!(rx.try_recv().is_err());
 
-        // Changing TICMode invalidates the freshness cache
+        // Custom interval (2s): age = 1s is fresh -> Ok(false); age = 3s is stale -> Ok(true)
+        state.set_tic_pull_interval_secs(2);
+        assert_eq!(state.tic_pull_interval_secs(), 2);
+        if let Ok(mut tel) = state.telemetry.lock() {
+            tel.last_tic_info_at = Some(std::time::Instant::now() - Duration::from_secs(1));
+        }
+        assert_eq!(pull_tic_info(&state).await, Ok(false));
+        assert!(rx.try_recv().is_err());
+
+        if let Ok(mut tel) = state.telemetry.lock() {
+            tel.last_tic_info_at = Some(std::time::Instant::now() - Duration::from_secs(3));
+        }
+        assert_eq!(pull_tic_info(&state).await, Ok(true));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Command::Custom(CustomCommand::GetTicInfo)
+        );
+
+        // Changing TICMode invalidates the freshness cache immediately
+        if let Ok(mut tel) = state.telemetry.lock() {
+            tel.last_tic_info_at = Some(std::time::Instant::now());
+        }
+        assert_eq!(pull_tic_info(&state).await, Ok(false));
         set_tic_mode(&state, TicOperatingMode::Normal).await.unwrap();
         assert_eq!(
             rx.try_recv().unwrap(),

@@ -20,6 +20,10 @@ struct Args {
     #[arg(long, default_value_t = false)]
     dual: bool,
 
+    /// Enable custom patched firmware profile (V00.11.91) instead of stock V01.19.02
+    #[arg(long, default_value_t = false)]
+    custom_fw: bool,
+
     /// Official Legrand station commercial reference (e.g. 058001, 058013)
     #[arg(long, default_value = "058013")]
     model: String,
@@ -59,10 +63,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pty1.slave_path.display(),
             args.port1
         );
-        let cfg1 = EngineConfig::for_reference(&args.model, 1);
+        let cfg1 = EngineConfig::for_reference(&args.model, 1).with_custom_firmware(args.custom_fw);
         let (worker1, _handle1) = AtmegaWorker::spawn(pty1, cfg1)?;
         println!(
-            "⚡ Point 1 Engine active (Side: 1, Max: {}A)",
+            "⚡ Point 1 Engine active (Side: 1, FW: {}, Max: {}A)",
+            worker1.engine.lock().unwrap().board.eeprom.software_version,
             worker1.engine.lock().unwrap().config.max_hardware_amps
         );
 
@@ -74,10 +79,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pty2.slave_path.display(),
                 args.port2
             );
-            let cfg2 = EngineConfig::for_reference(&args.model, 2);
+            let cfg2 = EngineConfig::for_reference(&args.model, 2).with_custom_firmware(args.custom_fw);
             let (w2, _handle2) = AtmegaWorker::spawn(pty2, cfg2)?;
             println!(
-                "⚡ Point 2 Engine active (Side: 2, Max: {}A)",
+                "⚡ Point 2 Engine active (Side: 2, FW: {}, Max: {}A)",
+                w2.engine.lock().unwrap().board.eeprom.software_version,
                 w2.engine.lock().unwrap().config.max_hardware_amps
             );
             Some(w2)

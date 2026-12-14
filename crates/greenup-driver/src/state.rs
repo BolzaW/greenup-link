@@ -15,6 +15,22 @@ pub struct TicDetectionState {
     pub zero_count: u32,
 }
 
+/// Per-port baseline state for serial RX log deduplication (`CCI:`, `CC:`, `CPh:`).
+#[derive(Default, Debug, Clone)]
+pub struct SerialLogFilters {
+    pub last_cci: Option<f32>,
+    pub last_cc: Option<u32>,
+    pub last_cph: Option<String>,
+}
+
+impl SerialLogFilters {
+    pub fn reset(&mut self) {
+        self.last_cci = None;
+        self.last_cc = None;
+        self.last_cph = None;
+    }
+}
+
 /// Low-level handle to a single ATmega2560 USB serial connection.
 ///
 /// Holds only raw ATmega registers ([`AtmegaRawState`]) and USB link status ([`UsbLinkState`]),
@@ -35,8 +51,14 @@ pub struct DriverHandle {
     pub usb: Mutex<UsbLinkState>,
     /// Internal state for the `TICTM:1` / `TICTM:0` baudrate detection sequence.
     pub tic_detection: Mutex<TicDetectionState>,
+    /// Per-port log deduplication filters (`CCI:`, `CC:`, `CPh:`).
+    pub log_filters: Mutex<SerialLogFilters>,
     /// Channel used to send TX commands to the serial worker thread.
     pub serial_tx: mpsc::Sender<greenup_protocol::Command>,
+    /// Optional shutdown signal (used by tests / managed clean stops to exit supervisor loop).
+    shutdown_requested: AtomicBool,
+    /// Set to `true` once the serial supervisor thread exits cleanly.
+    shutdown_complete: AtomicBool,
     /// Watch sender broadcasting a [`DriverSnapshot`] on every state update.
     watch_tx: watch::Sender<DriverSnapshot>,
     /// Watch receiver template cloned by subscribers.
@@ -78,7 +100,10 @@ impl DriverHandle {
             raw: Mutex::new(raw),
             usb: Mutex::new(usb),
             tic_detection: Mutex::new(TicDetectionState::default()),
+            log_filters: Mutex::new(SerialLogFilters::default()),
             serial_tx,
+            shutdown_requested: AtomicBool::new(false),
+            shutdown_complete: AtomicBool::new(false),
             watch_tx,
             watch_rx,
         }
@@ -110,6 +135,33 @@ impl DriverHandle {
     /// Returns `true` if custom firmware commands are permitted on this port.
     pub fn allows_custom_firmware(&self) -> bool {
         self.allow_custom_firmware.load(Ordering::Relaxed)
+    }
+
+    /// Requests clean termination of the serial supervisor loop for this driver handle.
+    pub fn request_shutdown(&self) {
+        self.shutdown_requested.store(true, Ordering::SeqCst);
+    }
+
+    /// Returns `true` if shutdown was requested on this driver handle.
+    pub fn is_shutdown(&self) -> bool {
+        self.shutdown_requested.load(Ordering::Relaxed)
+    }
+
+    /// Marks the serial supervisor loop as exited.
+    pub(crate) fn mark_shutdown_complete(&self) {
+        self.shutdown_complete.store(true, Ordering::SeqCst);
+    }
+
+    /// Returns `true` once the serial supervisor loop has terminated and closed the port.
+    pub fn is_shutdown_complete(&self) -> bool {
+        self.shutdown_complete.load(Ordering::Acquire)
+    }
+
+    /// Resets per-port serial RX log deduplication filters.
+    pub fn reset_log_filters(&self) {
+        if let Ok(mut f) = self.log_filters.lock() {
+            f.reset();
+        }
     }
 
     /// Returns `true` if the USB serial link is actively communicating with the ATmega.

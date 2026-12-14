@@ -45,6 +45,32 @@ function updateControlButtons(charge_authorized) {
     }
 }
 
+function updateSliderBounds(minAmps, maxAmps, isCustomFloat = false) {
+    const minVal = Number.isFinite(Number(minAmps)) ? Number(minAmps) : 7;
+    const maxVal = Number.isFinite(Number(maxAmps)) ? Number(maxAmps) : 32;
+    const stepVal = isCustomFloat ? '0.1' : '1';
+
+    if (slider) {
+        if (slider.min !== String(minVal)) slider.min = String(minVal);
+        if (slider.max !== String(maxVal)) slider.max = String(maxVal);
+        if (slider.step !== stepVal) slider.step = stepVal;
+
+        if (!isDraggingSlider) {
+            const cur = Number(slider.value);
+            if (Number.isFinite(cur)) {
+                if (cur < minVal) slider.value = String(minVal);
+                else if (cur > maxVal) slider.value = String(maxVal);
+            }
+        }
+    }
+
+    const lblMin = document.getElementById('lblSliderMin');
+    const lblMax = document.getElementById('lblSliderMax');
+    if (lblMin) lblMin.innerText = `MIN ${minVal}A`;
+    if (lblMax) lblMax.innerText = `MAX ${maxVal}A`;
+}
+window.updateSliderBounds = updateSliderBounds;
+
 function updateAppliedLimitBadge(appliedAmps, setpointAmps) {
     const box = document.getElementById('boxAppliedValue');
     const lbl = document.getElementById('lblAppliedLimit');

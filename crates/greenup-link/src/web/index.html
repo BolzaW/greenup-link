@@ -318,8 +318,13 @@
                         <span id="consoleLogCount" class="text-[10px] font-mono text-slate-500 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">0 logs</span>
                     </div>
 
-                    <!-- Action buttons: Copy, Export, Pause Autoscroll, Clear -->
+                    <!-- Action buttons: Refresh, Copy, Export, Pause Autoscroll, Clear -->
                     <div class="flex items-center space-x-1">
+                        <button id="btnConsoleRefresh" class="console-btn-tool" title="Actualiser les logs" data-i18n-title="console.refresh_title">
+                            <svg id="iconConsoleRefresh" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                            </svg>
+                        </button>
                         <button id="btnConsoleCopy" class="console-btn-tool console-btn-copy" title="Copier les logs affichés" data-i18n-title="console.copy_title">
                             <svg id="iconCopy" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
@@ -669,8 +674,8 @@
                     </div>
                     <input type="range" id="currentSlider" min="7" max="32" step="1" value="16">
                     <div class="flex justify-between text-[10px] font-bold text-slate-600 mt-3 font-mono">
-                        <span>MIN 7A</span>
-                        <span>MAX 32A</span>
+                        <span id="lblSliderMin">MIN 7A</span>
+                        <span id="lblSliderMax">MAX 32A</span>
                     </div>
                 </div>
             </div>
@@ -798,10 +803,10 @@
 <script src="/js/dom.js?v=10"></script>
 <script src="/js/i18n.js?v=7"></script>
 <script src="/js/linky.js?v=7"></script>
-<script src="/js/controls.js?v=11"></script>
+<script src="/js/controls.js?v=12"></script>
 <script src="/js/visuals.js?v=7"></script>
-<script src="/js/api.js?v=11"></script>
-<script src="/js/console.js?v=7"></script>
+<script src="/js/api.js?v=12"></script>
+<script src="/js/console.js?v=8"></script>
 <script src="/js/sessions.js?v=7"></script>
 <script src="/js/config.js?v=7"></script>
 <script src="/js/main.js?v=7"></script>

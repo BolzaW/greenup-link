@@ -529,6 +529,16 @@ async function fetchInfo() {
         if (typeof applyTicCapabilities === 'function') {
             applyTicCapabilities(window.stationHasTic);
         }
+        if (typeof updateSliderBounds === 'function') {
+            const caps = window.stationCapabilities;
+            const minAmps = (caps && caps.min_current_amps != null)
+                ? caps.min_current_amps
+                : (window.customFirmwareActive ? 6 : 7);
+            const maxAmps = (caps && caps.max_current_amps != null)
+                ? caps.max_current_amps
+                : 32;
+            updateSliderBounds(minAmps, maxAmps, window.customFirmwareActive);
+        }
 
         if (station.serial_connection && station.serial_connection.sniffer_mode !== undefined) {
             window.isSnifferMode = !!station.serial_connection.sniffer_mode;
@@ -760,12 +770,24 @@ async function fetchTelemetry() {
             lblError.innerText = "";
         }
 
-        if (conn.control.setpoint_amps && !isDraggingSlider && !isActionPending) {
-            slider.value = conn.control.setpoint_amps;
-            lblSlider.innerText = conn.control.setpoint_amps + " A";
+        const caps = (station && station.capabilities) || window.stationCapabilities;
+        const minAllowed = conn.control.min_allowed_amps ?? (caps && caps.min_current_amps) ?? 7;
+        const maxHardware = conn.control.max_hardware_amps ?? (caps && caps.max_current_amps) ?? 32;
+        const isCustomFloat = window.customFirmwareActive || conn.control.setpoint_amps_f != null;
+        if (typeof updateSliderBounds === 'function') {
+            updateSliderBounds(minAllowed, maxHardware, isCustomFloat);
+        }
+
+        const displaySetpoint = (isCustomFloat && conn.control.setpoint_amps_f != null)
+            ? conn.control.setpoint_amps_f
+            : conn.control.setpoint_amps;
+
+        if (displaySetpoint != null && !isDraggingSlider && !isActionPending) {
+            slider.value = displaySetpoint;
+            lblSlider.innerText = displaySetpoint + " A";
         }
         if (typeof updateAppliedLimitBadge === 'function') {
-            const currentTarget = isDraggingSlider ? Number(slider.value) : conn.control.setpoint_amps;
+            const currentTarget = isDraggingSlider ? Number(slider.value) : displaySetpoint;
             updateAppliedLimitBadge(appliedAmps, currentTarget);
         }
 

@@ -11,7 +11,7 @@
 
 use crate::logger;
 use crate::raw_state::{AtmegaRawState, SerialStatus};
-use crate::state::{DriverHandle, SharedDriver};
+use crate::state::{DriverHandle, SerialLogFilters, SharedDriver};
 use greenup_protocol::{
     commands::FunctioningMode,
     parser::{parse_line, ProtocolEvent},
@@ -227,7 +227,7 @@ pub fn send_command_sync(
     let mut retries = if cmd == Command::Ping { 0 } else { 1 };
     let mut success = false;
 
-    while retries >= 0 && !success && is_running.load(Ordering::Relaxed) {
+    while retries >= 0 && !success && is_running.load(Ordering::Relaxed) && !driver.is_shutdown() {
         while internal_rx.try_recv().is_ok() {}
 
         let tx_level = if cmd == Command::Ping {
@@ -254,6 +254,7 @@ pub fn send_command_sync(
 
             while start_wait.elapsed() < Duration::from_millis(1000)
                 && is_running.load(Ordering::Relaxed)
+                && !driver.is_shutdown()
             {
                 if let Ok(rx_line) = internal_rx.recv_timeout(Duration::from_millis(50)) {
                     if cmd.matches_response(&rx_line) {
@@ -319,7 +320,7 @@ pub fn send_init_sequence_sync(
     );
 
     for cmd in driver_startup_queries() {
-        if !is_running.load(Ordering::Relaxed) {
+        if !is_running.load(Ordering::Relaxed) || driver.is_shutdown() {
             break;
         }
         send_command_sync(port, driver, internal_rx, is_running, cmd);
@@ -347,6 +348,10 @@ pub fn run_serial_loop_with_options(
     let mut last_logged_disconnect: Option<Instant> = None;
 
     loop {
+        if driver.is_shutdown() {
+            driver.mark_shutdown_complete();
+            break;
+        }
         let mut port = match serialport::new(&port_name, baud_rate)
             .timeout(Duration::from_millis(options.timeout_ms))
             .open()
@@ -390,7 +395,13 @@ pub fn run_serial_loop_with_options(
                     );
                 }
 
-                std::thread::sleep(Duration::from_secs(2));
+                for _ in 0..20 {
+                    if driver.is_shutdown() {
+                        driver.mark_shutdown_complete();
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 continue;
             }
         };
@@ -421,7 +432,13 @@ pub fn run_serial_loop_with_options(
                     "SERIAL",
                     &format!("Failed to clone serial port {}: {}", port_name, e),
                 );
-                std::thread::sleep(Duration::from_secs(2));
+                for _ in 0..20 {
+                    if driver.is_shutdown() {
+                        driver.mark_shutdown_complete();
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 continue;
             }
         };
@@ -438,7 +455,7 @@ pub fn run_serial_loop_with_options(
         let reader_thread = std::thread::spawn(move || {
             let mut reader = BufReader::new(clone_port);
             let mut byte_buf = Vec::new();
-            while is_running_reader.load(Ordering::Relaxed) {
+            while is_running_reader.load(Ordering::Relaxed) && !driver_rx.is_shutdown() {
                 if byte_buf.len() >= MAX_SERIAL_LINE_LEN {
                     logger::warn(
                         "SERIAL",
@@ -521,7 +538,7 @@ pub fn run_serial_loop_with_options(
             }
         });
 
-        reset_serial_filters();
+        driver.reset_log_filters();
         if !driver.sniffer_mode() {
             send_init_sequence_sync(&mut port, &driver, &internal_rx, &is_running);
         } else {
@@ -536,7 +553,7 @@ pub fn run_serial_loop_with_options(
         let mut last_watchdog_warn = Instant::now();
         let mut last_published_rx_secs: Option<u64> = None;
 
-        while is_running.load(Ordering::Relaxed) {
+        while is_running.load(Ordering::Relaxed) && !driver.is_shutdown() {
             let cmd_opt = match rx_channel.try_recv() {
                 Ok(cmd) => Some(cmd),
                 Err(tokio::sync::mpsc::error::TryRecvError::Empty) => None,
@@ -668,38 +685,46 @@ pub fn run_serial_loop_with_options(
         drop(port);
 
         logger::warn("SERIAL", "Serial session ended. Resuming USB search in 2s...");
-        std::thread::sleep(Duration::from_secs(2));
+        if driver.is_shutdown() {
+            driver.mark_shutdown_complete();
+            break;
+        }
+        for _ in 0..20 {
+            if driver.is_shutdown() {
+                driver.mark_shutdown_complete();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
+    driver.mark_shutdown_complete();
 }
 
 static LAST_LOGGED_CCI: std::sync::Mutex<Option<f32>> = std::sync::Mutex::new(None);
 static LAST_LOGGED_CC: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
 static LAST_LOGGED_CPH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// Resets serial logging filter baselines (e.g. on new charge session or connection reset).
+/// Resets serial logging filter baselines (global fallback for legacy callers).
 pub fn reset_serial_filters() {
     *LAST_LOGGED_CCI.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *LAST_LOGGED_CC.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *LAST_LOGGED_CPH.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// Determines the logging category/level for an incoming serial line:
-/// - `CCI:xx`: logged in DEBUG (`"SERIAL_RX"`) only if variation >= 0.8A (otherwise `"TRACE"`)
-/// - `CC:xx`: logged in DEBUG (`"SERIAL_RX"`) only if variation >= 1A (otherwise `"TRACE"`)
-/// - `CPh:xx`: logged in DEBUG (`"SERIAL_RX"`) on first reception or value change (otherwise `"TRACE"`)
-/// - `pong`: logged in TRACE (`"TRACE"`)
-/// - Other frames: logged in DEBUG (`"SERIAL_RX"`)
-pub fn determine_rx_log_category(line: &str) -> &'static str {
+/// Determines the logging category/level for an incoming serial line using an explicit filter state.
+pub fn determine_rx_log_category_with_filters(
+    line: &str,
+    filters: &mut SerialLogFilters,
+) -> &'static str {
     if let Some(val_str) = line.strip_prefix("CCI:") {
         let first_val = val_str.split(';').next().unwrap_or(val_str).trim();
         if let Ok(current_val) = first_val.parse::<f32>() {
-            let mut last = LAST_LOGGED_CCI.lock().unwrap_or_else(|e| e.into_inner());
-            let diff = match *last {
+            let diff = match filters.last_cci {
                 Some(prev) => (current_val - prev).abs(),
                 None => 0.8,
             };
             if diff >= 0.8 {
-                *last = Some(current_val);
+                filters.last_cci = Some(current_val);
                 "SERIAL_RX"
             } else {
                 "TRACE"
@@ -709,13 +734,12 @@ pub fn determine_rx_log_category(line: &str) -> &'static str {
         }
     } else if let Some(val_str) = line.strip_prefix("CC:") {
         if let Ok(current_val) = val_str.trim().parse::<u32>() {
-            let mut last = LAST_LOGGED_CC.lock().unwrap_or_else(|e| e.into_inner());
-            let diff = match *last {
+            let diff = match filters.last_cc {
                 Some(prev) => (current_val as i32 - prev as i32).abs(),
                 None => 1,
             };
             if diff >= 1 {
-                *last = Some(current_val);
+                filters.last_cc = Some(current_val);
                 "SERIAL_RX"
             } else {
                 "TRACE"
@@ -728,13 +752,12 @@ pub fn determine_rx_log_category(line: &str) -> &'static str {
         .or_else(|| line.strip_prefix("Cph:"))
     {
         let current_cph = val_str.trim();
-        let mut last = LAST_LOGGED_CPH.lock().unwrap_or_else(|e| e.into_inner());
-        let has_changed = match *last {
+        let has_changed = match filters.last_cph {
             Some(ref prev) => prev.as_str() != current_cph,
             None => true,
         };
         if has_changed {
-            *last = Some(current_cph.to_string());
+            filters.last_cph = Some(current_cph.to_string());
             "SERIAL_RX"
         } else {
             "TRACE"
@@ -746,12 +769,34 @@ pub fn determine_rx_log_category(line: &str) -> &'static str {
     }
 }
 
+/// Determines the logging category/level for an incoming serial line:
+/// - `CCI:xx`: logged in DEBUG (`"SERIAL_RX"`) only if variation >= 0.8A (otherwise `"TRACE"`)
+/// - `CC:xx`: logged in DEBUG (`"SERIAL_RX"`) only if variation >= 1A (otherwise `"TRACE"`)
+/// - `CPh:xx`: logged in DEBUG (`"SERIAL_RX"`) on first reception or value change (otherwise `"TRACE"`)
+/// - `pong`: logged in TRACE (`"TRACE"`)
+/// - Other frames: logged in DEBUG (`"SERIAL_RX"`)
+pub fn determine_rx_log_category(line: &str) -> &'static str {
+    let mut filters = SerialLogFilters {
+        last_cci: *LAST_LOGGED_CCI.lock().unwrap_or_else(|e| e.into_inner()),
+        last_cc: *LAST_LOGGED_CC.lock().unwrap_or_else(|e| e.into_inner()),
+        last_cph: LAST_LOGGED_CPH.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+    };
+    let cat = determine_rx_log_category_with_filters(line, &mut filters);
+    *LAST_LOGGED_CCI.lock().unwrap_or_else(|e| e.into_inner()) = filters.last_cci;
+    *LAST_LOGGED_CC.lock().unwrap_or_else(|e| e.into_inner()) = filters.last_cc;
+    *LAST_LOGGED_CPH.lock().unwrap_or_else(|e| e.into_inner()) = filters.last_cph;
+    cat
+}
+
 /// Parses an incoming UART frame, updates [`AtmegaRawState`] and [`UsbLinkState`],
 /// handles low-level driver sequences (handshake ping, TIC detection), and broadcasts
 /// the updated [`DriverSnapshot`] on the `watch` channel.
 pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
     let side = driver.side();
-    let rx_category = determine_rx_log_category(line);
+    let rx_category = {
+        let mut filters = driver.log_filters.lock().unwrap_or_else(|e| e.into_inner());
+        determine_rx_log_category_with_filters(line, &mut filters)
+    };
     let level = match rx_category {
         "TRACE" => logger::LogLevel::Trace,
         _ => logger::LogLevel::Debug,
@@ -799,7 +844,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
             let was_charging = matches!(prev_state.as_str(), "D" | "E" | "G" | "H");
             let is_charging = matches!(state_val.as_str(), "D" | "E" | "G" | "H");
             if is_charging != was_charging {
-                reset_serial_filters();
+                driver.reset_log_filters();
                 if was_charging && !is_charging {
                     logger::log(
                         "SERIAL",
@@ -1073,6 +1118,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_parse_incoming_line_logs_warning_on_unmapped_and_unknown() {
+        let _logger_guard = logger::tests::LoggerTestGuard::acquire();
         let (tx, _rx) = tokio::sync::mpsc::channel(10);
         let driver = Arc::new(DriverHandle::new(tx));
 

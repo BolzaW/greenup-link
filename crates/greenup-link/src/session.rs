@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use greenup_driver::logger;
@@ -57,38 +57,99 @@ pub fn format_duration(seconds: u64) -> String {
     }
 }
 
-static CUSTOM_SESSIONS_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
-static SESSION_FILES_ENABLED: AtomicBool = AtomicBool::new(true);
+/// Isolated session storage and lifecycle manager.
+///
+/// Production uses [`SessionStore::global()`], while tests can construct
+/// independent instances via [`SessionStore::new_isolated`].
+pub struct SessionStore {
+    custom_dir: Mutex<Option<PathBuf>>,
+    files_enabled: AtomicBool,
+    pub(crate) active_sessions: Mutex<[Option<ActiveSession>; 2]>,
+    pub(crate) last_closed_sessions: Mutex<[Option<(PathBuf, Instant)>; 2]>,
+}
+
+impl Default for SessionStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SessionStore {
+    pub fn new() -> Self {
+        Self {
+            custom_dir: Mutex::new(None),
+            files_enabled: AtomicBool::new(true),
+            active_sessions: Mutex::new([None, None]),
+            last_closed_sessions: Mutex::new([None, None]),
+        }
+    }
+
+    pub fn new_isolated(dir: PathBuf, files_enabled: bool) -> Arc<Self> {
+        Arc::new(Self {
+            custom_dir: Mutex::new(Some(dir)),
+            files_enabled: AtomicBool::new(files_enabled),
+            active_sessions: Mutex::new([None, None]),
+            last_closed_sessions: Mutex::new([None, None]),
+        })
+    }
+
+    pub fn global() -> &'static Arc<Self> {
+        static GLOBAL_SESSION_STORE: OnceLock<Arc<SessionStore>> = OnceLock::new();
+        GLOBAL_SESSION_STORE.get_or_init(|| Arc::new(SessionStore::new()))
+    }
+
+    /// Enables or disables writing session CSV/TXT files to disk (`false` when `max_sessions == 0`).
+    /// Live in-memory session tracking remains active for Web UI and MQTT telemetry.
+    pub fn set_session_files_enabled(&self, enabled: bool) {
+        self.files_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Returns true if session file recording to disk is enabled.
+    pub fn are_session_files_enabled(&self) -> bool {
+        self.files_enabled.load(Ordering::Relaxed)
+    }
+
+    /// Overrides the sessions directory (primarily for testing or custom configuration).
+    pub fn set_custom_sessions_dir(&self, dir: Option<PathBuf>) {
+        *self.custom_dir.lock().unwrap_or_else(|e| e.into_inner()) = dir;
+    }
+
+    /// Returns the configured sessions directory path.
+    /// Checks custom override, `/opt/greenup-link/sessions`, or local `sessions/`.
+    pub fn get_sessions_dir(&self) -> PathBuf {
+        if let Some(ref dir) = *self.custom_dir.lock().unwrap_or_else(|e| e.into_inner()) {
+            return dir.clone();
+        }
+        if Path::new("/opt/greenup-link/sessions").exists() {
+            return PathBuf::from("/opt/greenup-link/sessions");
+        }
+        if Path::new("/opt/greenup-link").exists() {
+            return PathBuf::from("/opt/greenup-link/sessions");
+        }
+        PathBuf::from("sessions")
+    }
+}
 
 /// Enables or disables writing session CSV/TXT files to disk (`false` when `max_sessions == 0`).
 /// Live in-memory session tracking remains active for Web UI and MQTT telemetry.
 pub fn set_session_files_enabled(enabled: bool) {
-    SESSION_FILES_ENABLED.store(enabled, Ordering::Relaxed);
+    SessionStore::global().set_session_files_enabled(enabled);
 }
 
 /// Returns true if session file recording to disk is enabled.
 pub fn are_session_files_enabled() -> bool {
-    SESSION_FILES_ENABLED.load(Ordering::Relaxed)
+    SessionStore::global().are_session_files_enabled()
 }
 
 /// Overrides the sessions directory (primarily for testing or custom configuration).
 pub fn set_custom_sessions_dir(dir: Option<PathBuf>) {
-    *CUSTOM_SESSIONS_DIR.lock().unwrap_or_else(|e| e.into_inner()) = dir;
+    SessionStore::global().set_custom_sessions_dir(dir);
 }
 
 /// Returns the configured sessions directory path.
 /// Checks custom override, `/opt/greenup-link/sessions`, or local `sessions/`.
 pub fn get_sessions_dir() -> PathBuf {
-    if let Some(ref dir) = *CUSTOM_SESSIONS_DIR.lock().unwrap_or_else(|e| e.into_inner()) {
-        return dir.clone();
-    }
-    if Path::new("/opt/greenup-link/sessions").exists() {
-        return PathBuf::from("/opt/greenup-link/sessions");
-    }
-    if Path::new("/opt/greenup-link").exists() {
-        return PathBuf::from("/opt/greenup-link/sessions");
-    }
-    PathBuf::from("sessions")
+    SessionStore::global().get_sessions_dir()
 }
 
 fn side_to_idx(side: u8) -> usize {
@@ -202,24 +263,22 @@ impl ActiveSession {
     }
 }
 
-static ACTIVE_SESSIONS: Mutex<[Option<ActiveSession>; 2]> = Mutex::new([None, None]);
-static LAST_CLOSED_SESSIONS: Mutex<[Option<(PathBuf, Instant)>; 2]> = Mutex::new([None, None]);
-
+impl SessionStore {
 /// Returns true if a charging session is currently active for the given side (1 or 2).
-pub fn is_active_for_side(side: u8) -> bool {
+pub fn is_active_for_side(&self, side: u8) -> bool {
     let idx = side_to_idx(side);
-    ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner())[idx].is_some()
+    self.active_sessions.lock().unwrap_or_else(|e| e.into_inner())[idx].is_some()
 }
 
 /// Returns true if a charging session is currently active on Side 1 (backward compatible).
-pub fn is_active() -> bool {
-    is_active_for_side(1)
+pub fn is_active(&self) -> bool {
+    self.is_active_for_side(1)
 }
 
 /// Returns the current active session ID for the given side, if any.
-pub fn get_active_session_id_for_side(side: u8) -> Option<String> {
+pub fn get_active_session_id_for_side(&self, side: u8) -> Option<String> {
     let idx = side_to_idx(side);
-    ACTIVE_SESSIONS
+    self.active_sessions
         .lock()
         .unwrap_or_else(|e| e.into_inner())[idx]
         .as_ref()
@@ -227,13 +286,13 @@ pub fn get_active_session_id_for_side(side: u8) -> Option<String> {
 }
 
 /// Returns the current active session ID on Side 1, if any.
-pub fn get_active_session_id() -> Option<String> {
-    get_active_session_id_for_side(1)
+pub fn get_active_session_id(&self) -> Option<String> {
+    self.get_active_session_id_for_side(1)
 }
 
 /// Starts a new session on the specified side when vehicle is plugged in.
 /// A session can ONLY start in states B, C, D, E, F, G, or H.
-pub fn start_session_for_side(side: u8, initial_state: &str, tel: &Telemetry) {
+pub fn start_session_for_side(&self, side: u8, initial_state: &str, tel: &Telemetry) {
     if !is_session_start_state(initial_state) {
         logger::warn(
             "SESSION",
@@ -246,7 +305,7 @@ pub fn start_session_for_side(side: u8, initial_state: &str, tel: &Telemetry) {
     }
 
     let idx = side_to_idx(side);
-    let mut lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
 
     if lock[idx].is_some() {
         logger::warn(
@@ -254,12 +313,12 @@ pub fn start_session_for_side(side: u8, initial_state: &str, tel: &Telemetry) {
             &format!("Previous session for Side {} was still open, closing it before starting new session", side),
         );
         drop(lock);
-        end_session_for_side(side, "Previous session superseded by new plug event", tel);
-        lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        self.end_session_for_side(side, "Previous session superseded by new plug event", tel);
+        lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
     }
 
-    let sessions_dir = get_sessions_dir();
-    let files_enabled = are_session_files_enabled();
+    let sessions_dir = self.get_sessions_dir();
+    let files_enabled = self.are_session_files_enabled();
 
     let now_local = Local::now();
     let now_instant = Instant::now();
@@ -344,14 +403,14 @@ pub fn start_session_for_side(side: u8, initial_state: &str, tel: &Telemetry) {
 }
 
 /// Starts a new session on Side 1 (backward compatible).
-pub fn start_session(initial_state: &str, tel: &Telemetry) {
-    start_session_for_side(1, initial_state, tel);
+pub fn start_session(&self, initial_state: &str, tel: &Telemetry) {
+    self.start_session_for_side(1, initial_state, tel);
 }
 
 /// Called when `State:` changes for the given side while session is active.
-pub fn on_state_change_for_side(side: u8, new_state: &str, tel: &Telemetry) {
+pub fn on_state_change_for_side(&self, side: u8, new_state: &str, tel: &Telemetry) {
     let idx = side_to_idx(side);
-    let mut lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(ref mut session) = lock[idx] {
         let now_instant = Instant::now();
         let now_local = Local::now();
@@ -398,15 +457,15 @@ pub fn on_state_change_for_side(side: u8, new_state: &str, tel: &Telemetry) {
 }
 
 /// Called when `State:` changes on Side 1 (backward compatible).
-pub fn on_state_change(new_state: &str, tel: &Telemetry) {
-    on_state_change_for_side(1, new_state, tel);
+pub fn on_state_change(&self, new_state: &str, tel: &Telemetry) {
+    self.on_state_change_for_side(1, new_state, tel);
 }
 
 /// Checks if an active session on the given side has been in State A for more than 60 seconds.
-pub fn check_state_a_timeout_for_side(side: u8, tel: &Telemetry) -> bool {
+pub fn check_state_a_timeout_for_side(&self, side: u8, tel: &Telemetry) -> bool {
     let idx = side_to_idx(side);
     let should_terminate = {
-        let lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref session) = lock[idx] {
             if let Some(since) = session.pending_state_a_since {
                 since.elapsed() >= Duration::from_secs(60)
@@ -420,7 +479,7 @@ pub fn check_state_a_timeout_for_side(side: u8, tel: &Telemetry) -> bool {
 
     if should_terminate {
         logger::info("SESSION", &format!("Side {}: State:A persisted for > 60s, stopping session", side));
-        end_session_for_side(side, "Session stopped (State: A > 60s)", tel);
+        self.end_session_for_side(side, "Session stopped (State: A > 60s)", tel);
         true
     } else {
         false
@@ -428,18 +487,18 @@ pub fn check_state_a_timeout_for_side(side: u8, tel: &Telemetry) -> bool {
 }
 
 /// Checks if an active session on Side 1 has been in State A for > 60s (backward compatible).
-pub fn check_state_a_timeout(tel: &Telemetry) -> bool {
-    check_state_a_timeout_for_side(1, tel)
+pub fn check_state_a_timeout(&self, tel: &Telemetry) -> bool {
+    self.check_state_a_timeout_for_side(1, tel)
 }
 
 /// Called on every telemetry tick for the given side to update metrics and write samples adaptively.
-pub fn on_telemetry_tick_for_side(side: u8, tel: &Telemetry) {
-    if check_state_a_timeout_for_side(side, tel) {
+pub fn on_telemetry_tick_for_side(&self, side: u8, tel: &Telemetry) {
+    if self.check_state_a_timeout_for_side(side, tel) {
         return;
     }
 
     let idx = side_to_idx(side);
-    let mut lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(ref mut session) = lock[idx] {
         let now_instant = Instant::now();
         let now_local = Local::now();
@@ -486,33 +545,33 @@ pub fn on_telemetry_tick_for_side(side: u8, tel: &Telemetry) {
 }
 
 /// Called on every telemetry tick on Side 1 (backward compatible).
-pub fn on_telemetry_tick(tel: &Telemetry) {
-    on_telemetry_tick_for_side(1, tel);
+pub fn on_telemetry_tick(&self, tel: &Telemetry) {
+    self.on_telemetry_tick_for_side(1, tel);
 }
 
 /// Updates the detected electrical phase ("Mono" or "Tri") for the given side.
-pub fn update_phase_for_side(side: u8, phase: &str) {
+pub fn update_phase_for_side(&self, side: u8, phase: &str) {
     let idx = side_to_idx(side);
-    let mut lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(ref mut session) = lock[idx] {
         session.phase = phase.to_string();
     }
 }
 
 /// Updates the detected electrical phase on Side 1 (backward compatible).
-pub fn update_phase(phase: &str) {
-    update_phase_for_side(1, phase);
+pub fn update_phase(&self, phase: &str) {
+    self.update_phase_for_side(1, phase);
 }
 
 /// Records a raw Legrand session ticket for the given side (`WT:...:CT:...:EVplug:...`).
-pub fn record_ticket_for_side(side: u8, ticket: &str) {
+pub fn record_ticket_for_side(&self, side: u8, ticket: &str) {
     let idx = side_to_idx(side);
-    let mut lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(ref mut session) = lock[idx] {
         session.legrand_ticket = Some(ticket.to_string());
     } else {
         // Late arrival tolerance: check if a session closed on this side in the last 10 seconds
-        let closed = LAST_CLOSED_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        let closed = self.last_closed_sessions.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((ref path, instant)) = closed[idx] {
             if instant.elapsed() < Duration::from_secs(10) && path.exists() {
                 if let Ok(content) = fs::read_to_string(path) {
@@ -528,15 +587,15 @@ pub fn record_ticket_for_side(side: u8, ticket: &str) {
 }
 
 /// Records a raw Legrand session ticket on Side 1 (backward compatible).
-pub fn record_ticket(ticket: &str) {
-    record_ticket_for_side(1, ticket);
+pub fn record_ticket(&self, ticket: &str) {
+    self.record_ticket_for_side(1, ticket);
 }
 
 /// Ends the active session on the specified side and creates the companion TXT summary.
 /// If no charge actually took place (< 0.02 kWh and < 15s charge), discards the session files.
-pub fn end_session_for_side(side: u8, reason: &str, tel: &Telemetry) {
+pub fn end_session_for_side(&self, side: u8, reason: &str, tel: &Telemetry) {
     let idx = side_to_idx(side);
-    let mut session = match ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner())[idx].take() {
+    let mut session = match self.active_sessions.lock().unwrap_or_else(|e| e.into_inner())[idx].take() {
         Some(s) => s,
         None => return,
     };
@@ -556,7 +615,7 @@ pub fn end_session_for_side(side: u8, reason: &str, tel: &Telemetry) {
     let active_duration_secs = session.active_charging_duration_secs_f64.round() as u64;
     let total_duration_secs = now_instant.duration_since(session.start_instant).as_secs();
 
-    if !are_session_files_enabled() {
+    if !self.are_session_files_enabled() {
         logger::info(
             "SESSION",
             &format!(
@@ -685,38 +744,139 @@ RAW LEGRAND TICKET
                 format_duration(total_duration_secs)
             ),
         );
-        LAST_CLOSED_SESSIONS.lock().unwrap_or_else(|e| e.into_inner())[idx] =
+        self.last_closed_sessions.lock().unwrap_or_else(|e| e.into_inner())[idx] =
             Some((session.txt_path.clone(), Instant::now()));
     }
 }
 
 /// Ends the active session on Side 1 (backward compatible).
-pub fn end_session(reason: &str, tel: &Telemetry) {
-    end_session_for_side(1, reason, tel);
+pub fn end_session(&self, reason: &str, tel: &Telemetry) {
+    self.end_session_for_side(1, reason, tel);
 }
 
 /// Closes all active sessions gracefully with a specific reason.
-pub fn close_all_active_sessions_with_reason(reason: &str, tel: &Telemetry) {
+pub fn close_all_active_sessions_with_reason(&self, reason: &str, tel: &Telemetry) {
     for side in [1, 2] {
-        if is_active_for_side(side) {
-            end_session_for_side(side, reason, tel);
+        if self.is_active_for_side(side) {
+            self.end_session_for_side(side, reason, tel);
         }
     }
 }
 
 /// Closes all active sessions gracefully across all available charge points of the station.
-pub fn close_all_active_sessions(reason: &str, station: &crate::station::StationManager) {
+pub fn close_all_active_sessions(&self, reason: &str, station: &crate::station::StationManager) {
     for side in station.available_points() {
-        if is_active_for_side(side) {
+        if self.is_active_for_side(side) {
             let point = station.get_point(Some(side));
             let tel = point.telemetry.lock().unwrap_or_else(|e| e.into_inner()).clone();
             logger::info(
                 "SESSION",
                 &format!("Closing active session on Side {} ({})", side, reason),
             );
-            end_session_for_side(side, reason, &tel);
+            self.end_session_for_side(side, reason, &tel);
         }
     }
+}
+}
+
+/// Returns true if a charging session is currently active for the given side (1 or 2).
+pub fn is_active_for_side(side: u8) -> bool {
+    SessionStore::global().is_active_for_side(side)
+}
+
+/// Returns true if a charging session is currently active on Side 1 (backward compatible).
+pub fn is_active() -> bool {
+    SessionStore::global().is_active()
+}
+
+/// Returns the current active session ID for the given side, if any.
+pub fn get_active_session_id_for_side(side: u8) -> Option<String> {
+    SessionStore::global().get_active_session_id_for_side(side)
+}
+
+/// Returns the current active session ID on Side 1, if any.
+pub fn get_active_session_id() -> Option<String> {
+    SessionStore::global().get_active_session_id()
+}
+
+/// Starts a new session on the specified side when vehicle is plugged in.
+pub fn start_session_for_side(side: u8, initial_state: &str, tel: &Telemetry) {
+    SessionStore::global().start_session_for_side(side, initial_state, tel);
+}
+
+/// Starts a new session on Side 1 (backward compatible).
+pub fn start_session(initial_state: &str, tel: &Telemetry) {
+    SessionStore::global().start_session(initial_state, tel);
+}
+
+/// Called when `State:` changes for the given side while session is active.
+pub fn on_state_change_for_side(side: u8, new_state: &str, tel: &Telemetry) {
+    SessionStore::global().on_state_change_for_side(side, new_state, tel);
+}
+
+/// Called when `State:` changes on Side 1 (backward compatible).
+pub fn on_state_change(new_state: &str, tel: &Telemetry) {
+    SessionStore::global().on_state_change(new_state, tel);
+}
+
+/// Checks if an active session on the given side has been in State A for more than 60 seconds.
+pub fn check_state_a_timeout_for_side(side: u8, tel: &Telemetry) -> bool {
+    SessionStore::global().check_state_a_timeout_for_side(side, tel)
+}
+
+/// Checks if an active session on Side 1 has been in State A for > 60s (backward compatible).
+pub fn check_state_a_timeout(tel: &Telemetry) -> bool {
+    SessionStore::global().check_state_a_timeout(tel)
+}
+
+/// Called on every telemetry tick for the given side to update metrics and write samples adaptively.
+pub fn on_telemetry_tick_for_side(side: u8, tel: &Telemetry) {
+    SessionStore::global().on_telemetry_tick_for_side(side, tel);
+}
+
+/// Called on every telemetry tick on Side 1 (backward compatible).
+pub fn on_telemetry_tick(tel: &Telemetry) {
+    SessionStore::global().on_telemetry_tick(tel);
+}
+
+/// Updates the detected electrical phase ("Mono" or "Tri") for the given side.
+pub fn update_phase_for_side(side: u8, phase: &str) {
+    SessionStore::global().update_phase_for_side(side, phase);
+}
+
+/// Updates the detected electrical phase on Side 1 (backward compatible).
+pub fn update_phase(phase: &str) {
+    SessionStore::global().update_phase(phase);
+}
+
+/// Records a raw Legrand session ticket for the given side.
+pub fn record_ticket_for_side(side: u8, ticket: &str) {
+    SessionStore::global().record_ticket_for_side(side, ticket);
+}
+
+/// Records a raw Legrand session ticket on Side 1 (backward compatible).
+pub fn record_ticket(ticket: &str) {
+    SessionStore::global().record_ticket(ticket);
+}
+
+/// Ends the active session on the specified side.
+pub fn end_session_for_side(side: u8, reason: &str, tel: &Telemetry) {
+    SessionStore::global().end_session_for_side(side, reason, tel);
+}
+
+/// Ends the active session on Side 1 (backward compatible).
+pub fn end_session(reason: &str, tel: &Telemetry) {
+    SessionStore::global().end_session(reason, tel);
+}
+
+/// Closes all active sessions gracefully with a specific reason.
+pub fn close_all_active_sessions_with_reason(reason: &str, tel: &Telemetry) {
+    SessionStore::global().close_all_active_sessions_with_reason(reason, tel);
+}
+
+/// Closes all active sessions gracefully across all available charge points of the station.
+pub fn close_all_active_sessions(reason: &str, station: &crate::station::StationManager) {
+    SessionStore::global().close_all_active_sessions(reason, station);
 }
 
 /// Validates session identifier to prevent path traversal or malformed requests.
@@ -972,18 +1132,21 @@ fn format_csv_timestamp_for_summary(raw_ts: &str, session_id: &str, fallback_off
 /// - If the CSV contains a valid charge, recalculates metrics and generates the companion `.txt` summary
 ///   with termination reason "Session interrupted (unexpected stop / power loss)".
 ///
+impl SessionStore {
+/// Scans the sessions directory for orphan CSV files that do not have a companion TXT file
+/// and are not currently active, and synthesizes their missing TXT summary cleanly.
 /// Returns the number of orphan sessions successfully recovered.
-pub fn reconcile_orphan_sessions() -> usize {
-    if !are_session_files_enabled() {
+pub fn reconcile_orphan_sessions(&self) -> usize {
+    if !self.are_session_files_enabled() {
         return 0;
     }
-    let sessions_dir = get_sessions_dir();
+    let sessions_dir = self.get_sessions_dir();
     if !sessions_dir.exists() {
         return 0;
     }
 
     let active_csv_paths: Vec<PathBuf> = {
-        let lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         lock.iter()
             .filter_map(|s| s.as_ref().map(|sess| sess.csv_path.clone()))
             .collect()
@@ -1207,8 +1370,8 @@ RAW LEGRAND TICKET
 }
 
 /// Lists all saved sessions from disk, optionally filtered by side.
-pub fn list_saved_sessions_filtered(side_filter: Option<u8>) -> Vec<SessionSummary> {
-    let mut summaries = list_saved_sessions();
+pub fn list_saved_sessions_filtered(&self, side_filter: Option<u8>) -> Vec<SessionSummary> {
+    let mut summaries = self.list_saved_sessions();
     if let Some(filter) = side_filter {
         summaries.retain(|s| s.side == filter);
     }
@@ -1216,9 +1379,9 @@ pub fn list_saved_sessions_filtered(side_filter: Option<u8>) -> Vec<SessionSumma
 }
 
 /// Lists all saved sessions from disk, sorted in reverse chronological order (newest first).
-pub fn list_saved_sessions() -> Vec<SessionSummary> {
-    let _ = reconcile_orphan_sessions();
-    let sessions_dir = get_sessions_dir();
+pub fn list_saved_sessions(&self) -> Vec<SessionSummary> {
+    let _ = self.reconcile_orphan_sessions();
+    let sessions_dir = self.get_sessions_dir();
     let mut summaries = Vec::new();
 
     if let Ok(entries) = fs::read_dir(&sessions_dir) {
@@ -1243,9 +1406,9 @@ pub fn list_saved_sessions() -> Vec<SessionSummary> {
 }
 
 /// Returns live summary metrics of the currently active session on the given side, if any.
-pub fn get_active_session_summary_for_side(side: u8, tel: &Telemetry) -> Option<ActiveSessionSummary> {
+pub fn get_active_session_summary_for_side(&self, side: u8, tel: &Telemetry) -> Option<ActiveSessionSummary> {
     let idx = side_to_idx(side);
-    let lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
     lock[idx].as_ref().map(|s| {
         let elapsed = s.start_instant.elapsed().as_secs();
         let charging = s.active_charging_duration_secs_f64.round() as u64;
@@ -1301,14 +1464,14 @@ pub fn get_active_session_summary_for_side(side: u8, tel: &Telemetry) -> Option<
 }
 
 /// Returns live summary metrics of the currently active session on Side 1 (backward compatible).
-pub fn get_active_session_summary(tel: &Telemetry) -> Option<ActiveSessionSummary> {
-    get_active_session_summary_for_side(1, tel)
+pub fn get_active_session_summary(&self, tel: &Telemetry) -> Option<ActiveSessionSummary> {
+    self.get_active_session_summary_for_side(1, tel)
 }
 
 /// Deletes the session files (`.csv` and `.txt`) for the given session ID.
 /// Returns `Ok(true)` if files were removed, `Ok(false)` if session didn't exist,
 /// or `Err(...)` if the session is currently active or ID is invalid.
-pub fn delete_session(session_id: &str) -> Result<bool, &'static str> {
+pub fn delete_session(&self, session_id: &str) -> Result<bool, &'static str> {
     if session_id.eq_ignore_ascii_case("active") {
         return Err("Cannot delete currently active charging session");
     }
@@ -1317,13 +1480,13 @@ pub fn delete_session(session_id: &str) -> Result<bool, &'static str> {
         return Err("Invalid session ID");
     }
 
-    let sessions_dir = get_sessions_dir();
+    let sessions_dir = self.get_sessions_dir();
     let csv_path = sessions_dir.join(format!("{}.csv", session_id));
     let txt_path = sessions_dir.join(format!("{}.txt", session_id));
 
-    // Acquire lock on ACTIVE_SESSIONS to prevent race condition with active recording
+    // Acquire lock on active_sessions to prevent race condition with active recording
     {
-        let active_lock = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        let active_lock = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
         for active_opt in active_lock.iter() {
             if let Some(ref active) = *active_opt {
                 if active.session_id == session_id {
@@ -1364,13 +1527,13 @@ pub fn delete_session(session_id: &str) -> Result<bool, &'static str> {
 /// Deletes the oldest saved sessions when the total number of saved sessions exceeds `max_sessions`.
 /// If `max_sessions <= 0` (e.g. `-1`), all sessions are preserved and nothing is deleted.
 /// Returns the number of deleted sessions.
-pub fn enforce_max_sessions(max_sessions: i64) -> usize {
+pub fn enforce_max_sessions(&self, max_sessions: i64) -> usize {
     if max_sessions <= 0 {
         return 0;
     }
 
     let limit = max_sessions as usize;
-    let sessions = list_saved_sessions();
+    let sessions = self.list_saved_sessions();
     let total = sessions.len();
     if total <= limit {
         return 0;
@@ -1388,7 +1551,7 @@ pub fn enforce_max_sessions(max_sessions: i64) -> usize {
                 limit, total, summary.id
             ),
         );
-        match delete_session(&summary.id) {
+        match self.delete_session(&summary.id) {
             Ok(true) => deleted += 1,
             Ok(false) => {}
             Err(e) => logger::warn(
@@ -1399,6 +1562,42 @@ pub fn enforce_max_sessions(max_sessions: i64) -> usize {
     }
 
     deleted
+}
+}
+
+/// Scans the sessions directory for orphan CSV files and synthesizes companion TXT summaries.
+pub fn reconcile_orphan_sessions() -> usize {
+    SessionStore::global().reconcile_orphan_sessions()
+}
+
+/// Lists all saved sessions from disk, optionally filtered by side.
+pub fn list_saved_sessions_filtered(side_filter: Option<u8>) -> Vec<SessionSummary> {
+    SessionStore::global().list_saved_sessions_filtered(side_filter)
+}
+
+/// Lists all saved sessions from disk, sorted in reverse chronological order (newest first).
+pub fn list_saved_sessions() -> Vec<SessionSummary> {
+    SessionStore::global().list_saved_sessions()
+}
+
+/// Builds a live summary of the active session for the given side.
+pub fn get_active_session_summary_for_side(side: u8, tel: &Telemetry) -> Option<ActiveSessionSummary> {
+    SessionStore::global().get_active_session_summary_for_side(side, tel)
+}
+
+/// Builds a live summary of the active session for Side 1.
+pub fn get_active_session_summary(tel: &Telemetry) -> Option<ActiveSessionSummary> {
+    SessionStore::global().get_active_session_summary(tel)
+}
+
+/// Deletes both CSV and TXT files for the given session ID.
+pub fn delete_session(session_id: &str) -> Result<bool, &'static str> {
+    SessionStore::global().delete_session(session_id)
+}
+
+/// Deletes the oldest saved sessions when total saved sessions exceed `max_sessions`.
+pub fn enforce_max_sessions(max_sessions: i64) -> usize {
+    SessionStore::global().enforce_max_sessions(max_sessions)
 }
 
 /// Spawns a background task that checks and enforces `max_sessions` every 24 hours.
@@ -1422,13 +1621,38 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
+    static SESSION_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    fn setup_test_dir() -> PathBuf {
+    struct SessionTestGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        dir: PathBuf,
+    }
+
+    impl Drop for SessionTestGuard {
+        fn drop(&mut self) {
+            *SessionStore::global().active_sessions.lock().unwrap_or_else(|e| e.into_inner()) = [None, None];
+            *SessionStore::global().last_closed_sessions.lock().unwrap_or_else(|e| e.into_inner()) = [None, None];
+            set_session_files_enabled(true);
+            set_custom_sessions_dir(None);
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn setup_test_env() -> (PathBuf, SessionTestGuard) {
+        let lock = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        *SessionStore::global().active_sessions.lock().unwrap_or_else(|e| e.into_inner()) = [None, None];
+        *SessionStore::global().last_closed_sessions.lock().unwrap_or_else(|e| e.into_inner()) = [None, None];
+        set_session_files_enabled(true);
+
         let id = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
         let path = std::env::temp_dir().join(format!("greenup_test_sessions_{}_{}", std::process::id(), id));
         let _ = fs::create_dir_all(&path);
         set_custom_sessions_dir(Some(path.clone()));
-        path
+        let guard = SessionTestGuard {
+            _lock: lock,
+            dir: path.clone(),
+        };
+        (path, guard)
     }
 
     #[test]
@@ -1482,7 +1706,7 @@ mod tests {
 
     #[test]
     fn test_discard_negligible_session() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let tel = Telemetry::default();
 
         start_session("B", &tel);
@@ -1500,7 +1724,7 @@ mod tests {
 
     #[test]
     fn test_valid_session_creates_csv_and_txt() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel = Telemetry::default();
         tel.greenup_state = "B".into();
         tel.voltage = 230.0;
@@ -1516,7 +1740,7 @@ mod tests {
         on_state_change("D", &tel);
 
         // Advance charging time and energy
-        if let Some(ref mut session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref mut session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             session.active_charging_duration_secs_f64 = 120.0;
             session.cumulative_energy_wh = 125.0; // 0.125 kWh > 0.02 kWh
         }
@@ -1549,7 +1773,7 @@ mod tests {
 
     #[test]
     fn test_dual_side_sessions() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel1 = Telemetry::default();
         tel1.greenup_state = "B".into();
         tel1.voltage = 230.0;
@@ -1566,11 +1790,11 @@ mod tests {
         assert!(is_active_for_side(2));
 
         // Advance charging on both sides
-        if let Some(ref mut s1) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref mut s1) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             s1.active_charging_duration_secs_f64 = 60.0;
             s1.cumulative_energy_wh = 100.0;
         }
-        if let Some(ref mut s2) = ACTIVE_SESSIONS.lock().unwrap()[1] {
+        if let Some(ref mut s2) = SessionStore::global().active_sessions.lock().unwrap()[1] {
             s2.active_charging_duration_secs_f64 = 90.0;
             s2.cumulative_energy_wh = 200.0;
         }
@@ -1619,7 +1843,7 @@ mod tests {
 
     #[test]
     fn test_session_cannot_start_in_non_eligible_states() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let tel = Telemetry::default();
 
         // Must reject starting in State W (transient deceleration)
@@ -1646,7 +1870,7 @@ mod tests {
 
     #[test]
     fn test_state_a_grace_period_and_cancellation() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel = Telemetry::default();
         tel.greenup_state = "B".into();
 
@@ -1658,7 +1882,7 @@ mod tests {
         on_state_change("A", &tel);
         assert!(is_active(), "Session must remain active during State A grace period");
 
-        if let Some(ref session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             assert!(session.pending_state_a_since.is_some(), "State A grace timer should be running");
         }
 
@@ -1667,7 +1891,7 @@ mod tests {
         on_state_change("B", &tel);
         assert!(is_active(), "Session must remain active after resuming");
 
-        if let Some(ref session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             assert!(session.pending_state_a_since.is_none(), "State A grace timer should be canceled");
         }
 
@@ -1677,7 +1901,7 @@ mod tests {
 
     #[test]
     fn test_state_a_timeout_after_60s() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel = Telemetry::default();
         tel.greenup_state = "B".into();
         tel.voltage = 230.0;
@@ -1686,7 +1910,7 @@ mod tests {
         assert!(is_active());
 
         // Simulate some charge
-        if let Some(ref mut session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref mut session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             session.active_charging_duration_secs_f64 = 120.0;
             session.cumulative_energy_wh = 500.0; // 0.5 kWh
         }
@@ -1697,7 +1921,7 @@ mod tests {
         assert!(is_active());
 
         // Artificially advance State A timer past 60s
-        if let Some(ref mut session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref mut session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             session.pending_state_a_since = Some(Instant::now() - Duration::from_secs(65));
         }
 
@@ -1731,7 +1955,7 @@ mod tests {
 
     #[test]
     fn test_list_and_delete_sessions() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel = Telemetry::default();
         tel.greenup_state = "B".into();
         tel.voltage = 230.0;
@@ -1752,7 +1976,7 @@ mod tests {
         assert!(delete_session(&active_id).is_err());
 
         // Accumulate charge and complete session
-        if let Some(ref mut session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref mut session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             session.active_charging_duration_secs_f64 = 60.0;
             session.cumulative_energy_wh = 100.0;
         }
@@ -1778,7 +2002,7 @@ mod tests {
 
     #[test]
     fn test_idle_state_c_does_not_inflate_charging_duration() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel = Telemetry::default();
         tel.greenup_state = "C".into();
         tel.iec_state = Some("B".into());
@@ -1789,7 +2013,7 @@ mod tests {
         start_session("C", &tel);
 
         // Simulate 3 hours passing in State C without any ticks
-        if let Some(ref mut session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref mut session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             session.start_instant = Instant::now() - Duration::from_secs(10800);
             session.last_tick_instant = Instant::now() - Duration::from_secs(10800);
         }
@@ -1822,7 +2046,7 @@ mod tests {
 
     #[test]
     fn test_domestic_schuko_session_states_f_g_h() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel = Telemetry::default();
         tel.greenup_state = "F".into();
         tel.iec_state = Some("B".into());
@@ -1841,7 +2065,7 @@ mod tests {
         tel.power = 3220.0;
         on_state_change("G", &tel);
 
-        if let Some(ref mut session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref mut session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             session.active_charging_duration_secs_f64 = 120.0;
             session.cumulative_energy_wh = 150.0; // 0.150 kWh
         }
@@ -1857,7 +2081,7 @@ mod tests {
 
     #[test]
     fn test_reconcile_orphan_empty_or_negligible_session_is_deleted() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
 
         // 1. Empty CSV
         let empty_csv = dir.join("session_side1_2026-11-05_10-00-00.csv");
@@ -1886,7 +2110,7 @@ mod tests {
 
     #[test]
     fn test_reconcile_orphan_valid_session_generates_txt_and_allows_delete() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
 
         let csv_path = dir.join("session_side1_2026-11-05_14-30-00.csv");
         let txt_path = dir.join("session_side1_2026-11-05_14-30-00.txt");
@@ -1932,7 +2156,7 @@ timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh\n\
 
     #[test]
     fn test_reconcile_orphan_skips_active_session() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel = Telemetry::default();
         tel.greenup_state = "B".into();
 
@@ -1958,7 +2182,7 @@ timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh\n\
 
     #[test]
     fn test_close_all_active_sessions_with_reason() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
         let mut tel = Telemetry::default();
         tel.greenup_state = "B".into();
         tel.voltage = 230.0;
@@ -1968,7 +2192,7 @@ timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh\n\
         assert!(is_active());
 
         // Simulate some charge so it's not discarded
-        if let Some(ref mut session) = ACTIVE_SESSIONS.lock().unwrap()[0] {
+        if let Some(ref mut session) = SessionStore::global().active_sessions.lock().unwrap()[0] {
             session.active_charging_duration_secs_f64 = 60.0;
             session.cumulative_energy_wh = 100.0;
         }
@@ -1985,7 +2209,7 @@ timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh\n\
 
     #[test]
     fn test_enforce_max_sessions_deletes_oldest_and_respects_unlimited() {
-        let dir = setup_test_dir();
+        let (dir, _guard) = setup_test_env();
 
         let fixtures = [
             ("session_side1_2026-11-01_10-00-00", 1, "2026-11-01 10:00:00"),

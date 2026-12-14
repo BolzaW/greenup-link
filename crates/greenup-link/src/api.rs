@@ -682,7 +682,14 @@ async fn refresh_tic(
         logger::debug("API", &format!("Manual TIC refresh (TICInfo?) on Side {}", state.side()));
         return match crate::custom_ext::pull_tic_info(&state).await {
             Ok(true) => (StatusCode::OK, Json(json!({"status": "success", "message": "TICInfo? query sent"}))),
-            Ok(false) => (StatusCode::OK, Json(json!({"status": "success", "cached": true, "message": "TICInfo cache is fresh (< 30s)"}))),
+            Ok(false) => (
+                StatusCode::OK,
+                Json(json!({
+                    "status": "success",
+                    "cached": true,
+                    "message": format!("TICInfo cache is fresh (< {}s)", state.tic_pull_interval_secs())
+                })),
+            ),
             Err(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"error": "Serial communication error"})),
@@ -809,7 +816,11 @@ async fn pull_tic_info_handler(
         ),
         Ok(false) => (
             StatusCode::OK,
-            Json(json!({"status": "success", "cached": true, "message": "TICInfo cache is fresh (< 30s)"})),
+            Json(json!({
+                "status": "success",
+                "cached": true,
+                "message": format!("TICInfo cache is fresh (< {}s)", state.tic_pull_interval_secs())
+            })),
         ),
         Err(crate::custom_ext::CustomActionError::NotActive) => (
             StatusCode::FORBIDDEN,
@@ -984,12 +995,12 @@ async fn list_sessions_handler(
     let target_side = query.side.unwrap_or(1);
     let state = station.get_point(Some(target_side));
     let active_summary = if let Ok(tel) = state.telemetry.lock() {
-        crate::session::get_active_session_summary_for_side(target_side, &tel)
+        station.sessions.get_active_session_summary_for_side(target_side, &tel)
     } else {
         None
     };
 
-    let saved_sessions = crate::session::list_saved_sessions_filtered(query.side);
+    let saved_sessions = station.sessions.list_saved_sessions_filtered(query.side);
     logger::debug(
         "API",
         &format!(
@@ -1014,6 +1025,7 @@ pub struct ExportSessionQuery {
 /// GET /api/sessions/:id/export?format=csv|txt|zip
 /// Exports a session file in the requested format (csv, txt, zip). Defaults to csv.
 async fn export_session_handler(
+    State(station): State<SharedStation>,
     Path(id): Path<String>,
     Query(query): Query<ExportSessionQuery>,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
@@ -1024,7 +1036,7 @@ async fn export_session_handler(
         ));
     }
 
-    let sessions_dir = crate::session::get_sessions_dir();
+    let sessions_dir = station.sessions.get_sessions_dir();
     let csv_path = sessions_dir.join(format!("{}.csv", id));
     let txt_path = sessions_dir.join(format!("{}.txt", id));
 
@@ -1176,6 +1188,7 @@ async fn export_session_handler(
 /// DELETE /api/sessions/:id
 /// Deletes the session files from disk.
 async fn delete_session_handler(
+    State(station): State<SharedStation>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     if id.trim().is_empty() || id.eq_ignore_ascii_case("active") {
@@ -1186,7 +1199,7 @@ async fn delete_session_handler(
     }
 
     logger::info("API", &format!("Delete requested for session '{}'", id));
-    match crate::session::delete_session(&id) {
+    match station.sessions.delete_session(&id) {
         Ok(true) => Ok(Json(json!({
             "message": "Session deleted successfully",
             "id": id,
@@ -1440,6 +1453,53 @@ mod tests {
         }
         let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_refresh_tic_custom_cache_uses_configured_interval() {
+        let (station, point1, mut rx) = make_test_station();
+        point1.set_custom_firmware_enabled(true);
+        station.set_tic_pull_interval_secs(15);
+
+        point1.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+        });
+        point1.driver.update_raw(|raw| {
+            raw.apply_event(&greenup_protocol::parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&greenup_protocol::parse_line("TICInfo:STANDARD;URMS1:230"));
+        });
+        point1.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        let res_refresh = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        assert_eq!(res_refresh.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(res_refresh.into_body(), usize::MAX).await.unwrap();
+        let json_val: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json_val["cached"], true);
+        assert_eq!(json_val["message"], "TICInfo cache is fresh (< 15s)");
+
+        let res_info = pull_tic_info_handler(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        assert_eq!(res_info.status(), StatusCode::OK);
+        let body_info = axum::body::to_bytes(res_info.into_body(), usize::MAX).await.unwrap();
+        let json_info: serde_json::Value = serde_json::from_slice(&body_info).unwrap();
+        assert_eq!(json_info["cached"], true);
+        assert_eq!(json_info["message"], "TICInfo cache is fresh (< 15s)");
+        assert!(rx.try_recv().is_err());
+
+        // Expire cache beyond configured 15s -> triggers fresh TICInfo? query
+        if let Ok(mut tel) = point1.telemetry.lock() {
+            tel.last_tic_info_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(16));
+        }
+        let res_expired = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        assert_eq!(res_expired.status(), StatusCode::OK);
+        let body_expired = axum::body::to_bytes(res_expired.into_body(), usize::MAX).await.unwrap();
+        let json_expired: serde_json::Value = serde_json::from_slice(&body_expired).unwrap();
+        assert!(json_expired.get("cached").is_none());
+        assert_eq!(json_expired["message"], "TICInfo? query sent");
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Command::Custom(greenup_protocol::custom::CustomCommand::GetTicInfo)
+        );
     }
 
     #[tokio::test]
@@ -1814,17 +1874,18 @@ mod tests {
         assert_eq!(res_sessions.status(), StatusCode::OK);
 
         // 2. DELETE /api/sessions/active -> 409 Conflict (cannot delete active session)
-        let res_del_active = delete_session_handler(Path("active".to_string())).await;
+        let res_del_active = delete_session_handler(State(station.clone()), Path("active".to_string())).await;
         assert!(res_del_active.is_err());
         assert_eq!(res_del_active.unwrap_err().0, StatusCode::CONFLICT);
 
         // 3. DELETE /api/sessions/non_existent -> 404 Not Found
-        let res_del_unknown = delete_session_handler(Path("non_existent_session_id_404".to_string())).await;
+        let res_del_unknown = delete_session_handler(State(station.clone()), Path("non_existent_session_id_404".to_string())).await;
         assert!(res_del_unknown.is_err());
         assert_eq!(res_del_unknown.unwrap_err().0, StatusCode::NOT_FOUND);
 
         // 4. GET /api/sessions/:id/export with invalid format -> 400 Bad Request
         let res_export_bad = export_session_handler(
+            State(station.clone()),
             Path("some_session".to_string()),
             Query(ExportSessionQuery { format: Some("invalid_format".to_string()) }),
         ).await;
@@ -2014,5 +2075,89 @@ mod tests {
                 "image/png"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn test_console_refresh_button_assets_and_logs_endpoint() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let (station, _point1, _rx) = make_test_station();
+        let app = build_router(station, HttpConfig::default());
+
+        let html_res = app
+            .clone()
+            .oneshot(axum::http::Request::builder().uri("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(html_res.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            axum::body::to_bytes(html_res.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        let idx_refresh = html.find("id=\"btnConsoleRefresh\"").expect("btnConsoleRefresh present");
+        let idx_copy = html.find("id=\"btnConsoleCopy\"").expect("btnConsoleCopy present");
+        assert!(idx_refresh < idx_copy, "btnConsoleRefresh must appear to the left of btnConsoleCopy");
+        assert!(html.contains("id=\"lblSliderMin\""));
+        assert!(html.contains("id=\"lblSliderMax\""));
+
+        let controls_res = app
+            .clone()
+            .oneshot(axum::http::Request::builder().uri("/js/controls.js").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(controls_res.status(), StatusCode::OK);
+        let controls_js = String::from_utf8(
+            axum::body::to_bytes(controls_res.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(controls_js.contains("updateSliderBounds"));
+
+        let js_res = app
+            .clone()
+            .oneshot(axum::http::Request::builder().uri("/js/console.js").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(js_res.status(), StatusCode::OK);
+        let js = String::from_utf8(
+            axum::body::to_bytes(js_res.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(js.contains("refreshConsoleLogs"));
+        assert!(js.contains("btnConsoleRefresh"));
+
+        for path in ["/locales/fr.json", "/locales/en.json"] {
+            let loc_res = app
+                .clone()
+                .oneshot(axum::http::Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(loc_res.status(), StatusCode::OK);
+            let loc: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(loc_res.into_body(), usize::MAX).await.unwrap(),
+            )
+            .unwrap();
+            assert!(loc["console"]["refresh_title"].is_string(), "missing console.refresh_title in {}", path);
+        }
+
+        let logs_res = app
+            .oneshot(axum::http::Request::builder().uri("/api/logs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(logs_res.status(), StatusCode::OK);
+        let logs: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(logs_res.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert!(logs.is_array());
     }
 }

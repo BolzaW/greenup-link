@@ -11,7 +11,7 @@
 //! - Managing power/energy integration and driving [`crate::session`] CSV/TXT recording.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering},
     Arc, Mutex, RwLock,
 };
 use tokio::sync::mpsc;
@@ -31,6 +31,7 @@ struct SyncCursor {
     last_seq: u64,
     last_state: String,
     last_cci_count: u64,
+    last_termination_count: u64,
     last_ticket_count: u64,
     last_cph: Option<String>,
     auto_tic_triggered: bool,
@@ -52,12 +53,20 @@ pub struct AppState {
     pub local_override_disable_lock_secs: AtomicI64,
     /// Configuration flag from `[station] custom_firmware` (default `false`).
     pub custom_firmware_enabled: AtomicBool,
+    /// Interval and freshness cache TTL (in seconds) for `TICInfo?` pulls
+    /// (`[station] tic_pull_interval_secs`, default `10`).
+    pub tic_pull_interval_secs: AtomicU64,
+    /// Configuration flag from `[station] force_fm1` (default `true`).
+    /// When `false`, disables automatic `FM:1` enforcement on `FM:4/5/6` for debugging.
+    pub force_fm1: AtomicBool,
     /// High-level interpreted telemetry (power, energy, IEC/OCPP state, external voltage).
     pub telemetry: Mutex<Telemetry>,
     /// High-level board metadata and hardware capabilities deduced from `Reference:`.
     pub info: Mutex<BoardInfo>,
     /// Command sender to the underlying serial driver thread.
     pub serial_tx: mpsc::Sender<Command>,
+    /// Session storage/lifecycle manager for this charge point (and station).
+    pub sessions: Arc<crate::session::SessionStore>,
     /// Incremental cursor tracking synchronized driver snapshots.
     cursor: Mutex<SyncCursor>,
 }
@@ -84,8 +93,38 @@ impl AppState {
         Self::from_driver(driver, env!("CARGO_PKG_VERSION"))
     }
 
+    pub fn new_with_sessions(
+        side: u8,
+        sniffer_mode: bool,
+        serial_tx: mpsc::Sender<Command>,
+        sessions: Arc<crate::session::SessionStore>,
+    ) -> Self {
+        let driver = Arc::new(DriverHandle::new_with_side_and_sniffer(
+            side,
+            sniffer_mode,
+            serial_tx,
+        ));
+        Self::from_driver_with_sessions(driver, env!("CARGO_PKG_VERSION"), sessions)
+    }
+
     /// Creates a high-level `AppState` attached to an existing low-level [`SharedDriver`].
     pub fn from_driver(driver: SharedDriver, link_version: &str) -> Self {
+        #[cfg(not(test))]
+        let sessions = crate::session::SessionStore::global().clone();
+        #[cfg(test)]
+        let sessions = crate::session::SessionStore::new_isolated(
+            std::env::temp_dir().join(format!("greenup-unit-sessions-{}", std::process::id())),
+            false,
+        );
+        Self::from_driver_with_sessions(driver, link_version, sessions)
+    }
+
+    /// Creates a high-level `AppState` attached to a [`SharedDriver`] and explicit [`SessionStore`].
+    pub fn from_driver_with_sessions(
+        driver: SharedDriver,
+        link_version: &str,
+        sessions: Arc<crate::session::SessionStore>,
+    ) -> Self {
         let side = driver.side();
         let sniffer_mode = driver.sniffer_mode();
         let serial_tx = driver.serial_tx.clone();
@@ -104,9 +143,12 @@ impl AppState {
             sniffer_mode: AtomicBool::new(sniffer_mode),
             local_override_disable_lock_secs: AtomicI64::new(30),
             custom_firmware_enabled: AtomicBool::new(false),
+            tic_pull_interval_secs: AtomicU64::new(crate::config::DEFAULT_TIC_PULL_INTERVAL_SECS),
+            force_fm1: AtomicBool::new(true),
             telemetry: Mutex::new(tel),
             info: Mutex::new(info),
             serial_tx,
+            sessions,
             cursor: Mutex::new(SyncCursor::default()),
         }
     }
@@ -231,7 +273,7 @@ impl AppState {
                 }
 
                 // Check 60s State:A grace period timeout
-                if crate::session::check_state_a_timeout_for_side(side, &tel) {
+                if self.sessions.check_state_a_timeout_for_side(side, &tel) {
                     tel.energy = 0.0;
                     tel.current = 0.0;
                     tel.power = 0.0;
@@ -291,7 +333,7 @@ impl AppState {
                 if let Some(ref phase) = raw.cph {
                     if cursor.last_cph.as_ref() != Some(phase) {
                         cursor.last_cph = Some(phase.clone());
-                        crate::session::update_phase_for_side(side, phase);
+                        self.sessions.update_phase_for_side(side, phase);
                     }
                 }
 
@@ -317,8 +359,8 @@ impl AppState {
                         }
 
                         if state_val == "DISCONNECTED" {
-                            if crate::session::is_active_for_side(side) {
-                                crate::session::end_session_for_side(
+                            if self.sessions.is_active_for_side(side) {
+                                self.sessions.end_session_for_side(
                                     side,
                                     "Driver shutdown / Serial disconnected",
                                     &tel,
@@ -338,12 +380,13 @@ impl AppState {
                             tel.local_override_started_at = None;
                             should_clear_raw_em_derogation = true;
                         } else if crate::session::is_immediate_termination_state(state_val) {
-                            if crate::session::is_active_for_side(side) {
+                            cursor.last_termination_count = raw.immediate_termination_count;
+                            if self.sessions.is_active_for_side(side) {
                                 let reason = match state_val.as_str() {
                                     "L" => "Cable unlocked / unlatched (State: L)".to_string(),
                                     _ => format!("Safety / fault termination (State: {})", state_val),
                                 };
-                                crate::session::end_session_for_side(side, &reason, &tel);
+                                self.sessions.end_session_for_side(side, &reason, &tel);
                             }
                             tel.current = 0.0;
                             tel.power = 0.0;
@@ -359,6 +402,20 @@ impl AppState {
                             should_clear_raw_em_derogation = true;
                             should_reset_cc_to_max = true;
                         } else if state_val == "A" {
+                            if raw.immediate_termination_count > cursor.last_termination_count {
+                                cursor.last_termination_count = raw.immediate_termination_count;
+                                if self.sessions.is_active_for_side(side) {
+                                    let term_state = raw
+                                        .last_immediate_termination_state
+                                        .as_deref()
+                                        .unwrap_or("L");
+                                    let reason = match term_state {
+                                        "L" => "Cable unlocked / unlatched (State: L)".to_string(),
+                                        _ => format!("Safety / fault termination (State: {})", term_state),
+                                    };
+                                    self.sessions.end_session_for_side(side, &reason, &tel);
+                                }
+                            }
                             tel.current = 0.0;
                             tel.power = 0.0;
                             tel.last_power_update = None;
@@ -370,18 +427,18 @@ impl AppState {
                             should_clear_raw_em_derogation = true;
                             should_reset_cc_to_max = true;
 
-                            if crate::session::is_active_for_side(side) {
-                                crate::session::on_state_change_for_side(side, state_val, &tel);
+                            if self.sessions.is_active_for_side(side) {
+                                self.sessions.on_state_change_for_side(side, state_val, &tel);
                             } else {
                                 tel.energy = 0.0;
                                 tel.charge_complete = false;
                                 should_clear_raw_fcs = true;
                             }
                         } else if crate::session::is_connected_state(state_val) {
-                            if crate::session::is_active_for_side(side) {
-                                crate::session::on_state_change_for_side(side, state_val, &tel);
+                            if self.sessions.is_active_for_side(side) {
+                                self.sessions.on_state_change_for_side(side, state_val, &tel);
                             } else if crate::session::is_session_start_state(state_val) {
-                                crate::session::start_session_for_side(side, state_val, &tel);
+                                self.sessions.start_session_for_side(side, state_val, &tel);
                             }
                         }
                     }
@@ -413,13 +470,13 @@ impl AppState {
                         tel.power = 0.0;
                         tel.last_power_update = None;
                     }
-                    crate::session::on_telemetry_tick_for_side(side, &tel);
+                    self.sessions.on_telemetry_tick_for_side(side, &tel);
                 }
 
                 if raw.wt_updates_count > cursor.last_ticket_count {
                     cursor.last_ticket_count = raw.wt_updates_count;
                     if let Some(ref ticket) = raw.wt {
-                        crate::session::record_ticket_for_side(side, ticket);
+                        self.sessions.record_ticket_for_side(side, ticket);
                     }
                 }
             }
@@ -491,7 +548,8 @@ impl AppState {
             // exit unsupported modes (FM:4/5/6) when not actively charging, preserving CC.
             if matches!(raw.fm.as_deref(), Some("1") | Some("2")) {
                 cursor.last_fm_reset_attempt = None;
-            } else if !usb.sniffer_mode
+            } else if self.force_fm1()
+                && !usb.sniffer_mode
                 && usb.status == SerialStatus::UsbConnected
                 && usb.init_completed
                 && matches!(raw.fm.as_deref(), Some("4") | Some("5") | Some("6"))
@@ -616,6 +674,27 @@ impl AppState {
                 .ok()
                 .and_then(|i| i.custom_firmware_active)
                 .unwrap_or(false)
+    }
+
+    /// Configures the Linky TIC pull interval and refresh cache TTL in seconds (minimum `1`).
+    pub fn set_tic_pull_interval_secs(&self, secs: u64) {
+        self.tic_pull_interval_secs
+            .store(secs.max(1), Ordering::Relaxed);
+    }
+
+    /// Returns the configured Linky TIC pull interval and refresh cache TTL in seconds (minimum `1`).
+    pub fn tic_pull_interval_secs(&self) -> u64 {
+        self.tic_pull_interval_secs.load(Ordering::Relaxed).max(1)
+    }
+
+    /// Configures automatic `FM:1` enforcement when unsupported modes (`FM:4/5/6`) are detected.
+    pub fn set_force_fm1(&self, enabled: bool) {
+        self.force_fm1.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Returns `true` if automatic `FM:1` enforcement is enabled (default `true`).
+    pub fn force_fm1(&self) -> bool {
+        self.force_fm1.load(Ordering::Relaxed)
     }
 
     /// Returns `true` if an active TIC interface has been detected (baudrate `"1200"` or `"9600"`).
@@ -1196,6 +1275,7 @@ pub async fn execute_charge_action(
 pub struct StationManager {
     pub point1: SharedState,
     pub point2: RwLock<Option<SharedState>>,
+    pub sessions: Arc<crate::session::SessionStore>,
     pub update_manager: Arc<crate::update::UpdateManager>,
 }
 
@@ -1206,9 +1286,11 @@ impl StationManager {
             .lock()
             .map(|i| i.link_version.clone())
             .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
+        let sessions = point1.sessions.clone();
         Self {
             point1,
             point2: RwLock::new(point2),
+            sessions,
             update_manager: Arc::new(crate::update::UpdateManager::new(&link_version)),
         }
     }
@@ -1225,6 +1307,8 @@ impl StationManager {
             .load(Ordering::Relaxed);
         p2.set_local_override_disable_lock_secs(lock_secs);
         p2.set_custom_firmware_enabled(self.point1.custom_firmware_enabled());
+        p2.set_tic_pull_interval_secs(self.point1.tic_pull_interval_secs());
+        p2.set_force_fm1(self.point1.force_fm1());
         let mut guard = self.point2.write().unwrap_or_else(|e| e.into_inner());
         *guard = Some(p2);
     }
@@ -1244,6 +1328,29 @@ impl StationManager {
         let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
         if let Some(ref p2) = *guard {
             p2.set_custom_firmware_enabled(enabled);
+        }
+    }
+
+    /// Configures `tic_pull_interval_secs` on all active charge points.
+    pub fn set_tic_pull_interval_secs(&self, secs: u64) {
+        self.point1.set_tic_pull_interval_secs(secs);
+        let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref p2) = *guard {
+            p2.set_tic_pull_interval_secs(secs);
+        }
+    }
+
+    /// Returns the configured `tic_pull_interval_secs` for the station.
+    pub fn tic_pull_interval_secs(&self) -> u64 {
+        self.point1.tic_pull_interval_secs()
+    }
+
+    /// Configures automatic `FM:1` enforcement on all active charge points.
+    pub fn set_force_fm1(&self, enabled: bool) {
+        self.point1.set_force_fm1(enabled);
+        let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref p2) = *guard {
+            p2.set_force_fm1(enabled);
         }
     }
 
@@ -1292,13 +1399,21 @@ impl StationManager {
                                     watchdog_timeout_secs,
                                 },
                             );
-                            let app_state_2 = Arc::new(AppState::from_driver(driver2, &link_version));
+                            let app_state_2 = Arc::new(AppState::from_driver_with_sessions(
+                                driver2,
+                                &link_version,
+                                station.sessions.clone(),
+                            ));
                             app_state_2.set_local_override_disable_lock_secs(
                                 station.point1.local_override_disable_lock_secs.load(Ordering::Relaxed),
                             );
                             app_state_2.set_custom_firmware_enabled(
                                 station.point1.custom_firmware_enabled(),
                             );
+                            app_state_2.set_tic_pull_interval_secs(
+                                station.point1.tic_pull_interval_secs(),
+                            );
+                            app_state_2.set_force_fm1(station.point1.force_fm1());
                             app_state_2.start_driver_watcher();
                             station.attach_point2(app_state_2);
                             logger::set_dual_station(true);
@@ -1447,7 +1562,7 @@ impl StationManager {
             },
             bluetooth_enabled: p1_info.bluetooth_enabled,
             mac_address: p1_info.mac_address.clone(),
-            capabilities: p1_info.capabilities.clone(),
+            capabilities: effective_capabilities(&p1_info),
             board_code: p1_info.board_code.clone(),
             custom_firmware_active: p1_info.custom_firmware_active,
             custom_firmware_about: p1_info.custom_firmware_about.clone(),
@@ -1487,13 +1602,27 @@ impl StationManager {
             },
             bluetooth_enabled: info.bluetooth_enabled,
             mac_address: info.mac_address.clone(),
-            capabilities: info.capabilities.clone(),
+            capabilities: effective_capabilities(&info),
             board_code: info.board_code.clone(),
             custom_firmware_active: info.custom_firmware_active,
             custom_firmware_about: info.custom_firmware_about.clone(),
             update: self.update_manager.snapshot(),
         }
     }
+}
+
+fn effective_capabilities(info: &BoardInfo) -> Option<HardwareCapabilities> {
+    info.capabilities.as_ref().map(|caps| {
+        if info
+            .custom_spec
+            .as_ref()
+            .is_some_and(|spec| spec.has_16bit_pwm_6a)
+        {
+            caps.clone().with_min_current_amps(6)
+        } else {
+            caps.clone()
+        }
+    })
 }
 
 fn crc16_modbus(data: &[u8]) -> u16 {
@@ -2043,5 +2172,23 @@ mod tests {
         });
         sniff_state.sync_from_driver();
         assert!(rx_sniff.try_recv().is_err());
+
+        // 6. force_fm1 = false disables automatic FM:1 enforcement (for debug)
+        let (tx_nofm1, mut rx_nofm1) = tokio::sync::mpsc::channel(16);
+        let nofm1_state = Arc::new(AppState::new(tx_nofm1));
+        nofm1_state.set_force_fm1(false);
+        nofm1_state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+            u.init_completed = true;
+        });
+        nofm1_state.driver.update_raw(|raw| {
+            raw.state = Some("B".to_string());
+            raw.fm = Some("4".to_string());
+            raw.cc_el = Some(32);
+        });
+        nofm1_state.sync_from_driver();
+        while let Ok(cmd) = rx_nofm1.try_recv() {
+            assert_ne!(cmd, Command::SetFunctioningMode(FunctioningMode::DirectCharge));
+        }
     }
 }
