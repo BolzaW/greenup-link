@@ -31,6 +31,7 @@ struct SyncCursor {
     last_seq: u64,
     last_state: String,
     last_cci_count: u64,
+    last_termination_count: u64,
     last_ticket_count: u64,
     last_cph: Option<String>,
     auto_tic_triggered: bool,
@@ -58,6 +59,8 @@ pub struct AppState {
     pub info: Mutex<BoardInfo>,
     /// Command sender to the underlying serial driver thread.
     pub serial_tx: mpsc::Sender<Command>,
+    /// Session storage/lifecycle manager for this charge point (and station).
+    pub sessions: Arc<crate::session::SessionStore>,
     /// Incremental cursor tracking synchronized driver snapshots.
     cursor: Mutex<SyncCursor>,
 }
@@ -84,8 +87,38 @@ impl AppState {
         Self::from_driver(driver, env!("CARGO_PKG_VERSION"))
     }
 
+    pub fn new_with_sessions(
+        side: u8,
+        sniffer_mode: bool,
+        serial_tx: mpsc::Sender<Command>,
+        sessions: Arc<crate::session::SessionStore>,
+    ) -> Self {
+        let driver = Arc::new(DriverHandle::new_with_side_and_sniffer(
+            side,
+            sniffer_mode,
+            serial_tx,
+        ));
+        Self::from_driver_with_sessions(driver, env!("CARGO_PKG_VERSION"), sessions)
+    }
+
     /// Creates a high-level `AppState` attached to an existing low-level [`SharedDriver`].
     pub fn from_driver(driver: SharedDriver, link_version: &str) -> Self {
+        #[cfg(not(test))]
+        let sessions = crate::session::SessionStore::global().clone();
+        #[cfg(test)]
+        let sessions = crate::session::SessionStore::new_isolated(
+            std::env::temp_dir().join(format!("greenup-unit-sessions-{}", std::process::id())),
+            false,
+        );
+        Self::from_driver_with_sessions(driver, link_version, sessions)
+    }
+
+    /// Creates a high-level `AppState` attached to a [`SharedDriver`] and explicit [`SessionStore`].
+    pub fn from_driver_with_sessions(
+        driver: SharedDriver,
+        link_version: &str,
+        sessions: Arc<crate::session::SessionStore>,
+    ) -> Self {
         let side = driver.side();
         let sniffer_mode = driver.sniffer_mode();
         let serial_tx = driver.serial_tx.clone();
@@ -107,6 +140,7 @@ impl AppState {
             telemetry: Mutex::new(tel),
             info: Mutex::new(info),
             serial_tx,
+            sessions,
             cursor: Mutex::new(SyncCursor::default()),
         }
     }
@@ -231,7 +265,7 @@ impl AppState {
                 }
 
                 // Check 60s State:A grace period timeout
-                if crate::session::check_state_a_timeout_for_side(side, &tel) {
+                if self.sessions.check_state_a_timeout_for_side(side, &tel) {
                     tel.energy = 0.0;
                     tel.current = 0.0;
                     tel.power = 0.0;
@@ -291,7 +325,7 @@ impl AppState {
                 if let Some(ref phase) = raw.cph {
                     if cursor.last_cph.as_ref() != Some(phase) {
                         cursor.last_cph = Some(phase.clone());
-                        crate::session::update_phase_for_side(side, phase);
+                        self.sessions.update_phase_for_side(side, phase);
                     }
                 }
 
@@ -317,8 +351,8 @@ impl AppState {
                         }
 
                         if state_val == "DISCONNECTED" {
-                            if crate::session::is_active_for_side(side) {
-                                crate::session::end_session_for_side(
+                            if self.sessions.is_active_for_side(side) {
+                                self.sessions.end_session_for_side(
                                     side,
                                     "Driver shutdown / Serial disconnected",
                                     &tel,
@@ -338,12 +372,13 @@ impl AppState {
                             tel.local_override_started_at = None;
                             should_clear_raw_em_derogation = true;
                         } else if crate::session::is_immediate_termination_state(state_val) {
-                            if crate::session::is_active_for_side(side) {
+                            cursor.last_termination_count = raw.immediate_termination_count;
+                            if self.sessions.is_active_for_side(side) {
                                 let reason = match state_val.as_str() {
                                     "L" => "Cable unlocked / unlatched (State: L)".to_string(),
                                     _ => format!("Safety / fault termination (State: {})", state_val),
                                 };
-                                crate::session::end_session_for_side(side, &reason, &tel);
+                                self.sessions.end_session_for_side(side, &reason, &tel);
                             }
                             tel.current = 0.0;
                             tel.power = 0.0;
@@ -359,6 +394,20 @@ impl AppState {
                             should_clear_raw_em_derogation = true;
                             should_reset_cc_to_max = true;
                         } else if state_val == "A" {
+                            if raw.immediate_termination_count > cursor.last_termination_count {
+                                cursor.last_termination_count = raw.immediate_termination_count;
+                                if self.sessions.is_active_for_side(side) {
+                                    let term_state = raw
+                                        .last_immediate_termination_state
+                                        .as_deref()
+                                        .unwrap_or("L");
+                                    let reason = match term_state {
+                                        "L" => "Cable unlocked / unlatched (State: L)".to_string(),
+                                        _ => format!("Safety / fault termination (State: {})", term_state),
+                                    };
+                                    self.sessions.end_session_for_side(side, &reason, &tel);
+                                }
+                            }
                             tel.current = 0.0;
                             tel.power = 0.0;
                             tel.last_power_update = None;
@@ -370,18 +419,18 @@ impl AppState {
                             should_clear_raw_em_derogation = true;
                             should_reset_cc_to_max = true;
 
-                            if crate::session::is_active_for_side(side) {
-                                crate::session::on_state_change_for_side(side, state_val, &tel);
+                            if self.sessions.is_active_for_side(side) {
+                                self.sessions.on_state_change_for_side(side, state_val, &tel);
                             } else {
                                 tel.energy = 0.0;
                                 tel.charge_complete = false;
                                 should_clear_raw_fcs = true;
                             }
                         } else if crate::session::is_connected_state(state_val) {
-                            if crate::session::is_active_for_side(side) {
-                                crate::session::on_state_change_for_side(side, state_val, &tel);
+                            if self.sessions.is_active_for_side(side) {
+                                self.sessions.on_state_change_for_side(side, state_val, &tel);
                             } else if crate::session::is_session_start_state(state_val) {
-                                crate::session::start_session_for_side(side, state_val, &tel);
+                                self.sessions.start_session_for_side(side, state_val, &tel);
                             }
                         }
                     }
@@ -413,13 +462,13 @@ impl AppState {
                         tel.power = 0.0;
                         tel.last_power_update = None;
                     }
-                    crate::session::on_telemetry_tick_for_side(side, &tel);
+                    self.sessions.on_telemetry_tick_for_side(side, &tel);
                 }
 
                 if raw.wt_updates_count > cursor.last_ticket_count {
                     cursor.last_ticket_count = raw.wt_updates_count;
                     if let Some(ref ticket) = raw.wt {
-                        crate::session::record_ticket_for_side(side, ticket);
+                        self.sessions.record_ticket_for_side(side, ticket);
                     }
                 }
             }
@@ -1196,6 +1245,7 @@ pub async fn execute_charge_action(
 pub struct StationManager {
     pub point1: SharedState,
     pub point2: RwLock<Option<SharedState>>,
+    pub sessions: Arc<crate::session::SessionStore>,
     pub update_manager: Arc<crate::update::UpdateManager>,
 }
 
@@ -1206,9 +1256,11 @@ impl StationManager {
             .lock()
             .map(|i| i.link_version.clone())
             .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
+        let sessions = point1.sessions.clone();
         Self {
             point1,
             point2: RwLock::new(point2),
+            sessions,
             update_manager: Arc::new(crate::update::UpdateManager::new(&link_version)),
         }
     }
@@ -1292,7 +1344,11 @@ impl StationManager {
                                     watchdog_timeout_secs,
                                 },
                             );
-                            let app_state_2 = Arc::new(AppState::from_driver(driver2, &link_version));
+                            let app_state_2 = Arc::new(AppState::from_driver_with_sessions(
+                                driver2,
+                                &link_version,
+                                station.sessions.clone(),
+                            ));
                             app_state_2.set_local_override_disable_lock_secs(
                                 station.point1.local_override_disable_lock_secs.load(Ordering::Relaxed),
                             );

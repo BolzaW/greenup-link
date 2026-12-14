@@ -19,4 +19,5 @@ rumqttc = { version = "0.24", default-features = false }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+greenup-simulator = { path = "../greenup-simulator" }
 

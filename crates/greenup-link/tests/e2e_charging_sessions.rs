@@ -1,0 +1,195 @@
+mod common;
+
+use common::{TestRig, TestRigOptions};
+use greenup_simulator::worker::UserEvent;
+use std::time::Duration;
+
+#[tokio::test]
+async fn test_e2e_t2s_charge_suspend_resume_and_session_files() {
+    // Use 3-phase 22kW 058002 so > 0.02 kWh is reached within ~3.5 seconds over real PTY
+    let mut rig = TestRig::start(TestRigOptions::stock("058002")).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+    rig.wait_tic_detection_done(Duration::from_secs(10)).await;
+
+    // 1. Plug EV -> State B starts active session
+    rig.trigger_p1(UserEvent::Plug).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4)).await;
+
+    let sessions_active: serde_json::Value = rig.http_get("/api/sessions").await.json();
+    assert!(
+        sessions_active["active_session"].is_object(),
+        "Expected active session in State B"
+    );
+
+    // Trying to delete the active session must fail with 409 Conflict
+    let del_active = rig.http_delete("/api/sessions/active", &[]).await;
+    assert_eq!(del_active.status, 409);
+
+    // 2. EV requests charge -> enters E (~32A tri-phase = 22kW)
+    rig.trigger_p1(UserEvent::Charge).await;
+    rig.wait_connector_charging(1, Duration::from_secs(8)).await;
+
+    // Charge for ~4 seconds at ~22kW => > 0.02 kWh persistence threshold
+    let snap_charged = rig
+        .wait_snapshot(Duration::from_secs(8), "energy >= 0.021 kWh", |s| {
+            s.connectors[0].meter.energy_total_wh >= 21.0
+        })
+        .await;
+    assert!(snap_charged.connectors[0].meter.power_w > 15_000.0);
+
+    // 3. Suspend via REST -> CAUNOK -> State W (6.1s deceleration) -> State B, session stays open
+    let suspend_res = rig
+        .http_post_json("/api/charge", r#"{"action":"suspend"}"#, &[])
+        .await;
+    assert_eq!(suspend_res.status, 200);
+    rig.wait_connector_state(1, "B", Duration::from_secs(9)).await;
+
+    let still_active: serde_json::Value = rig.http_get("/api/sessions").await.json();
+    assert!(
+        still_active["active_session"].is_object(),
+        "Session must remain open while suspended in State B"
+    );
+
+    // 4. Resume via REST -> authorize (`CAUOK`) -> charging resumes
+    let auth_res = rig
+        .http_post_json("/api/charge", r#"{"action":"authorize"}"#, &[])
+        .await;
+    assert_eq!(auth_res.status, 200);
+    rig.wait_connector_charging(1, Duration::from_secs(8)).await;
+
+    // 5. Unplug -> State L -> session closes and writes CSV + TXT to disk
+    rig.trigger_p1(UserEvent::Unplug).await;
+    rig.wait_connector_state(1, "A", Duration::from_secs(4)).await;
+
+    // Wait briefly until saved session appears in /api/sessions
+    let mut saved_id = None;
+    for _ in 0..20 {
+        let s: serde_json::Value = rig.http_get("/api/sessions").await.json();
+        if let Some(arr) = s["sessions"].as_array() {
+            if !arr.is_empty() {
+                saved_id = arr[0]["id"].as_str().map(|v| v.to_string());
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let session_id = saved_id.expect("Persisted session in /api/sessions after > 0.02 kWh charge");
+
+    // 6. Export CSV, TXT, and ZIP formats
+    let csv_resp = rig
+        .http_get(&format!("/api/sessions/{}/export?format=csv", session_id))
+        .await;
+    assert_eq!(csv_resp.status, 200);
+    assert!(csv_resp.text().contains("timestamp"));
+
+    let txt_resp = rig
+        .http_get(&format!("/api/sessions/{}/export?format=txt", session_id))
+        .await;
+    assert_eq!(txt_resp.status, 200);
+    assert!(txt_resp.text().contains("kWh"));
+
+    let zip_resp = rig
+        .http_get(&format!("/api/sessions/{}/export?format=zip", session_id))
+        .await;
+    assert_eq!(zip_resp.status, 200);
+    assert!(zip_resp.body.starts_with(b"PK"));
+
+    // 7. Delete saved session cleanly
+    let del_resp = rig
+        .http_delete(&format!("/api/sessions/{}", session_id), &[])
+        .await;
+    assert_eq!(del_resp.status, 200);
+
+    let after_del: serde_json::Value = rig.http_get("/api/sessions").await.json();
+    assert_eq!(after_del["sessions"].as_array().unwrap().len(), 0);
+
+    rig.shutdown();
+}
+
+#[tokio::test]
+async fn test_e2e_schuko_dom_and_t2s_preemption() {
+    let mut rig = TestRig::start(TestRigOptions::stock("058042")).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    // Plug Schuko EV -> State G/H (`active_socket == "domestic"`)
+    rig.trigger_p1(UserEvent::DomPlug(true)).await;
+    let dom_snap = rig
+        .wait_snapshot(Duration::from_secs(5), "Schuko active charging", |s| {
+            let c = &s.connectors[0];
+            c.status.active_socket == "domestic" && (c.status.raw_code == "G" || c.status.raw_code == "H")
+        })
+        .await;
+    assert!(dom_snap.connectors[0].status.charging);
+
+    // Preempt by plugging T2S cable -> Schuko drops, transitions to T2S State B
+    rig.trigger_p1(UserEvent::Plug).await;
+    let t2s_snap = rig
+        .wait_snapshot(Duration::from_secs(4), "T2S preempts Schuko", |s| {
+            let c = &s.connectors[0];
+            c.status.active_socket == "t2s" && c.status.raw_code == "B"
+        })
+        .await;
+    assert_eq!(t2s_snap.connectors[0].status.raw_code, "B");
+
+    rig.trigger_p1(UserEvent::Unplug).await;
+    rig.trigger_p1(UserEvent::DomPlug(false)).await;
+    rig.shutdown();
+}
+
+#[tokio::test]
+async fn test_e2e_dual_concurrent_sessions_and_local_override_lock() {
+    // 1. Dual 058011 concurrent connections on Side 1 & Side 2
+    let mut opts = TestRigOptions::stock("058011");
+    opts.dual_port = true;
+    opts.local_override_disable_lock_secs = 10;
+
+    let mut rig = TestRig::start(opts).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    rig.trigger_p1(UserEvent::Plug).await;
+    rig.trigger_p2(UserEvent::Plug).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4)).await;
+    rig.wait_connector_state(2, "B", Duration::from_secs(4)).await;
+
+    rig.trigger_p1(UserEvent::Charge).await;
+    rig.trigger_p2(UserEvent::Charge).await;
+    rig.wait_connector_charging(1, Duration::from_secs(8)).await;
+    rig.wait_connector_charging(2, Duration::from_secs(8)).await;
+
+    // Verify independent active sessions on both connectors
+    assert!(rig.sessions.is_active_for_side(1));
+    assert!(rig.sessions.is_active_for_side(2));
+
+    // 2. Test local_override protection on Side 1:
+    // Switch Side 1 into external disabled mode (`disable` -> FM2:1) then trigger `enable_derogation` (`DOK` -> D:1 + EM:XX1 -> State D local_override)
+    let dis_res = rig
+        .http_post_json("/api/charge?side=1", r#"{"action":"disable"}"#, &[])
+        .await;
+    assert_eq!(dis_res.status, 200);
+    rig.wait_connector_state(1, "B", Duration::from_secs(9)).await;
+
+    let dok_res = rig
+        .http_post_json("/api/charge?side=1", r#"{"action":"enable_derogation"}"#, &[])
+        .await;
+    assert_eq!(dok_res.status, 200);
+    rig.wait_snapshot(Duration::from_secs(6), "local_override true on side 1", |s| {
+        s.connectors[0].status.local_override
+    })
+    .await;
+
+    // Now sending `disable` while local_override grace period is active must be ignored
+    let blocked_res = rig
+        .http_post_json("/api/charge?side=1", r#"{"action":"disable"}"#, &[])
+        .await;
+    assert_eq!(blocked_res.status, 200);
+    let blocked_body: serde_json::Value = blocked_res.json();
+    assert_eq!(blocked_body["status"], "ignored");
+    assert_eq!(blocked_body["reason"], "local_override_active");
+    assert_eq!(blocked_body["local_override"], true);
+
+    // Side 2 stayed undisturbed and charging independently
+    let s2: serde_json::Value = rig.http_get("/api/connectors/2").await.json();
+    assert_eq!(s2["status"]["charging"], true);
+
+    rig.shutdown();
+}

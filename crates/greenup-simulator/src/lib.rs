@@ -1,4 +1,10 @@
 pub mod cli;
 pub mod engine;
+pub mod fsm;
+pub mod physics;
+pub mod profile;
+pub mod protocol;
 pub mod pty;
+pub mod setpoint;
+pub mod tic;
 pub mod worker;

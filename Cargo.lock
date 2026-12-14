@@ -417,6 +417,7 @@ dependencies = [
  "chrono",
  "greenup-driver",
  "greenup-protocol",
+ "greenup-simulator",
  "rumqttc",
  "serde",
  "serde_json",

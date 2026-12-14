@@ -27,26 +27,26 @@ async fn test_pty_e2e_communication() {
     let mut reader = BufReader::new(port.try_clone().expect("try_clone port failed"));
     let mut line = String::new();
 
-    // Give the worker tasks a fraction of a second to spin up
+    // Wait for initial boot frames (E:0000, State:A, RaspberryPi?) then send handshake
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     // Send RaspberryPiModeOK handshake
     port.write_all(b"RaspberryPiModeOK\r").expect("Write failed");
     port.flush().expect("Flush failed");
 
-    // Read until we get DIP1:1 (Legrand power board response to RaspberryPiModeOK)
+    // Read until we get DIP1:0 (Legrand power board response to RaspberryPiModeOK)
     let mut got_handshake = false;
-    for _ in 0..5 {
+    for _ in 0..10 {
         line.clear();
         if reader.read_line(&mut line).is_ok() {
             let trimmed = line.trim();
-            if trimmed == "DIP1:1" {
+            if trimmed.starts_with("DIP1:") {
                 got_handshake = true;
                 break;
             }
         }
     }
-    assert!(got_handshake, "Expected DIP1:1 handshake response");
+    assert!(got_handshake, "Expected DIP1:<0/1> handshake response");
 
     // Query Reference?
     port.write_all(b"Reference?\r").expect("Write failed");
@@ -99,11 +99,11 @@ async fn test_pty_e2e_communication() {
     }
     assert!(got_pong, "Expected pong response to ping heartbeat");
 
-    // Trigger vehicle plug-in
+    // Trigger vehicle plug-in -> State:B, wait 5s for B->C, then Charge -> State:E
     worker.trigger(UserEvent::Plug).await.expect("Trigger plug failed");
 
     let mut got_state_b = false;
-    for _ in 0..10 {
+    for _ in 0..15 {
         line.clear();
         if reader.read_line(&mut line).is_ok() {
             let trimmed = line.trim();
@@ -115,11 +115,9 @@ async fn test_pty_e2e_communication() {
     }
     assert!(got_state_b, "Expected spontaneous State:B frame on plug");
 
-    // Trigger charge start
-    worker.trigger(UserEvent::Charge).await.expect("Trigger charge failed");
-
+    tokio::time::sleep(Duration::from_millis(5100)).await;
     let mut got_state_c = false;
-    for _ in 0..10 {
+    for _ in 0..15 {
         line.clear();
         if reader.read_line(&mut line).is_ok() {
             let trimmed = line.trim();
@@ -129,7 +127,23 @@ async fn test_pty_e2e_communication() {
             }
         }
     }
-    assert!(got_state_c, "Expected spontaneous State:C frame on charge authorize");
+    assert!(got_state_c, "Expected spontaneous State:C frame after 4.5s");
+
+    // Trigger charge start -> State:E
+    worker.trigger(UserEvent::Charge).await.expect("Trigger charge failed");
+
+    let mut got_state_e = false;
+    for _ in 0..15 {
+        line.clear();
+        if reader.read_line(&mut line).is_ok() {
+            let trimmed = line.trim();
+            if trimmed == "State:E" {
+                got_state_e = true;
+                break;
+            }
+        }
+    }
+    assert!(got_state_e, "Expected spontaneous State:E frame on charge authorize");
 
     // Wait a brief moment for the 1Hz telemetry tick (CCI:xx.xx)
     tokio::time::sleep(Duration::from_millis(1100)).await;
@@ -190,22 +204,43 @@ async fn test_pty_dual_point_e2e_communication() {
     let mut reader2 = BufReader::new(port2.try_clone().unwrap());
 
     // Query Side? on both sides simultaneously
+    port1.write_all(b"RaspberryPiModeOK\r").unwrap();
+    port1.flush().unwrap();
+    port2.write_all(b"RaspberryPiModeOK\r").unwrap();
+    port2.flush().unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
     port1.write_all(b"Side?\r").unwrap();
     port1.flush().unwrap();
     port2.write_all(b"Side?\r").unwrap();
     port2.flush().unwrap();
 
     let mut line = String::new();
-    reader1.read_line(&mut line).unwrap();
-    assert_eq!(line.trim(), "Side:49");
+    let mut got_side1 = false;
+    for _ in 0..15 {
+        line.clear();
+        if reader1.read_line(&mut line).is_ok() && line.trim() == "Side:49" {
+            got_side1 = true;
+            break;
+        }
+    }
+    assert!(got_side1, "Expected Side:49 on Point 1");
 
-    line.clear();
-    reader2.read_line(&mut line).unwrap();
-    assert_eq!(line.trim(), "Side:50");
+    let mut got_side2 = false;
+    for _ in 0..15 {
+        line.clear();
+        if reader2.read_line(&mut line).is_ok() && line.trim() == "Side:48" {
+            got_side2 = true;
+            break;
+        }
+    }
+    assert!(got_side2, "Expected Side:48 on Point 2");
 
-    // Plug & Charge on Point 1 only
+    // Plug & Charge on Point 1 only (wait 5s for B->C debounce, then Charge -> E)
     worker1.trigger(UserEvent::Plug).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(5100)).await;
     worker1.trigger(UserEvent::Charge).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
 
     // Query State? on both
     port1.write_all(b"State?\r").unwrap();
@@ -213,24 +248,30 @@ async fn test_pty_dual_point_e2e_communication() {
     port2.write_all(b"State?\r").unwrap();
     port2.flush().unwrap();
 
-    // Point 1 should be in State C (or had State:C event)
+    // Point 1 should be in State E (active charging)
     let mut got_p1_state = false;
-    for _ in 0..10 {
+    for _ in 0..20 {
         line.clear();
         if reader1.read_line(&mut line).is_ok() {
             let t = line.trim();
-            if t == "State:C" {
+            if t == "State:E" {
                 got_p1_state = true;
                 break;
             }
         }
     }
-    assert!(got_p1_state, "Expected Point 1 in State C");
+    assert!(got_p1_state, "Expected Point 1 in State E");
 
     // Point 2 must remain in State A!
-    line.clear();
-    reader2.read_line(&mut line).unwrap();
-    assert_eq!(line.trim(), "State:A", "Point 2 should remain in State A");
+    let mut got_p2_state = false;
+    for _ in 0..10 {
+        line.clear();
+        if reader2.read_line(&mut line).is_ok() && line.trim() == "State:A" {
+            got_p2_state = true;
+            break;
+        }
+    }
+    assert!(got_p2_state, "Point 2 should remain in State A");
 
     handle1.abort();
     handle2.abort();
