@@ -180,8 +180,9 @@ async function refreshConsoleLogs() {
 
     const btn = document.getElementById('btnConsoleRefresh');
     const icon = document.getElementById('iconConsoleRefresh');
+    const spinStart = Date.now();
     if (btn) btn.disabled = true;
-    if (icon) icon.classList.add('animate-spin');
+    if (icon) icon.classList.add('animate-spin', 'text-sky-400');
 
     lastLogFetchTimestamp = Date.now();
     try {
@@ -203,8 +204,11 @@ async function refreshConsoleLogs() {
     } catch (err) {
         console.warn('Could not refresh /api/logs:', err);
     } finally {
-        if (icon) icon.classList.remove('animate-spin');
-        if (btn) btn.disabled = false;
+        const remaining = Math.max(0, 600 - (Date.now() - spinStart));
+        setTimeout(() => {
+            if (icon) icon.classList.remove('animate-spin', 'text-sky-400');
+            if (btn) btn.disabled = false;
+        }, remaining);
     }
 }
 
