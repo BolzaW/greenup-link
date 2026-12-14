@@ -16,6 +16,7 @@ async fn test_e2e_boot_single_phase_and_triphase_models() {
     assert_eq!(body["station"]["model"], "058001");
     assert_eq!(body["station"]["is_dual"], false);
     assert_eq!(body["station"]["capabilities"]["phases"], 1);
+    assert_eq!(body["station"]["capabilities"]["min_current_amps"], 7);
     assert_eq!(body["station"]["capabilities"]["max_current_amps"], 32);
     assert_eq!(body["station"]["capabilities"]["has_tic"], true);
     assert_eq!(body["connectors"][0]["control"]["applied_limit_amps"], 32);
@@ -28,6 +29,7 @@ async fn test_e2e_boot_single_phase_and_triphase_models() {
     let st: serde_json::Value = rig3.http_get("/api/station").await.json();
     assert_eq!(st["model"], "058002");
     assert_eq!(st["capabilities"]["phases"], 3);
+    assert_eq!(st["capabilities"]["min_current_amps"], 13);
     assert_eq!(st["capabilities"]["max_current_amps"], 32);
     assert_eq!(st["capabilities"]["max_power_kw"], 22.0);
     rig3.shutdown_wait().await;
@@ -39,6 +41,7 @@ async fn test_e2e_boot_single_phase_and_triphase_models() {
     assert_eq!(stm["model"], "058042");
     assert_eq!(stm["capabilities"]["has_schuko"], true);
     assert_eq!(stm["capabilities"]["has_tic"], false);
+    assert_eq!(stm["capabilities"]["min_current_amps"], 7);
     assert_eq!(stm["capabilities"]["max_current_amps"], 20);
     rig_m.shutdown_wait().await;
 }
