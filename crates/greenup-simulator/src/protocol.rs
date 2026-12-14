@@ -916,19 +916,38 @@ fn format_calendar(st: &BoardState) -> Vec<String> {
 
 /// Computes the CRC16-Modbus authorization code for `UpdateAuth:` from station identity.
 pub fn compute_update_auth_code(st: &BoardState) -> u16 {
-    let wy = st.eeprom.wy_4();
-    let sw = st.eeprom.sw_6();
-    let sn = st.eeprom.sn_6();
-    let hw = st.eeprom.hw_6();
-    let rf = st.eeprom.ref_6();
+    let normalize_ver = |v: &str| -> String {
+        let clean: String = v.trim().chars().filter(|&c| c != ':' && !c.is_whitespace()).collect();
+        if clean.starts_with('V') {
+            clean
+        } else if clean.contains('.') {
+            format!("V{clean}")
+        } else if clean.len() == 6 && clean.chars().all(|c| c.is_ascii_digit()) {
+            format!("V{}.{}.{}", &clean[0..2], &clean[2..4], &clean[4..6])
+        } else {
+            format!("V{clean}")
+        }
+    };
 
-    let buf: [u8; 27] = [
-        wy[0], sw[5], sn[2], hw[5], rf[1],
-        wy[3], sw[0], sn[1], hw[4], rf[3],
-        wy[1], sw[2], sn[5], hw[0], rf[4],
-        wy[2], sw[1], sn[0], hw[1], rf[5],
-        sw[3], sn[4], hw[2], rf[2],
-        sw[4], sn[3], hw[3],
+    let sw_str = normalize_ver(&st.eeprom.software_version);
+    let hw_str = normalize_ver(&st.eeprom.hardware_version);
+    let wy = st.eeprom.week_year_production.trim().as_bytes();
+    let sw = sw_str.as_bytes();
+    let sn = st.eeprom.serial_number.trim().as_bytes();
+    let hw = hw_str.as_bytes();
+    let rf = st.eeprom.reference.trim().as_bytes();
+
+    if wy.len() < 5 || sw.len() < 9 || sn.len() < 6 || hw.len() < 9 || rf.len() < 6 {
+        return 0;
+    }
+
+    let buf: [u8; 28] = [
+        wy[0], sw[8], sn[2], hw[8], rf[1],
+        wy[4], sw[1], sn[1], hw[7], rf[3],
+        wy[1], sw[4], sn[5], hw[1], rf[4],
+        wy[3], sw[2], sn[0], hw[2], rf[5],
+        sw[5], sn[4], hw[4], rf[2],
+        sw[7], sn[3], hw[5], rf[0],
     ];
     crc16_modbus(&buf)
 }

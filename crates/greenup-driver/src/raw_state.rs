@@ -104,6 +104,8 @@ pub struct AtmegaRawState {
     pub cci_l2: Option<f32>,
     pub cci_l3: Option<f32>,
     pub cci_updates_count: u64,
+    pub immediate_termination_count: u64,
+    pub last_immediate_termination_state: Option<String>,
     pub fcs: Option<bool>,
     pub dom: Option<bool>,
     pub sb: Option<bool>,
@@ -185,6 +187,8 @@ impl Default for AtmegaRawState {
             cci_l2: None,
             cci_l3: None,
             cci_updates_count: 0,
+            immediate_termination_count: 0,
+            last_immediate_termination_state: None,
             fcs: None,
             dom: None,
             sb: None,
@@ -328,6 +332,10 @@ impl AtmegaRawState {
                 }
                 if s == "A" || matches!(s.as_str(), "L" | "R" | "ST" | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z") {
                     self.fcs = Some(false);
+                }
+                if matches!(s.as_str(), "L" | "R" | "S" | "T" | "U" | "V" | "X" | "Y" | "Z") {
+                    self.immediate_termination_count = self.immediate_termination_count.wrapping_add(1);
+                    self.last_immediate_termination_state = Some(s.clone());
                 }
                 self.state = Some(s.clone());
                 true
