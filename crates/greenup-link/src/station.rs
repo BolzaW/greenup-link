@@ -31,6 +31,7 @@ struct SyncCursor {
     last_seq: u64,
     last_state: String,
     last_cci_count: u64,
+    last_termination_count: u64,
     last_ticket_count: u64,
     last_cph: Option<String>,
     auto_tic_triggered: bool,
@@ -379,6 +380,7 @@ impl AppState {
                             tel.local_override_started_at = None;
                             should_clear_raw_em_derogation = true;
                         } else if crate::session::is_immediate_termination_state(state_val) {
+                            cursor.last_termination_count = raw.immediate_termination_count;
                             if self.sessions.is_active_for_side(side) {
                                 let reason = match state_val.as_str() {
                                     "L" => "Cable unlocked / unlatched (State: L)".to_string(),
@@ -400,6 +402,20 @@ impl AppState {
                             should_clear_raw_em_derogation = true;
                             should_reset_cc_to_max = true;
                         } else if state_val == "A" {
+                            if raw.immediate_termination_count > cursor.last_termination_count {
+                                cursor.last_termination_count = raw.immediate_termination_count;
+                                if self.sessions.is_active_for_side(side) {
+                                    let term_state = raw
+                                        .last_immediate_termination_state
+                                        .as_deref()
+                                        .unwrap_or("L");
+                                    let reason = match term_state {
+                                        "L" => "Cable unlocked / unlatched (State: L)".to_string(),
+                                        _ => format!("Safety / fault termination (State: {})", term_state),
+                                    };
+                                    self.sessions.end_session_for_side(side, &reason, &tel);
+                                }
+                            }
                             tel.current = 0.0;
                             tel.power = 0.0;
                             tel.last_power_update = None;

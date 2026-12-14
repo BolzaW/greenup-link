@@ -220,8 +220,14 @@ fn test_stock_tic_detection_and_standard_mono_overflow_quirk() {
 fn test_faults_and_update_auth_crc() {
     let mut eng = new_stock_engine("058001", 1);
 
-    // UpdateAuth CRC16 check
+    // UpdateAuth CRC16 check (matches greenup-link compute_board_code / greenup-flash reference)
+    eng.board.eeprom.software_version = "V01.18.10".to_string();
+    eng.board.eeprom.hardware_version = "V02.01.01".to_string();
+    eng.board.eeprom.serial_number = "123456".to_string();
+    eng.board.eeprom.reference = "058001".to_string();
+    eng.board.eeprom.week_year_production = "12W23".to_string();
     let code = compute_update_auth_code(&eng.board);
+    assert_eq!(code, 17806); // CRC16-Modbus("1031530200216002112185081410")
     assert_eq!(
         eng.handle_command(&format!("UpdateAuth:{}", code)),
         vec!["UpdateCodeOK"]
