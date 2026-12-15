@@ -365,6 +365,9 @@ impl AppState {
                             should_clear_raw_fcs = true;
                         } else if was_charging && !is_charging {
                             tel.current = 0.0;
+                            tel.current_l1 = 0.0;
+                            tel.current_l2 = 0.0;
+                            tel.current_l3 = 0.0;
                             tel.power = 0.0;
                             tel.last_power_update = None;
                         }
@@ -380,6 +383,9 @@ impl AppState {
                             tel.iec_state = None;
                             tel.voltage = 0.0;
                             tel.current = 0.0;
+                            tel.current_l1 = 0.0;
+                            tel.current_l2 = 0.0;
+                            tel.current_l3 = 0.0;
                             tel.power = 0.0;
                             tel.last_power_update = None;
                             tel.charge_complete = false;
@@ -2291,6 +2297,17 @@ mod tests {
             );
             tel.lifetime_energy_wh
         };
+
+        // Transition from active charging State:D to non-charging State:J without a new CCi frame:
+        // all phase currents & power must reset to 0 immediately.
+        state.driver.update_raw(|raw| {
+            raw.state = Some("J".to_string());
+        });
+        state.sync_from_driver();
+        let snap_j = state.to_connector_data();
+        assert_eq!(snap_j.meter.power_w, 0.0);
+        assert_eq!(snap_j.meter.current_a, 0.0);
+        assert_eq!(snap_j.meter.currents_a, [0.0, 0.0, 0.0]);
 
         // Transition to immediate termination State:L -> session energy & phase currents reset,
         // while cumulative lifetime_energy_wh MUST be preserved!
