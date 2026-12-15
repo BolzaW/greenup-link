@@ -71,20 +71,37 @@ All published telemetry topics have `retain: true` enabled.
 
 | Topic | Example Value | Description |
 | :--- | :--- | :--- |
+| `<base>/station/vendor` | `Legrand` | Manufacturer name |
 | `<base>/station/model` | `059001` | Legrand commercial reference |
 | `<base>/station/serial_number` | `059001A12345` | Unique serial number |
 | `<base>/station/firmware_version` | `1.19.02` | ATmega mainboard firmware version |
 | `<base>/station/hardware_version` | `V01.00` | ATmega hardware revision |
 | `<base>/station/link_version` | `0.5.0` | Green'up Link daemon version |
+| `<base>/station/production_date` | `2024-05-01` | Station production date *(when reported)* |
+| `<base>/station/bluetooth_enabled` | `true` / `false` | Station Bluetooth status *(when reported)* |
 | `<base>/station/mac_address` | `00:04:74:XX:XX:XX` | Legrand MAC address |
+| `<base>/station/board_code` | `2` | Detected board code *(when reported)* |
+| `<base>/station/custom_firmware_active` | `true` / `false` | Custom ATmega firmware active flag |
+| `<base>/station/custom_firmware_about` | `GreenUp Custom FW 0.1.2` | Custom firmware banner *(when reported)* |
+| `<base>/station/capabilities/phases` | `1` or `3` | Station AC phase count |
+| `<base>/station/capabilities/max_power_kw` | `22.0` | Station maximum rated power (kW) |
+| `<base>/station/capabilities/min_current_amps` | `7` / `13` / `6` | Minimum supported current (A) |
+| `<base>/station/capabilities/max_current_amps` | `32` | Maximum supported current (A) |
+| `<base>/station/capabilities/has_schuko` | `false` / `true` | Auxiliary domestic socket present |
+| `<base>/station/capabilities/charging_points` | `1` or `2` | Number of physical charging points |
+| `<base>/station/capabilities/is_known` | `true` / `false` | Reference recognized in hardware table |
+| `<base>/station/capabilities/has_tic` | `true` / `false` | Linky TIC capability flag |
 | `<base>/station/is_dual` | `false` / `true` | Dual charge point station indicator |
 | `<base>/station/available_connectors` | `1` or `1,2` | Active charge point IDs |
 | `<base>/station/serial/status` | `usb_connected` | USB link state (`usb_connected`, `usb_disconnected`, etc.) |
 | `<base>/station/serial/port` | `/dev/ttyUSB0` | Active serial device path |
 | `<base>/station/serial/sniffer_mode` | `false` / `true` | Sniffer mode (passive monitoring) state |
+| `<base>/station/serial/message` | `Connected` | Human-readable serial connection message |
+| `<base>/station/serial/last_rx_secs_ago` | `1` | Seconds elapsed since last received serial frame *(when available)* |
 | `<base>/station/total_active_power_w` | `7360.0` | Total active power across all active connectors (W) |
 | `<base>/station/voltage_v` | `232.4` | Effective grid voltage (V) |
 | `<base>/station/voltage_source` | `default` / `external` | Voltage source (`default` = 230V, `external` = injected) |
+| `<base>/station/voltage_ttl_remaining_s` | `42` | Remaining TTL in seconds for external voltage *(when active)* |
 | `<base>/station/update/status` | `up_to_date` | Update status (`unknown`, `up_to_date`, `minor_available`, `major_available`) |
 | `<base>/station/update/available` | `false` / `true` | Boolean flag indicating whether a newer release is available |
 | `<base>/station/update/latest_version` | `1.2.0` | Latest published version on GitHub (defaults to current version if unreachable) |
@@ -110,16 +127,24 @@ All published telemetry topics have `retain: true` enabled.
 | `<base>/connector/<id>/status/charge_complete` | `true` / `false` | Battery full / charging ended by EV |
 | `<base>/connector/<id>/status/local_override` | `true` / `false` | Forced charge triggered locally via the station's physical button (`EM:XX1`) |
 | `<base>/connector/<id>/status/error_code` | `0000` | ATmega hardware fault code |
+| `<base>/connector/<id>/status/error_description` | `` / `...` | Human-readable fault description (empty string when cleared) |
 
 #### Electrical Metering (`.../meter/...`)
 
 | Topic | Unit | Example Value | Description |
 | :--- | :--- | :--- | :--- |
 | `<base>/connector/<id>/meter/active_power_w` | W | `7360.0` | Real-time charging active power |
-| `<base>/connector/<id>/meter/energy_total_kwh` | kWh | `124.582` | Total cumulative energy delivered |
-| `<base>/connector/<id>/meter/energy_total_wh` | Wh | `124582.0` | Total cumulative energy delivered |
+| `<base>/connector/<id>/meter/energy_total_kwh` | kWh | `12.345` | Current session energy delivered (kept for backwards compatibility) |
+| `<base>/connector/<id>/meter/energy_total_wh` | Wh | `12345.0` | Current session energy delivered in Wh (kept for backwards compatibility) |
+| `<base>/connector/<id>/meter/lifetime_energy_kwh` | kWh | `987.654` | Cumulative lifetime energy persisted across sessions/restarts |
+| `<base>/connector/<id>/meter/lifetime_energy_wh` | Wh | `987654.0` | Cumulative lifetime energy in Wh persisted across sessions/restarts |
 | `<base>/connector/<id>/meter/voltage_v` | V | `231.8` | Real-time voltage |
-| `<base>/connector/<id>/meter/current_amps` | A | `31.85` | Real-time current delivered to the EV |
+| `<base>/connector/<id>/meter/voltage_source` | - | `default` / `external` | Voltage source (`default`, `tic`, or `external`) |
+| `<base>/connector/<id>/meter/voltage_ttl_remaining_s` | s | `42` | Remaining TTL in seconds for external voltage *(when active)* |
+| `<base>/connector/<id>/meter/current_amps` | A | `31.85` | Real-time aggregate/L1 current delivered to the EV |
+| `<base>/connector/<id>/meter/current_l1_amps` | A | `16.10` | Phase L1 current |
+| `<base>/connector/<id>/meter/current_l2_amps` | A | `15.90` | Phase L2 current (`0.00` on single-phase stations) |
+| `<base>/connector/<id>/meter/current_l3_amps` | A | `16.00` | Phase L3 current (`0.00` on single-phase stations) |
 | `<base>/connector/<id>/meter/frequency_hz` | Hz | `50.0` | Grid frequency |
 
 #### Charging Control & Consignes (`.../control/...`)
@@ -131,6 +156,8 @@ All published telemetry topics have `retain: true` enabled.
 | `<base>/connector/<id>/control/setpoint_amps_f` *(Custom FW only)* | A | `8.7` | 0.1 A floating-point current setpoint (`CC`) |
 | `<base>/connector/<id>/control/min_allowed_amps` | A | `7` | Minimum allowed current (`7` / `13` in Stock; `6` in Custom FW) |
 | `<base>/connector/<id>/control/max_hardware_amps` | A | `32` | Maximum hardware capacity of the station |
+| `<base>/connector/<id>/control/local_override` | - | `true` / `false` | Local physical button override active |
+| `<base>/connector/<id>/control/pilot_voltage_v` | V | `6` | Control Pilot (CP) voltage *(when reported)* |
 
 #### Linky TIC Grid Status (`.../grid/...`)
 
@@ -138,6 +165,7 @@ All published telemetry topics have `retain: true` enabled.
 | :--- | :--- | :--- |
 | `<base>/connector/<id>/grid/tic_connected` | `true` / `false` | Linky TIC module connected |
 | `<base>/connector/<id>/grid/tic_mode` | `standard`, `historic`, `none` | TIC baud rate mode (9600, 1200, none) |
+| `<base>/connector/<id>/grid/tic_baud_rate` | `9600` | Detected TIC baud rate in bps *(when connected)* |
 | `<base>/connector/<id>/grid/operating_mode` *(Custom FW only)* | `telemetry_only` | Active TIC operating mode (`disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only`) |
 | `<base>/connector/<id>/grid/tic/mode` *(Custom FW only)* | `standard` | Frame mode reported by `TICInfo?` (`aucun`, `historique`, `standard`) |
 | `<base>/connector/<id>/grid/tic/<key>` *(Custom FW only)* | `227`, `HEURE PLEINE` | Dynamic Linky TIC register values in lowercase (only present keys are published, e.g. `urms1`, `irms1`, `sinsts`, `east`, `ltarf`, `papp`, `base`, `ptec`) |
@@ -229,8 +257,10 @@ The device is automatically grouped under **Settings > Devices & Services > MQTT
 
 1. **Sensors**:
    - `Power` (W, device_class: `power`, state_class: `measurement`)
-   - `Total Energy` (kWh, device_class: `energy`, state_class: `total_increasing`)
+   - `Total Energy` (kWh, session energy, device_class: `energy`, state_class: `total_increasing`)
+   - `Lifetime Energy` (kWh, cumulative persisted energy, device_class: `energy`, state_class: `total_increasing`)
    - `Current` (A, device_class: `current`, state_class: `measurement`)
+   - `Current L1` / `Current L2` / `Current L3` (A, per-phase currents, device_class: `current`, state_class: `measurement`)
    - `Voltage` (V, device_class: `voltage`, state_class: `measurement`)
    - `IEC State` (State A, B, C, E, F)
    - `OCPP Status` (Available, Preparing, Charging, Faulted...)

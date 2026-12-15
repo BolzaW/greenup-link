@@ -49,6 +49,14 @@ impl SimulatorCli {
                         let side = parse_side(parts.get(1));
                         self.dispatch(side, UserEvent::Unplug).await;
                     }
+                    "dom-plug" => {
+                        let side = parse_side(parts.get(1));
+                        self.dispatch(side, UserEvent::DomPlug(true)).await;
+                    }
+                    "dom-unplug" => {
+                        let side = parse_side(parts.get(1));
+                        self.dispatch(side, UserEvent::DomPlug(false)).await;
+                    }
                     "car-limit" => {
                         let side = parse_side(parts.get(1));
                         let amps: u8 = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(16);
@@ -198,6 +206,8 @@ fn print_help() {
     println!("  \x1b[32mpause [side]\x1b[0m            - Vehicle suspends charge (State B, CP=9V, contactor opens)");
     println!("  \x1b[32mresume [side]\x1b[0m           - Vehicle resumes charge (State C)");
     println!("  \x1b[32munplug [side]\x1b[0m           - Disconnect EV cable (State L -> State A, CP=12V)");
+    println!("  \x1b[32mdom-plug [side]\x1b[0m         - Connect domestic Schuko load (State F/G)");
+    println!("  \x1b[32mdom-unplug [side]\x1b[0m       - Disconnect domestic Schuko load (State A)");
     println!("  \x1b[32mcar-limit [side] <amps>\x1b[0m - Set car onboard charger current limit (e.g. 16)");
     println!("  \x1b[32mfault [side] [code]\x1b[0m     - Inject hardware fault (e.g. E:0010 Overcurrent)");
     println!("  \x1b[32mclear-fault [side]\x1b[0m      - Clear fault and return to normal state");
