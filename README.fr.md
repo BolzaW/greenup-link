@@ -70,7 +70,7 @@ Le projet est en évolution continue :
   - `FirmwareBoardA-V01;18;10.hex` (Testé et validé)
   - `FirmwareBoardA-V01;17;27.hex` (Testé et validé)
   - `FirmwareBoardA-V01;18;04.hex` (Théoriquement compatible)
-  - `FirmwareBoardA-V01;19;02.hex` (Théoriquement compatible)
+  - `FirmwareBoardA-V01;19;02.hex` (Testé et validé)
 
 ---
 
@@ -125,15 +125,12 @@ L'accès SSH étant désactivé par défaut sur l'image d'origine :
 ### 4. Installation de Green'Up Link
 
 #### Releases GitHub & Architectures supportées
-Des paquets pré-compilés et binaires autonomes sont disponibles sur la [page des Releases GitHub](https://github.com/BolzaW/greenup-link/releases) :
+Des paquets pré-compilés sont disponibles sur la [page des Releases GitHub](https://github.com/BolzaW/greenup-link/releases) (accompagnés des binaires autonomes et de `SHA256SUMS.txt`) :
 
-| Fichier Release | Architecture / Cible | Système visé | Contenu |
-| :--- | :--- | :--- | :--- |
-| **`greenup-link-vX.Y.Z-armv7-legacy.zip`** | ARMv7 32-bit (`armv7-unknown-linux-gnueabihf.2.24`) | **Kit officiel Legrand** (Debian 9 Stretch, glibc 2.24) et Raspberry Pi OS 32-bit | `greenup-link`, `install.sh`, `uninstall.sh`, `README.md`, `README.fr.md` |
-| **`greenup-link-vX.Y.Z-aarch64.zip`** | AArch64 64-bit (`aarch64-unknown-linux-gnu`) | **Raspberry Pi OS 64-bit Lite officiel** (Pi Zero 2 W, Pi 3, Pi 4, Pi 5) | `greenup-link`, `install.sh`, `uninstall.sh`, `README.md`, `README.fr.md` |
-| **`greenup-link-armv7-legacy`** | ARMv7 32-bit | Binaire autonome direct (compatible glibc 2.24) | Binaire seul |
-| **`greenup-link-aarch64`** | AArch64 64-bit | Binaire autonome direct | Binaire seul |
-| **`SHA256SUMS.txt`** | - | Empreintes SHA256 pour vérification d'intégrité | Fichier texte |
+| Paquet Release | Architecture | Systèmes visés |
+| :--- | :--- | :--- |
+| **`greenup-link-vX.Y.Z-armv7-legacy.zip`** | ARMv7 32-bit (`glibc 2.24`) | **Kits officiels Legrand V1 & V2** et autres OS Raspberry Pi **32-bit** |
+| **`greenup-link-vX.Y.Z-aarch64.zip`** | AArch64 64-bit | **Raspberry Pi OS 64-bit** (Pi Zero 2 W, Pi 3, Pi 4, Pi 5) et autres OS 64-bit |
 
 #### Option A : Commande unique rapide (Détection d'architecture et téléchargement automatique)
 Si le Raspberry Pi dispose d'un accès à Internet, lancez directement le script d'installation :

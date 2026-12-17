@@ -70,7 +70,7 @@ This project is actively in development:
   - `FirmwareBoardA-V01;18;10.hex` (Tested and validated)
   - `FirmwareBoardA-V01;17;27.hex` (Tested and validated)
   - `FirmwareBoardA-V01;18;04.hex` (Theoretically compatible)
-  - `FirmwareBoardA-V01;19;02.hex` (Theoretically compatible)
+  - `FirmwareBoardA-V01;19;02.hex` (Tested and validated)
 
 ---
 
@@ -128,15 +128,12 @@ The embedded Raspberry Pi 3 uses a standard installation, but SSH is closed and 
 ### 4. Installation of Green'Up Link
 
 #### GitHub Releases & Supported Architectures
-Pre-compiled packages and standalone binaries are available on the [GitHub Releases page](https://github.com/BolzaW/greenup-link/releases):
+Pre-compiled packages are available on the [GitHub Releases page](https://github.com/BolzaW/greenup-link/releases) (alongside standalone binaries and `SHA256SUMS.txt`):
 
-| Release Asset | Architecture / Target | Intended System | Package Contents |
-| :--- | :--- | :--- | :--- |
-| **`greenup-link-vX.Y.Z-armv7-legacy.zip`** | ARMv7 32-bit (`armv7-unknown-linux-gnueabihf.2.24`) | **Official Legrand kit** (Debian 9 Stretch, glibc 2.24) and 32-bit Raspberry Pi OS | `greenup-link`, `install.sh`, `uninstall.sh`, `README.md`, `README.fr.md` |
-| **`greenup-link-vX.Y.Z-aarch64.zip`** | AArch64 64-bit (`aarch64-unknown-linux-gnu`) | **Standard Raspberry Pi OS 64-bit Lite** (Pi Zero 2 W, Pi 3, Pi 4, Pi 5) | `greenup-link`, `install.sh`, `uninstall.sh`, `README.md`, `README.fr.md` |
-| **`greenup-link-armv7-legacy`** | ARMv7 32-bit | Standalone executable (glibc 2.24 compatible) | Single binary |
-| **`greenup-link-aarch64`** | AArch64 64-bit | Standalone executable | Single binary |
-| **`SHA256SUMS.txt`** | - | SHA256 checksums for integrity verification | Text file |
+| Release Package | Architecture | Target Systems |
+| :--- | :--- | :--- |
+| **`greenup-link-vX.Y.Z-armv7-legacy.zip`** | ARMv7 32-bit (`glibc 2.24`) | **Official Legrand V1 & V2 kits** and other **32-bit** Raspberry Pi OS systems |
+| **`greenup-link-vX.Y.Z-aarch64.zip`** | AArch64 64-bit | **64-bit Raspberry Pi OS** (Pi Zero 2 W, Pi 3, Pi 4, Pi 5) and other 64-bit systems |
 
 #### Option A: Quick 1-Liner (Automatic architecture detection & download)
 If the Raspberry Pi has internet access, simply run the installation script directly:
