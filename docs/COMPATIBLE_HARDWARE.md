@@ -128,15 +128,15 @@ A plausible hypothesis is that Legrand may have shipped a distinct factory OS im
 
 The table below lists all 7 known official Legrand KitCom release archives identified in the field:
 
-| KitCom Version / Archive | Communication Software | Base OS | Apache Version | glibc Version | Compatibility with Green'Up Link | Notes |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **KitCom V01.15.00-legacy** (`KitCom-V01.15.00.zip`) | `SoftwareCommunication-V01.03.25.jar` | **Raspbian GNU/Linux 9 (Stretch) 32-bit** (Kernel 4.9, `armv7l`) | **2.4.25** | **2.24** | 🟢 **Fully Tested & Supported** | Author's baseline kit; fully operational with `armv7-legacy` binary |
-| **KitCom V01.15.00** (`KitCom.V01.15.00.zip`) | `SoftwareCommunication-V01.04.09.jar` | ❓ *Unknown* (likely Raspbian 9) | ❓ *Unknown* (likely 2.4.25) | ❓ *Unknown* (likely 2.24) | ❓ **Untested** | Distinct official archive from legacy; likely compatible |
-| **KitCom V01.17.00** (`KitCom.V01.17.00.zip`) | `SoftwareCommunication-V01.16.02.jar` | ❓ *Unknown* | ❓ *Unknown* (likely upgraded) | ❓ *Unknown* | ❓ **Untested** | Intermediate V01.17 release; exact OS unverified |
-| **KitCom V01.17.28** (`KitCom.V01.17.28.zip`) | `SoftwareCommunication-V01.17.27.jar` | ❓ *Unknown* (likely Debian 11 transition) | **≥ 2.4.56** *(via deb11 patch)* | ❓ *Unknown* | ❓ **Untested** | Includes `apache2_2.4.56-1~deb11u2_armhf.deb` package update |
-| **KitCom V01.18.04** (`KitCom-V01.18.04.zip`) | `SoftwareCommunication-V01.18.04.jar` | ❓ *Unknown* | **≥ 2.4.62** *(via deb11 patch)* | ❓ *Unknown* | ❓ **Untested** | Includes `apache2_2.4.62-1~deb11u2_armhf.deb` package update |
-| **KitCom V02.00.02 ("Gen2 Initial")** (`KitCom-V02.00.02.zip`) | `SoftwareCommunication-V02.00.02.jar` *(approx.)* | ❓ *Unknown* (modern Debian / LUKS) | ❓ *Unknown* | ❓ *Unknown* | ❓ **Untested** | Initial baseline image for Gen2; referenced in V02.01.14 release notes & configured in Azure blob storage (`current.json`) |
-| **KitCom V02.01.14 ("Gen2")** (`KitCom-V02.01.14.zip`) | `SoftwareCommunication-V02.01.14.jar` | ❓ *Unknown* (modern Debian / LUKS) | **≥ 2.4.62** *(via deb11 patch)* | ❓ *Unknown* | ❓ **Untested** | Major architecture redesign: LUKS encryption (`/run/bringup`), `bticino` user, Tomcat 9, new ZIP password |
+| KitCom Version / Archive | Hardware (SBC) | Communication Software | Base OS | Apache Version | glibc Version | Compatibility with Green'Up Link | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **KitCom V01.15.00-legacy** (`KitCom-V01.15.00.zip`) | **Raspberry Pi 3 Model B** (Rev 1.2) | `SoftwareCommunication-V01.03.25.jar` | **Raspbian GNU/Linux 9 (Stretch) 32-bit** (Kernel 4.9, `armv7l`) | **2.4.25** | **2.24** | 🟢 **Fully Tested & Supported** | Author's baseline kit; fully operational with `armv7-legacy` binary |
+| **KitCom V01.15.00** (`KitCom.V01.15.00.zip`) | ❓ *Unknown* (likely Pi 3B) | `SoftwareCommunication-V01.04.09.jar` | ❓ *Unknown* (likely Raspbian 9) | ❓ *Unknown* (likely 2.4.25) | ❓ *Unknown* (likely 2.24) | ❓ **Untested** | Distinct official archive from legacy; likely compatible |
+| **KitCom V01.17.00** (`KitCom.V01.17.00.zip`) | ❓ *Unknown* (likely Pi 3B) | `SoftwareCommunication-V01.16.02.jar` | ❓ *Unknown* | ❓ *Unknown* (likely upgraded) | ❓ *Unknown* | ❓ **Untested** | Intermediate V01.17 release; exact OS unverified |
+| **KitCom V01.17.28** (`KitCom.V01.17.28.zip`) | ❓ *Unknown* (likely Pi 3B / 3B+) | `SoftwareCommunication-V01.17.27.jar` | ❓ *Unknown* (likely Debian 11 transition) | **≥ 2.4.56** *(via deb11 patch)* | ❓ *Unknown* | ❓ **Untested** | Includes `apache2_2.4.56-1~deb11u2_armhf.deb` package update |
+| **KitCom V01.18.04** (`KitCom-V01.18.04.zip`) | ❓ *Unknown* (likely Pi 3B / 3B+) | `SoftwareCommunication-V01.18.04.jar` | ❓ *Unknown* | **≥ 2.4.62** *(via deb11 patch)* | ❓ *Unknown* | ❓ **Untested** | Includes `apache2_2.4.62-1~deb11u2_armhf.deb` package update |
+| **KitCom V02.00.02 ("Gen2 Initial")** (`KitCom-V02.00.02.zip`) | **Raspberry Pi 3 Model B+** *(inferred)* | `SoftwareCommunication-V02.00.02.jar` *(approx.)* | **Raspbian GNU/Linux 11 (Bullseye) 32-bit** *(inferred)* | ❓ *Unknown* | ❓ *Unknown* | ❓ **Untested** | Initial baseline image for Gen2; referenced in V02.01.14 release notes & configured in Azure blob storage (`current.json`) |
+| **KitCom V02.01.14 ("Gen2")** (`KitCom-V02.01.14.zip`) | **Raspberry Pi 3 Model B+** (Rev 1.3) | `SoftwareCommunication-V02.01.14.jar` | **Raspbian GNU/Linux 11 (Bullseye) 32-bit** (Kernel `5.15.32-v7+`, `armv7l`) | **2.4.62** (`2.4.62-1~deb11u2`) | ❓ *Unknown* (Bullseye standard) | ❓ **Untested** | Major architecture redesign: LUKS config container (`/run/bringup`), `bticino` user, Tomcat 9, SSH purged at boot, new ZIP password |
 
 > [!NOTE]
 > - From version `V01.17.00` onwards, it is assumed that the Apache HTTP server and system libraries were upgraded compared to the baseline `2.4.25`.
