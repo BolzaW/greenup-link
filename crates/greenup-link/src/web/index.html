@@ -27,8 +27,8 @@
         <div>
             <h1 class="text-lg md:text-2xl font-bold tracking-tight text-white leading-none">Green'Up <span class="text-sky-400">Link</span></h1>
             <div class="flex items-center gap-1.5 mt-1 whitespace-nowrap text-[9px] md:text-xs text-slate-500">
-                <span data-i18n="header.subtitle">Interface de contrôle locale</span>
-                <button type="button" id="btnHdrUpdate" class="update-trigger inline-flex items-center gap-1.5 align-middle" title="Vérifier les mises à jour"><span id="lblLinkVersion"></span><span id="hdrVersionDot" class="sys-led sys-led-muted update-dot"></span></button>
+                <span data-i18n="header.subtitle">GUI</span>
+                <button type="button" id="btnHdrUpdate" class="update-trigger inline-flex items-center gap-1.5 align-middle" title="Check for updates"><span id="lblLinkVersion"></span><span id="hdrVersionDot" class="sys-led sys-led-muted update-dot"></span></button>
                 <span id="hdrCustomFwBadge" class="hidden custom-fw-badge inline-flex items-center text-sky-400 align-middle" title="Custom Firmware actif"><svg class="w-3.5 h-3.5" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg></span>
             </div>
         </div>
@@ -39,7 +39,7 @@
         <div class="header-nav-tabs">
             <button id="tabBoard" class="header-tab active" data-tab="board">
                 <svg class="w-3.5 h-3.5" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                <span data-i18n="header.tab_board">Borne</span>
+                <span data-i18n="header.tab_board">Charger</span>
             </button>
             <button id="tabSessions" class="header-tab" data-tab="sessions">
                 <svg class="w-3.5 h-3.5" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path></svg>
@@ -51,8 +51,8 @@
             </button>
             <button id="tabSystem" class="header-tab relative" data-tab="system">
                 <svg class="w-3.5 h-3.5" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                <span data-i18n="header.tab_system">Système</span>
-                <!-- Pastille d'alerte en cas de problème USB -->
+                <span data-i18n="header.tab_system">System</span>
+                <!-- Alert badge for USB issues -->
                 <span id="tabSystemBadge" class="hidden absolute -top-1 -right-1 flex h-2.5 w-2.5 pointer-events-none">
                     <span id="tabSystemBadgePing" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
                     <span id="tabSystemBadgeDot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500 border border-slate-900"></span>
@@ -70,7 +70,7 @@
         </select>
 
         <!-- Lock / Auth Status Button -->
-        <button id="btnLogout" onclick="handleAuthButtonClick()" class="header-auth-btn hidden" title="Statut sécurité" data-i18n-title="auth.logout_title">
+        <button id="btnLogout" onclick="handleAuthButtonClick()" class="header-auth-btn hidden" title="Authenticated session (click to lock)" data-i18n-title="auth.logout_title">
             <svg id="iconLockClosed" class="w-3.5 h-3.5" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
             </svg>
@@ -87,17 +87,17 @@
     <div class="flex items-center space-x-2">
         <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center">
             <svg class="w-4 h-4 mr-1.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-            <span data-i18n="dual.selector_title">Point de charge actif</span>
+            <span data-i18n="dual.selector_title">Active Charge Point</span>
         </span>
     </div>
     <div class="flex items-center space-x-2">
         <button id="btnSide1" onclick="switchChargePoint(1)" class="point-tab active" data-side="1">
             <span class="w-2 h-2 rounded-full bg-emerald-400 mr-2 shadow-[0_0_8px_rgba(52,211,153,0.6)]"></span>
-            <span data-i18n="dual.point_1">Point 1 (Droit)</span>
+            <span data-i18n="dual.point_1">Point 1 (Right)</span>
         </button>
         <button id="btnSide2" onclick="switchChargePoint(2)" class="point-tab" data-side="2">
             <span class="w-2 h-2 rounded-full bg-purple-400 mr-2 shadow-[0_0_8px_rgba(192,132,252,0.6)]"></span>
-            <span data-i18n="dual.point_2">Point 2 (Gauche)</span>
+            <span data-i18n="dual.point_2">Point 2 (Left)</span>
         </button>
     </div>
 </div>
@@ -188,8 +188,8 @@
 
             <!-- Discrete State Label at the bottom of the visualizer -->
             <div class="mt-auto pt-2 text-center relative z-30">
-                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1" data-i18n="visualizer.system_state">État système</span>
-                <div id="lblState" class="text-sm font-semibold text-slate-300" data-i18n="state.searching">Recherche de la borne...</div>
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1" data-i18n="visualizer.system_state">System state</span>
+                <div id="lblState" class="text-sm font-semibold text-slate-300" data-i18n="state.searching">Searching for station...</div>
                 <div id="lblError" class="text-rose-500 text-xs mt-1 font-medium h-4"></div>
             </div>
         </div>
@@ -203,13 +203,13 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                     </svg>
                     <span id="sessionActiveDot" class="session-active-dot hidden" title="Session active"></span>
-                    <select id="sessionSelect" class="session-dropdown flex-1 min-w-0" aria-label="Sélectionner une session">
-                        <option value="" disabled selected data-i18n="sessions.loading">Chargement des sessions...</option>
+                    <select id="sessionSelect" class="session-dropdown flex-1 min-w-0" aria-label="Select a session">
+                        <option value="" disabled selected data-i18n="sessions.loading">Loading sessions...</option>
                     </select>
                 </div>
                 <div class="session-toolbar-actions">
                     <!-- Download ZIP button (sober down arrow into tray, like console export) -->
-                    <button id="btnSessionDownloadZip" class="session-btn-tool session-btn-export" title="Télécharger l'archive ZIP (CSV + fiche résumé)" data-i18n-title="sessions.download_zip_title" disabled>
+                    <button id="btnSessionDownloadZip" class="session-btn-tool session-btn-export" title="Download ZIP archive (CSV + summary text)" data-i18n-title="sessions.download_zip_title" disabled>
                         <svg id="iconSessionDownloadZip" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                         </svg>
@@ -218,7 +218,7 @@
                         </svg>
                     </button>
                     <!-- Delete button (sober trash icon) -->
-                    <button id="btnSessionDelete" class="session-btn-tool session-btn-delete" title="Supprimer la session sélectionnée" data-i18n-title="sessions.delete_title" disabled>
+                    <button id="btnSessionDelete" class="session-btn-tool session-btn-delete" title="Delete session" data-i18n-title="sessions.delete_title" disabled>
                         <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                         </svg>
@@ -233,7 +233,7 @@
                 <div class="session-stat-card">
                     <span class="session-stat-header text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center">
                         <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                        <span data-i18n="sessions.stat_charge_duration">Durée charge</span>
+                        <span data-i18n="sessions.stat_charge_duration">Charge time</span>
                     </span>
                     <span id="sessionValChargingDuration" class="text-sm sm:text-base font-bold text-slate-100 font-mono mt-1">--</span>
                     <span id="sessionValTotalDuration" class="text-[10px] text-slate-500 font-mono mt-0.5">--</span>
@@ -242,7 +242,7 @@
                 <div class="session-stat-card">
                     <span class="session-stat-header text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center">
                         <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h13a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V9a2 2 0 012-2zm15 4h1a1 1 0 011 1v2a1 1 0 01-1 1h-1v-4z"/></svg>
-                        <span data-i18n="sessions.stat_energy">Énergie</span>
+                        <span data-i18n="sessions.stat_energy">Energy</span>
                     </span>
                     <span id="sessionValEnergy" class="text-sm sm:text-base font-bold text-sky-400 font-mono mt-1">--</span>
                     <span id="sessionValPhase" class="text-[10px] text-slate-500 font-mono mt-0.5">--</span>
@@ -252,9 +252,9 @@
                     <div class="flex items-center justify-between">
                         <span class="session-stat-header text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center">
                             <svg id="sessionMetricIcon" class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
-                            <span id="sessionMetricTitle" data-i18n="sessions.stat_power_max">Puissance</span>
+                            <span id="sessionMetricTitle" data-i18n="sessions.stat_power_max">Power</span>
                         </span>
-                        <button id="btnSessionMetricToggle" type="button" class="session-unit-toggle" title="Basculer Puissance (kW) / Courant (A)" data-i18n-title="sessions.toggle_unit_title">
+                        <button id="btnSessionMetricToggle" type="button" class="session-unit-toggle" title="Toggle display between Power (kW) and Current (A)" data-i18n-title="sessions.toggle_unit_title">
                             <span id="toggleKwLabel" class="active">kW</span><span class="text-slate-600 font-mono">/</span><span id="toggleAmpsLabel">A</span>
                         </button>
                     </div>
@@ -264,15 +264,15 @@
                         <span id="sessionValAvgPower">--</span>
                         <span id="sessionValMetricUnit" class="session-metric-unit">kW</span>
                     </div>
-                    <span id="sessionValAvgPowerSub" class="text-[10px] text-slate-500 font-mono mt-0.5" data-i18n="sessions.stat_max_avg">Max / Moyenne</span>
+                    <span id="sessionValAvgPowerSub" class="text-[10px] text-slate-500 font-mono mt-0.5" data-i18n="sessions.stat_max_avg">Max / Average</span>
                 </div>
                 <!-- Reason / Status -->
                 <div class="session-stat-card">
                     <span class="session-stat-header text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center">
                         <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                        <span data-i18n="sessions.stat_reason">Statut</span>
+                        <span data-i18n="sessions.stat_reason">Status</span>
                     </span>
-                    <span id="sessionValReason" class="text-xs sm:text-sm font-semibold text-slate-300 truncate mt-1" title="" data-i18n="sessions.no_sessions">Aucune session enregistrée</span>
+                    <span id="sessionValReason" class="text-xs sm:text-sm font-semibold text-slate-300 truncate mt-1" title="" data-i18n="sessions.no_sessions">No sessions recorded</span>
                     <span id="sessionValEndTime" class="text-[10px] text-slate-500 font-mono mt-0.5">--</span>
                 </div>
             </div>
@@ -283,7 +283,7 @@
                 <div class="session-chart-header-row flex items-center justify-between px-3 pt-2 pb-2 mb-1 border-b border-slate-900/80 gap-1.5 sm:gap-2">
                     <span class="session-chart-header uppercase font-bold text-slate-400 tracking-wider flex items-center">
                         <span id="sessionChartDot" class="w-1.5 h-1.5 rounded-full bg-sky-400 inline-block transition-colors"></span>
-                        <span id="sessionChartTitle" data-i18n="sessions.chart_power_curve">Courbe de puissance</span>
+                        <span id="sessionChartTitle" data-i18n="sessions.chart_power_curve">Power curve</span>
                     </span>
                     <span id="sessionChartDate" class="session-chart-date font-mono font-medium text-slate-400 tracking-wide"></span>
                     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -300,7 +300,7 @@
                     <canvas id="sessionChartCanvas" class="w-full h-full block"></canvas>
                     <div id="sessionChartTooltip" class="chart-tooltip"></div>
                     <div id="sessionChartEmpty" class="absolute inset-0 flex items-center justify-center text-slate-500 text-xs hidden">
-                        <span data-i18n="sessions.chart_no_data">Aucune donnée de courbe disponible</span>
+                        <span data-i18n="sessions.chart_no_data">No curve data available</span>
                     </div>
                 </div>
             </div>
@@ -314,18 +314,18 @@
                     <!-- Title & Status -->
                     <div class="flex items-center space-x-2">
                         <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        <span class="text-xs font-bold text-slate-300 uppercase tracking-wider" data-i18n="console.title">Console Live</span>
+                        <span class="text-xs font-bold text-slate-300 uppercase tracking-wider" data-i18n="console.title">Live Console</span>
                         <span id="consoleLogCount" class="text-[10px] font-mono text-slate-500 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">0 logs</span>
                     </div>
 
                     <!-- Action buttons: Refresh, Copy, Export, Pause Autoscroll, Clear -->
                     <div class="flex items-center space-x-1">
-                        <button id="btnConsoleRefresh" class="console-btn-tool" title="Actualiser les logs" data-i18n-title="console.refresh_title">
+                        <button id="btnConsoleRefresh" class="console-btn-tool" title="Refresh logs" data-i18n-title="console.refresh_title">
                             <svg id="iconConsoleRefresh" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
                             </svg>
                         </button>
-                        <button id="btnConsoleCopy" class="console-btn-tool console-btn-copy" title="Copier les logs affichés" data-i18n-title="console.copy_title">
+                        <button id="btnConsoleCopy" class="console-btn-tool console-btn-copy" title="Copy visible logs" data-i18n-title="console.copy_title">
                             <svg id="iconCopy" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
                             </svg>
@@ -333,12 +333,12 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
                             </svg>
                         </button>
-                        <button id="btnConsoleExport" class="console-btn-tool console-btn-export" title="Exporter le fichier de log en cours" data-i18n-title="console.export_title">
+                        <button id="btnConsoleExport" class="console-btn-tool console-btn-export" title="Export active log file" data-i18n-title="console.export_title">
                             <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                             </svg>
                         </button>
-                        <button id="btnConsolePause" class="console-btn-tool" title="Mettre en pause le défilement" data-i18n-title="console.pause_title">
+                        <button id="btnConsolePause" class="console-btn-tool" title="Pause auto-scroll" data-i18n-title="console.pause_title">
                             <svg id="consoleIconPause" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
                             </svg>
@@ -347,7 +347,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                             </svg>
                         </button>
-                        <button id="btnConsoleClear" class="console-btn-tool console-btn-clear" title="Effacer la console" data-i18n-title="console.clear_title">
+                        <button id="btnConsoleClear" class="console-btn-tool console-btn-clear" title="Clear console" data-i18n-title="console.clear_title">
                             <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                             </svg>
@@ -359,16 +359,16 @@
                 <div class="flex items-center gap-2 py-0.5">
                     <!-- Level Selector -->
                     <select id="consoleLevelSelect" class="console-select" aria-label="Filtrer par niveau">
-                        <option value="TRACE" data-i18n="console.level_trace">Niveau : TRACE</option>
-                        <option value="DEBUG" data-i18n="console.level_debug">Niveau : DEBUG</option>
-                        <option value="INFO" selected data-i18n="console.level_info">Niveau : INFO</option>
-                        <option value="WARN" data-i18n="console.level_warn">Niveau : WARN</option>
-                        <option value="ERROR" data-i18n="console.level_error">Niveau : ERROR</option>
+                        <option value="TRACE" data-i18n="console.level_trace">Level: TRACE</option>
+                        <option value="DEBUG" data-i18n="console.level_debug">Level: DEBUG</option>
+                        <option value="INFO" selected data-i18n="console.level_info">Level: INFO</option>
+                        <option value="WARN" data-i18n="console.level_warn">Level: WARN</option>
+                        <option value="ERROR" data-i18n="console.level_error">Level: ERROR</option>
                     </select>
 
                     <!-- Free Search -->
                     <div class="flex-1 min-w-0">
-                        <input type="text" id="consoleSearchInput" placeholder="Filtrer..." data-i18n-placeholder="console.search_placeholder" class="console-search w-full"/>
+                        <input type="text" id="consoleSearchInput" placeholder="Filter logs..." data-i18n-placeholder="console.search_placeholder" class="console-search w-full"/>
                     </div>
                 </div>
             </div>
@@ -385,15 +385,15 @@
                 <div class="console-prompt-row">
                     <div class="console-input-wrap">
                         <span class="console-input-prefix">&gt;</span>
-                        <input type="text" id="consoleCommandInput" maxlength="20" placeholder="Raw command (ex: State?, CC?, Side?...)" data-i18n-placeholder="console.prompt_placeholder" class="console-input"/>
+                        <input type="text" id="consoleCommandInput" maxlength="20" placeholder="Raw command (e.g. State?, CC?, Side?...)" data-i18n-placeholder="console.prompt_placeholder" class="console-input"/>
                     </div>
                     <button id="btnConsoleSend" type="button" class="console-btn-send">
-                        <span data-i18n="console.send">Envoyer</span>
+                        <span data-i18n="console.send">Send</span>
                     </button>
                 </div>
                 <div class="flex justify-between items-center px-1">
                     <span id="consoleCommandFeedback" class="text-[10px] font-mono text-slate-500"></span>
-                    <span class="text-[9px] text-slate-500 select-none" data-i18n="console.hint">Entrée pour envoyer • ↑↓ Historique</span>
+                    <span class="text-[9px] text-slate-500 select-none" data-i18n="console.hint">Enter to send • ↑↓ History</span>
                 </div>
             </div>
         </div>
@@ -403,17 +403,15 @@
             <!-- Alert Banner inside System Panel (shown when USB is disconnected or unresponsive) -->
             <div id="usbAlertBanner" class="sys-alert-banner hidden">
                 <div id="usbAlertIcon" class="sys-alert-icon">🔴</div>
-                <div class="sys-alert-text" id="usbAlertText" data-i18n="usb.alert_disconnected">
-                    Câble USB non détecté (/dev/ttyUSB0 introuvable). Vérifiez le branchement du câble USB reliant le Raspberry Pi.
-                </div>
+                <div class="sys-alert-text" id="usbAlertText" data-i18n="usb.alert_disconnected">USB cable not detected (/dev/ttyUSB0 not found). Check the USB connection to the Raspberry Pi.</div>
             </div>
 
-            <!-- 1. Liaison Série & Carte Borne -->
+            <!-- 1. Serial Link & Station Board -->
             <div class="sys-card">
                 <div class="sys-card-header">
                     <div class="sys-card-title">
                         <svg width="15" height="15" class="text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                        <span data-i18n="system.serial_section">Liaison Série & Carte Borne</span>
+                        <span data-i18n="system.serial_section">Serial Link &amp; Station Board</span>
                     </div>
                 </div>
 
@@ -421,21 +419,21 @@
                 <div class="sys-board-strip">
                     <div class="sys-board-header">
                         <svg width="13" height="13" class="text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
-                        <span class="sys-board-title" data-i18n="system.system_info_title">Informations Système & Borne</span>
+                        <span class="sys-board-title" data-i18n="system.system_info_title">System &amp; Station Information</span>
                     </div>
                     <div class="sys-board-lines">
                         <div id="boardInfo" class="sys-board-primary">...</div>
                         <div id="subInfo" class="sys-board-secondary">...</div>
                         <div class="sys-board-link-ver">
-                            <span class="sys-kv-label" data-i18n="system.greenup_link_version">Version Green'Up Link :</span>
-                            <button type="button" id="btnSysUpdate" class="update-trigger inline-flex items-center gap-2" title="Vérifier les mises à jour">
+                            <span class="sys-kv-label" data-i18n="system.greenup_link_version">Green'Up Link Version</span>
+                            <button type="button" id="btnSysUpdate" class="update-trigger inline-flex items-center gap-2" title="Check for updates">
                                 <span id="cfgAppVersion" class="sys-board-primary text-sky-400 font-bold">--</span>
                                 <span id="sysVersionDot" class="sys-led sys-led-muted update-dot"></span>
                             </button>
                         </div>
                         <div id="sysCustomFwRow" class="hidden sys-board-link-ver">
-                            <span class="sys-kv-label" data-i18n="system.custom_firmware_label">Firmware Custom</span>
-                            <span id="cfgCustomFwBadge" class="sys-badge sys-badge-sky" data-i18n="system.custom_firmware_active">Actif</span>
+                            <span class="sys-kv-label" data-i18n="system.custom_firmware_label">Custom Firmware</span>
+                            <span id="cfgCustomFwBadge" class="sys-badge sys-badge-sky" data-i18n="system.custom_firmware_active">Active</span>
                         </div>
                         <div id="sysCustomFwAbout" class="hidden sys-board-secondary font-mono text-[11px] truncate"></div>
                     </div>
@@ -444,7 +442,7 @@
                 <!-- Serial Port & Baudrate Grid -->
                 <div class="sys-grid-2">
                     <div class="sys-kv-box">
-                        <span class="sys-kv-label" data-i18n="system.serial_port">Port Série</span>
+                        <span class="sys-kv-label" data-i18n="system.serial_port">Serial Port</span>
                         <span id="cfgSerialPort" class="sys-kv-value">/dev/ttyUSB0</span>
                     </div>
                     <div class="sys-kv-box">
@@ -456,34 +454,34 @@
                 <!-- USB Status detail row (Status + Activity Timer) -->
                 <div class="sys-usb-status-row">
                     <span id="usbLed" class="sys-led sys-led-rose animate-pulse"></span>
-                    <span id="sysUsbDetails" class="sys-usb-details">Câble USB non détecté (/dev/ttyUSB0 introuvable)</span>
+                    <span id="sysUsbDetails" class="sys-usb-details">USB cable not detected (/dev/ttyUSB0 not found)</span>
                 </div>
 
                 <!-- Serial Action Rows (Init & Reset) -->
                 <div class="sys-actions-list grid grid-cols-1 md:grid-cols-2 gap-2">
                     <div class="sys-action-row">
-                        <button type="button" id="btnSerialInit" class="btn-system-action-icon" title="Relance la synchronisation et la détection automatique avec l'ATmega" data-i18n-title="system.btn_init_title">
+                        <button type="button" id="btnSerialInit" class="btn-system-action-icon" title="Restarts synchronization and auto-detection sequence with ATmega" data-i18n-title="system.btn_init_title">
                             <svg id="iconSerialInit" class="text-sky-400" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
                         </button>
                         <div class="sys-action-text">
-                            <span class="sys-action-title" data-i18n="system.btn_init">Réinitialiser liaison</span>
-                            <span class="sys-action-desc" data-i18n="system.btn_init_desc">Réinitialise la communication USB</span>
+                            <span class="sys-action-title" data-i18n="system.btn_init">Reset link</span>
+                            <span class="sys-action-desc" data-i18n="system.btn_init_desc">Resets USB communication</span>
                         </div>
                     </div>
                     <div class="sys-action-row">
-                        <button type="button" id="btnSerialReset" class="btn-system-action-icon btn-system-action-danger" title="Envoie une commande de redémarrage matériel (Reset) à la carte ATmega" data-i18n-title="system.btn_reset_title">
+                        <button type="button" id="btnSerialReset" class="btn-system-action-icon btn-system-action-danger" title="Sends hardware restart command (Reset) to ATmega board" data-i18n-title="system.btn_reset_title">
                             <svg id="iconSerialReset" class="text-rose-400" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                         </button>
                         <div class="sys-action-text">
-                            <span class="sys-action-title" data-i18n="system.btn_reset">Redémarrer carte (Reset)</span>
-                            <span class="sys-action-desc" data-i18n="system.btn_reset_desc">Soft reboot de la carte ATmega</span>
+                            <span class="sys-action-title" data-i18n="system.btn_reset">Restart board (Reset)</span>
+                            <span class="sys-action-desc" data-i18n="system.btn_reset_desc">Soft reboot of ATmega board</span>
                         </div>
                     </div>
                 </div>
                 <div id="serialActionFeedback" class="sys-feedback"></div>
             </div>
 
-            <!-- 2. Périphériques & Modules (2-Column Side-by-Side Cards) -->
+            <!-- 2. Peripherals & Modules (2-Column Side-by-Side Cards) -->
             <div class="sys-grid-2">
                 <!-- Bluetooth Module -->
                 <div class="sys-card sys-card-module">
@@ -498,12 +496,12 @@
                                 <label for="btToggle" class="toggle-label block overflow-hidden h-6 rounded-full bg-slate-800 cursor-pointer transition-colors duration-200 ease-in-out border border-slate-700"></label>
                             </div>
                         </div>
-                        <p class="sys-module-desc" data-i18n="system.ble_desc">Active ou désactive la communication Bluetooth sur la carte Legrand</p>
+                        <p class="sys-module-desc" data-i18n="system.ble_desc">Enable or disable Bluetooth communication on the Legrand board</p>
                     </div>
                     <div class="sys-module-bottom">
                         <div id="bleStatusBar" class="sys-status-bar sys-status-bar-off">
                             <span id="bleStatusDot" class="sys-led sys-led-muted"></span>
-                            <span id="bleStatusText" data-i18n="system.ble_status_off">Bluetooth désactivé sur la borne</span>
+                            <span id="bleStatusText" data-i18n="system.ble_status_off">Bluetooth disabled on station</span>
                         </div>
                         <div id="btToggleFeedback" class="sys-feedback"></div>
                     </div>
@@ -515,19 +513,19 @@
                         <div class="sys-card-header sys-card-header-compact">
                             <div class="sys-card-title">
                                 <svg width="15" height="15" class="text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                                <span data-i18n="system.tic_title">Télé-Information (TIC)</span>
+                                <span data-i18n="system.tic_title">Tele-Information (TIC)</span>
                             </div>
                             <span id="cfgTicSpeedBadge" class="sys-badge sys-badge-muted">--</span>
                         </div>
                     </div>
                     <div class="sys-module-bottom">
                         <div class="sys-action-row">
-                            <button type="button" id="btnRefreshTicConfig" class="btn-system-action-icon" title="Tester / Actualiser détection TIC" data-i18n-title="system.btn_refresh_tic" disabled>
+                            <button type="button" id="btnRefreshTicConfig" class="btn-system-action-icon" title="Test / Refresh TIC detection" data-i18n-title="system.btn_refresh_tic" disabled>
                                 <svg id="iconRefreshTic" class="text-sky-400" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                             </button>
                             <div class="sys-action-text">
-                                <span class="sys-action-title" data-i18n="system.btn_refresh_tic">Tester / Actualiser détection TIC</span>
-                                <span class="sys-action-desc" data-i18n="system.tic_desc">Détection automatique de la vitesse TIC du compteur Linky</span>
+                                <span class="sys-action-title" data-i18n="system.btn_refresh_tic">Test / Refresh TIC detection</span>
+                                <span class="sys-action-desc" data-i18n="system.tic_desc">Automatic Linky meter TIC speed detection</span>
                             </div>
                         </div>
                         <div id="cfgTicFeedback" class="sys-feedback"></div>
@@ -535,45 +533,45 @@
                 </div>
             </div>
 
-            <!-- 3. Configuration Réseau & Clé API -->
+            <!-- 3. Network Configuration & API Key -->
             <div class="sys-card">
                 <div class="sys-card-header">
                     <div class="sys-card-title">
                         <svg width="15" height="15" class="text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-                        <span data-i18n="system.network_section">Configuration Réseau & Clé API</span>
+                        <span data-i18n="system.network_section">Network Configuration &amp; API Key</span>
                     </div>
                     <span id="cfgTokenStatusBadge" class="sys-badge sys-badge-muted">--</span>
                 </div>
 
                 <div class="sys-kv-box">
-                    <span class="sys-kv-label" data-i18n="system.http_bind">Hôte HTTP</span>
+                    <span class="sys-kv-label" data-i18n="system.http_bind">HTTP Host</span>
                     <span id="cfgHttpBind" class="sys-kv-value font-mono">0.0.0.0:8080</span>
                 </div>
 
                 <!-- Read-only Operating Modes (Sniffer Mode & Kiosk Mode) -->
                 <div class="sys-grid-2">
                     <div class="sys-kv-box">
-                        <span class="sys-kv-label" data-i18n="system.sniffer_mode_label">Mode Sniffer</span>
+                        <span class="sys-kv-label" data-i18n="system.sniffer_mode_label">Sniffer Mode</span>
                         <span id="cfgSnifferModeBadge" class="sys-badge sys-badge-muted">--</span>
                     </div>
                     <div class="sys-kv-box">
-                        <span class="sys-kv-label" data-i18n="system.kiosk_mode_label">Mode Kiosk</span>
+                        <span class="sys-kv-label" data-i18n="system.kiosk_mode_label">Kiosk Mode</span>
                         <span id="cfgKioskModeBadge" class="sys-badge sys-badge-muted">--</span>
                     </div>
                 </div>
 
                 <!-- Client API Token Row -->
                 <div class="sys-token-section">
-                    <p class="sys-module-desc" data-i18n="system.token_desc">Clé API enregistrée localement dans votre navigateur pour authentifier les requêtes vers Green'Up Link.</p>
+                    <p class="sys-module-desc" data-i18n="system.token_desc">API token stored locally in your browser to authenticate requests to Green'Up Link.</p>
                     <div class="sys-token-row">
                         <div class="sys-input-wrap">
-                            <input type="password" id="cfgClientToken" class="config-input" placeholder="Clé API locale (Bearer token)..." data-i18n-placeholder="system.token_placeholder" autocomplete="current-password" />
-                            <button type="button" id="btnToggleTokenVisibility" class="sys-eye-btn" title="Afficher / Masquer" data-i18n-title="system.toggle_token_visibility">
+                            <input type="password" id="cfgClientToken" class="config-input" placeholder="Local API token (Bearer token)..." data-i18n-placeholder="system.token_placeholder" autocomplete="current-password" />
+                            <button type="button" id="btnToggleTokenVisibility" class="sys-eye-btn" title="Show / Hide" data-i18n-title="system.toggle_token_visibility">
                                 <svg id="iconEye" width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                                 <svg id="iconEyeSlash" class="hidden" width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"/></svg>
                             </button>
                         </div>
-                        <button type="button" id="btnCopyClientToken" class="btn-system-action-icon" title="Copier la clé dans le presse-papier" data-i18n-title="system.btn_copy_token_title">
+                        <button type="button" id="btnCopyClientToken" class="btn-system-action-icon" title="Copy key to clipboard" data-i18n-title="system.btn_copy_token_title">
                             <svg id="iconTokenCopy" class="text-sky-400" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
                             </svg>
@@ -581,10 +579,10 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
                             </svg>
                         </button>
-                        <button type="button" id="btnSaveClientToken" class="btn-system-action-icon" title="Enregistrer la clé dans le navigateur" data-i18n-title="system.btn_save_token_title">
+                        <button type="button" id="btnSaveClientToken" class="btn-system-action-icon" title="Save key in browser" data-i18n-title="system.btn_save_token_title">
                             <svg class="text-emerald-400" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" id="btnClearClientToken" class="btn-system-action-icon btn-system-action-danger" title="Effacer la clé enregistrée" data-i18n-title="system.btn_clear_token_title">
+                        <button type="button" id="btnClearClientToken" class="btn-system-action-icon btn-system-action-danger" title="Clear saved token" data-i18n-title="system.btn_clear_token_title">
                             <svg class="text-rose-400" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                         </button>
                     </div>
@@ -603,46 +601,46 @@
             <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center">
                 <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                    <span data-i18n="telemetry.voltage">Tension</span>
+                    <span data-i18n="telemetry.voltage">Voltage</span>
                 </div>
                 <div class="flex items-baseline space-x-1">
-                    <span id="valVoltage" class="text-3xl font-extrabold text-white font-mono tracking-tight transition-colors duration-200" title="Tension réseau théorique par défaut (230 V)" data-i18n-title="telemetry.voltage_default_tooltip">--</span>
+                    <span id="valVoltage" class="text-3xl font-extrabold text-white font-mono tracking-tight transition-colors duration-200" title="Default theoretical grid voltage (230 V)" data-i18n-title="telemetry.voltage_default_tooltip">--</span>
                     <span id="valVoltageUnit" class="text-slate-500 font-semibold transition-colors duration-200">V</span>
                 </div>
             </div>
-            <!-- Courant (Valeur mesurée lue sur le port série -> Vert) -->
+            <!-- Current (value measured from the serial port -> Green) -->
             <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center relative overflow-hidden group">
                 <div class="absolute inset-0 bg-emerald-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
                 <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2 relative z-10">
                     <svg class="w-4 h-4 text-emerald-500/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
-                    <span data-i18n="telemetry.current">Courant</span>
+                    <span data-i18n="telemetry.current">Current</span>
                 </div>
                 <div class="flex items-baseline space-x-1 relative z-10">
-                    <span id="valCurrent" class="text-3xl font-extrabold text-emerald-400 font-mono tracking-tight glow-text transition-all duration-300" title="Courant mesuré par la borne (port série)" data-i18n-title="telemetry.current_tooltip">--</span>
+                    <span id="valCurrent" class="text-3xl font-extrabold text-emerald-400 font-mono tracking-tight glow-text transition-all duration-300" title="Current measured by the charging station (serial port)" data-i18n-title="telemetry.current_tooltip">--</span>
                     <span class="text-emerald-600 font-semibold">A</span>
                 </div>
             </div>
-            <!-- Puissance (Valeur calculée P = U × I -> Bleu) -->
+            <!-- Power (computed value P = U × I -> Blue) -->
             <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center relative overflow-hidden group">
                 <div class="absolute inset-0 bg-sky-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
                 <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2 relative z-10">
                     <svg class="w-4 h-4 text-sky-500/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
-                    <span data-i18n="telemetry.power">Puissance</span>
+                    <span data-i18n="telemetry.power">Power</span>
                 </div>
                 <div class="flex items-baseline space-x-1 relative z-10">
-                    <span id="valPower" class="text-3xl font-extrabold text-sky-400 font-mono tracking-tight transition-all duration-300" title="Puissance calculée (P = U × I)" data-i18n-title="telemetry.power_tooltip">--</span>
+                    <span id="valPower" class="text-3xl font-extrabold text-sky-400 font-mono tracking-tight transition-all duration-300" title="Calculated power (P = V × I)" data-i18n-title="telemetry.power_tooltip">--</span>
                     <span class="text-sky-600 font-semibold">W</span>
                 </div>
             </div>
-            <!-- Energie (Valeur calculée intégrée -> Bleu) -->
+            <!-- Energy (computed integrated value -> Blue) -->
             <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center relative overflow-hidden group">
                 <div class="absolute inset-0 bg-sky-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
                 <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2 relative z-10">
                     <svg class="w-4 h-4 text-sky-500/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h13a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V9a2 2 0 012-2zm15 4h1a1 1 0 011 1v2a1 1 0 01-1 1h-1v-4z"></path></svg>
-                    <span data-i18n="telemetry.energy">Énergie</span>
+                    <span data-i18n="telemetry.energy">Energy</span>
                 </div>
                 <div class="flex items-baseline space-x-1 relative z-10">
-                    <span id="valEnergy" class="text-3xl font-extrabold text-sky-400 font-mono tracking-tight transition-all duration-300" title="Énergie calculée intégrée" data-i18n-title="telemetry.energy_tooltip">--</span>
+                    <span id="valEnergy" class="text-3xl font-extrabold text-sky-400 font-mono tracking-tight transition-all duration-300" title="Integrated calculated energy" data-i18n-title="telemetry.energy_tooltip">--</span>
                     <span class="text-sky-600 font-semibold">Wh</span>
                 </div>
             </div>
@@ -651,20 +649,20 @@
         <!-- Controls Panel -->
         <div id="controlsPanel" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col gap-6 transition-opacity duration-300 h-fit">
             <div>
-                <h3 class="text-sm font-bold text-slate-300 uppercase tracking-widest mb-6" data-i18n="controls.charge_params">Paramètres de charge</h3>
+                <h3 class="text-sm font-bold text-slate-300 uppercase tracking-widest mb-6" data-i18n="controls.charge_params">Charge parameters</h3>
 
                 <!-- Local Mode Banner (shown when station is in passive local sniffer mode) -->
                 <div id="localModeBanner" class="hidden">
                     <svg class="banner-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                    <span class="banner-text" data-i18n="controls.local_mode_notice">Mode écoute seule : la borne fonctionne en autonomie. Les commandes de charge sont verrouillées.</span>
+                    <span class="banner-text" data-i18n="controls.local_mode_notice">Sniffer mode (listen-only): station operates autonomously. Commands are locked.</span>
                 </div>
 
                 <!-- Slider -->
                 <div id="sliderBox" class="bg-slate-950/50 p-4 rounded-xl border border-slate-800 transition-all duration-300">
                     <div class="flex justify-between items-end mb-4">
-                        <label id="lblSliderTitle" class="text-xs font-bold text-slate-400 uppercase tracking-wide transition-colors" data-i18n="controls.current_limit">Consigne de Courant</label>
+                        <label id="lblSliderTitle" class="text-xs font-bold text-slate-400 uppercase tracking-wide transition-colors" data-i18n="controls.current_limit">Current Setpoint</label>
                         <div class="flex items-center gap-2">
-                            <div id="boxAppliedValue" class="limit-badge-applied state-equal" title="Consigne réellement appliquée par la borne (CC)" data-i18n-title="controls.applied_limit_tooltip">
+                            <div id="boxAppliedValue" class="limit-badge-applied state-equal" title="Current limit effectively applied by the station (CC)" data-i18n-title="controls.applied_limit_tooltip">
                                 <span id="lblAppliedLimit">16 A</span>
                             </div>
                             <div id="boxSliderValue" class="limit-badge-slider">
@@ -685,11 +683,11 @@
                 <button id="btnEnableDisable" class="flex-1 font-bold py-4 rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-emerald-950 shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_25px_rgba(16,185,129,0.4)] disabled:opacity-30 disabled:cursor-not-allowed disabled:shadow-none">
                     <svg id="iconEnable" class="w-5 h-5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
                     <svg id="iconDisable" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"></path></svg>
-                    <span id="lblEnableDisable" data-i18n="controls.disable">DÉSACTIVER</span>
+                    <span id="lblEnableDisable" data-i18n="controls.disable">DISABLE</span>
                 </button>
-                <button id="btnStandalone" class="btn-standalone" title="Charge autonome : réinitialise tous les blocages et forçages de charge" data-i18n-title="controls.standalone_tooltip">
+                <button id="btnStandalone" class="btn-standalone" title="Standalone charge: clears all charge locks and overrides" data-i18n-title="controls.standalone_tooltip">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-                    <span id="lblStandalone" data-i18n="controls.standalone">AUTONOME</span>
+                    <span id="lblStandalone" data-i18n="controls.standalone">STANDALONE</span>
                 </button>
             </div>
         </div>
@@ -705,12 +703,12 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
             </svg>
         </div>
-        <h2 class="text-lg font-bold text-white mb-2" data-i18n="auth.title">Authentification requise</h2>
-        <p class="text-xs text-slate-400" data-i18n="auth.description">Cette borne est protégée par une clé d'accès. Veuillez saisir l'API Token configuré dans greenup.toml.</p>
-        <input type="password" id="authTokenInput" class="auth-input" placeholder="Clé API / Token..." data-i18n-placeholder="auth.placeholder" autocomplete="current-password" />
-        <div id="authErrorMsg" class="text-rose-500 text-xs font-medium mt-2 hidden" data-i18n="auth.invalid">Clé API invalide. Veuillez réessayer.</div>
-        <button id="btnAuthSubmit" class="auth-btn-submit" data-i18n="auth.submit">Déverrouiller</button>
-        <button id="btnAuthCancel" class="w-full mt-2.5 py-2 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-colors hidden" data-i18n="auth.btn_cancel">Continuer en consultation seule</button>
+        <h2 class="text-lg font-bold text-white mb-2" data-i18n="auth.title">Authentication Required</h2>
+        <p class="text-xs text-slate-400" data-i18n="auth.description">This charging station is protected by an access key. Please enter the API Token configured in greenup.toml.</p>
+        <input type="password" id="authTokenInput" class="auth-input" placeholder="API Key / Token..." data-i18n-placeholder="auth.placeholder" autocomplete="current-password" />
+        <div id="authErrorMsg" class="text-rose-500 text-xs font-medium mt-2 hidden" data-i18n="auth.invalid">Invalid API token. Please try again.</div>
+        <button id="btnAuthSubmit" class="auth-btn-submit" data-i18n="auth.submit">Unlock</button>
+        <button id="btnAuthCancel" class="w-full mt-2.5 py-2 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-colors hidden" data-i18n="auth.btn_cancel">Continue browsing</button>
     </div>
 </div>
 
@@ -722,16 +720,12 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"></path>
             </svg>
         </div>
-        <h3 class="text-base font-bold text-white text-center mb-1.5" data-i18n="auth.open_lan_title">Accès libre (mode LAN)</h3>
-        <p class="text-xs text-slate-300 leading-relaxed text-center mb-4" data-i18n="auth.open_lan_desc">
-            L'authentification par clé API n'est pas activée. L'interface Web et les API REST sont actuellement accessibles sans mot de passe sur le réseau local conformément à la configuration.
-        </p>
+        <h3 class="text-base font-bold text-white text-center mb-1.5" data-i18n="auth.open_lan_title">Open LAN Access</h3>
+        <p class="text-xs text-slate-300 leading-relaxed text-center mb-4" data-i18n="auth.open_lan_desc">API token authentication is not enabled. The Web GUI and REST APIs are freely accessible without a password on the local network in accordance with configuration.</p>
         <div class="p-3 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px] text-slate-400 mb-4 font-mono leading-relaxed">
-            <span class="text-amber-400 font-bold">ℹ️ Info :</span> <span data-i18n="auth.open_lan_hint">Pour sécuriser l'accès, définissez le paramètre api_token dans le fichier de configuration greenup.toml sur la machine hôte puis redémarrez le service greenup-link.</span>
+            <span class="text-amber-400 font-bold">ℹ️ Info:</span> <span data-i18n="auth.open_lan_hint">To secure access, set the api_token parameter in the greenup.toml configuration file on the host machine, then restart the greenup-link service.</span>
         </div>
-        <button id="btnOpenLanClose" class="w-full py-2.5 px-4 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition-all text-center" data-i18n="auth.open_lan_btn_close">
-            J'ai compris
-        </button>
+        <button id="btnOpenLanClose" class="w-full py-2.5 px-4 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition-all text-center" data-i18n="auth.open_lan_btn_close">Got it</button>
     </div>
 </div>
 
@@ -741,7 +735,7 @@
         <div class="update-modal-header">
             <div class="update-modal-title-wrap">
                 <span id="updModalDot" class="sys-led sys-led-muted"></span>
-                <h3 class="update-modal-title" data-i18n="update.title">Mise à jour Green'Up Link</h3>
+                <h3 class="update-modal-title" data-i18n="update.title">Green'Up Link Update</h3>
             </div>
             <span id="updModalStatusBadge" class="sys-badge sys-badge-muted">--</span>
         </div>
@@ -750,11 +744,11 @@
 
         <div class="update-modal-versions">
             <div class="update-modal-ver-box">
-                <div class="update-modal-label" data-i18n="update.current_label">Version installée</div>
+                <div class="update-modal-label" data-i18n="update.current_label">Installed version</div>
                 <div id="updModalCurrent" class="text-sm font-mono font-bold text-sky-400">--</div>
             </div>
             <div class="update-modal-ver-box">
-                <div class="update-modal-label" data-i18n="update.latest_label">Dernière version</div>
+                <div class="update-modal-label" data-i18n="update.latest_label">Latest version</div>
                 <div id="updModalLatest" class="text-sm font-mono font-bold text-white">--</div>
             </div>
         </div>
@@ -762,12 +756,12 @@
         <div id="updModalMeta" class="update-modal-meta"></div>
 
         <div id="updModalNotesWrap" class="hidden">
-            <div class="update-modal-label" data-i18n="update.notes_label">Notes de version</div>
+            <div class="update-modal-label" data-i18n="update.notes_label">Release notes</div>
             <pre id="updModalNotes" class="update-modal-notes"></pre>
         </div>
 
         <div id="updModalSshWrap">
-            <div class="update-modal-label" data-i18n="update.ssh_label">Mise à jour manuelle (SSH sur Raspberry Pi)</div>
+            <div class="update-modal-label" data-i18n="update.ssh_label">Manual update (SSH on Raspberry Pi)</div>
             <div class="update-modal-ssh-box">
                 <code id="updModalSshCmd" class="update-modal-ssh-code select-all">curl -fsSL https://raw.githubusercontent.com/BolzaW/greenup-link/main/scripts/install.sh | sudo bash</code>
                 <button type="button" id="btnCopyUpdateSsh" class="update-modal-copy-btn" title="Copier">
@@ -786,15 +780,11 @@
         <div class="update-modal-actions">
             <a id="updModalDownloadLink" href="https://github.com/BolzaW/greenup-link/releases" target="_blank" rel="noopener noreferrer" class="update-btn-primary">
                 <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                <span data-i18n="update.btn_download">Voir & Télécharger sur GitHub</span>
+                <span data-i18n="update.btn_download">View &amp; Download on GitHub</span>
             </a>
             <div class="update-modal-btn-row">
-                <button type="button" id="btnUpdateCheckNow" class="update-btn-secondary" data-i18n="update.btn_check">
-                    Vérifier maintenant
-                </button>
-                <button type="button" id="btnUpdateModalClose" class="update-btn-secondary" data-i18n="update.btn_close">
-                    Fermer
-                </button>
+                <button type="button" id="btnUpdateCheckNow" class="update-btn-secondary" data-i18n="update.btn_check">Check now</button>
+                <button type="button" id="btnUpdateModalClose" class="update-btn-secondary" data-i18n="update.btn_close">Close</button>
             </div>
         </div>
     </div>

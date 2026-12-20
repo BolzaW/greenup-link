@@ -93,40 +93,40 @@ function formatSessionState(st, iecState) {
     if (s === 'D' || s === 'E' || s === 'G' || s === 'H') {
         return `${t('sessions.state_charging') || 'En charge'} (${s})`;
     } else if (s === 'C') {
-        return `${t('sessions.state_waiting_car') || 'Attente véhicule'} (${s})`;
+        return `${t('sessions.state_waiting_car') || 'Waiting for vehicle'} (${s})`;
     } else if (s === 'B' || s === 'F') {
-        return `${t('sessions.state_waiting_station') || 'Attente borne'} (${s})`;
+        return `${t('sessions.state_waiting_station') || 'Waiting for station'} (${s})`;
     } else if (s === 'I') {
-        return `${t('sessions.state_complete') || 'Charge terminée (Veille)'} (${s})`;
+        return `${t('sessions.state_complete') || 'Charge complete (Standby)'} (${s})`;
     } else if (s === 'A') {
-        return `${t('sessions.state_disconnected') || 'Débranché'} (${s})`;
+        return `${t('sessions.state_disconnected') || 'Unplugged'} (${s})`;
     } else if (s === 'L') {
-        return `${t('sessions.state_unlatched') || 'Câble déverrouillé'} (${s})`;
+        return `${t('sessions.state_unlatched') || 'Cable unlatched'} (${s})`;
     } else if (['R', 'V', 'X', 'ST', 'S', 'T', 'U', 'Y', 'Z'].includes(s)) {
-        return `${t('sessions.state_fault') || 'Défaut borne'} (${s})`;
+        return `${t('sessions.state_fault') || 'Station fault'} (${s})`;
     }
-    return `${t('state.connected') || 'Connecté'} (${s})`;
+    return `${t('state.connected') || 'Connected'} (${s})`;
 }
 
 function formatTerminationReason(reason) {
     if (!reason || reason === '--') return '--';
     const r = reason.trim();
     if (r.includes('State: A') || r.toLowerCase().includes('state: a') || r.toLowerCase().includes('disconnected')) {
-        return t('sessions.reason_unplugged') || 'Véhicule débranché';
+        return t('sessions.reason_unplugged') || 'Vehicle unplugged';
     }
     if (r.includes('State: L') || r.toLowerCase().includes('unlocked') || r.toLowerCase().includes('unlatched')) {
-        return t('sessions.reason_unlatched') || 'Câble déverrouillé';
+        return t('sessions.reason_unlatched') || 'Cable unlatched';
     }
     if (r.toLowerCase().includes('fault') || r.toLowerCase().includes('safety')) {
         const match = r.match(/State:\s*([A-Za-z0-9_-]+)/i);
         const codeSuffix = match ? ` (${match[1]})` : '';
-        return `${t('sessions.reason_fault') || 'Défaut borne'}${codeSuffix}`;
+        return `${t('sessions.reason_fault') || 'Station fault'}${codeSuffix}`;
     }
     if (r.toLowerCase().includes('shutdown')) {
-        return t('sessions.reason_shutdown') || 'Arrêt liaison / service';
+        return t('sessions.reason_shutdown') || 'Link / service stopped';
     }
     if (r.toLowerCase().includes('superseded')) {
-        return t('sessions.reason_superseded') || 'Nouvelle session détectée';
+        return t('sessions.reason_superseded') || 'New session detected';
     }
     return r;
 }
@@ -230,7 +230,7 @@ function updateSessionsDropdown(isDefaultSelectionRequested) {
         opt.disabled = true;
         opt.selected = true;
         opt.setAttribute('data-i18n', 'sessions.no_sessions');
-        opt.innerText = t('sessions.no_sessions') || 'Aucune session enregistrée';
+        opt.innerText = t('sessions.no_sessions') || 'No recorded sessions';
         select.appendChild(opt);
         renderEmptySessionView();
         return;
@@ -256,7 +256,7 @@ function updateSessionsDropdown(isDefaultSelectionRequested) {
 
     // 3. Selection determination
     // Rule requested by user:
-    // "Pour le sélectionneur, on sélectionne par défaut la session en cours, et sinon, la session la plus récente."
+    // "For the selector, default to the current session, otherwise the most recent one."
     let targetSelection = null;
     if (!isDefaultSelectionRequested && previousSelected) {
         // Check if previousSelected still exists
@@ -396,7 +396,7 @@ function renderEmptySessionView() {
     const reasonEl = document.getElementById('sessionValReason');
     if (reasonEl) {
         reasonEl.setAttribute('data-i18n', 'sessions.no_sessions');
-        reasonEl.innerText = t('sessions.no_sessions') || 'Aucune session enregistrée';
+        reasonEl.innerText = t('sessions.no_sessions') || 'No recorded sessions';
         reasonEl.title = '';
     }
     setElemText('sessionValEndTime', '--');
@@ -438,17 +438,17 @@ function onSessionSelected(id) {
         if (reasonEl) {
             reasonEl.removeAttribute('data-i18n');
             reasonEl.innerText = formatSessionState(act.state, act.iec_state);
-            const iecPart = act.iec_state ? ` • IEC 61851: État ${act.iec_state}` : '';
-            reasonEl.title = `État Legrand: ${act.state}${iecPart}`;
+            const iecPart = act.iec_state ? ` • IEC 61851: State ${act.iec_state}` : '';
+            reasonEl.title = `Legrand state: ${act.state}${iecPart}`;
         }
-        // Supprime toute référence aux données instantanées
+        // Removes any reference to live data
         setElemText('sessionValEndTime', t('sessions.active_ongoing') || 'Session en cours');
 
         const hasCsv = act.has_csv !== false;
         if (btnZip) btnZip.disabled = !hasCsv;
         if (btnDel) {
             btnDel.disabled = true;
-            btnDel.title = t('sessions.delete_disabled_active') || "Impossible de supprimer la session en cours de charge";
+            btnDel.title = t('sessions.delete_disabled_active') || "Cannot delete the session currently charging";
         }
 
         // Fetch active CSV data for live chart (if file recording is enabled)
@@ -484,7 +484,7 @@ function onSessionSelected(id) {
         if (btnZip) btnZip.disabled = !s.has_csv && !s.has_txt;
         if (btnDel) {
             btnDel.disabled = false;
-            btnDel.title = t('sessions.delete_title') || 'Supprimer la session';
+            btnDel.title = t('sessions.delete_title') || 'Delete session';
         }
 
         loadAndDisplayChart(s.id);
@@ -934,7 +934,7 @@ async function handleDeleteSessionClick() {
 
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
-                alert((t('sessions.delete_failed') || 'Échec : ') + (errData.error || res.statusText));
+                alert((t('sessions.delete_failed') || 'Failed: ') + (errData.error || res.statusText));
                 return;
             }
 

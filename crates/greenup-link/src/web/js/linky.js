@@ -36,11 +36,11 @@ function applyTicCapabilities(hasTic) {
     if (!hasTic) {
         if (btnRefreshTic) {
             btnRefreshTic.disabled = true;
-            btnRefreshTic.title = typeof t === 'function' ? t('system.tic_not_supported') : 'Non supporté sur ce modèle';
+            btnRefreshTic.title = typeof t === 'function' ? t('system.tic_not_supported') : 'Not supported on this model';
         }
         if (speedBadge) {
             speedBadge.className = 'sys-badge sys-badge-muted';
-            speedBadge.innerText = typeof t === 'function' ? t('system.tic_unsupported_badge') : 'Non supporté';
+            speedBadge.innerText = typeof t === 'function' ? t('system.tic_unsupported_badge') : 'Not supported';
         }
     } else {
         if (btnRefreshTic) {
@@ -122,17 +122,17 @@ function updateTicSpeedBadge(ticMode) {
         case 'historic':
         case '1200':
             badge.className = 'sys-badge sys-badge-sky';
-            badge.innerText = 'Historique • 1200';
+            badge.innerText = 'Historic • 1200';
             break;
         case 'detecting':
             badge.className = 'sys-badge sys-badge-amber animate-pulse';
-            badge.innerText = (typeof t === 'function' ? t('tic.detecting') : 'Détection...') || 'Détection...';
+            badge.innerText = (typeof t === 'function' ? t('tic.detecting') : 'Detecting...') || 'Detecting...';
             break;
         case 'none':
         case 'disabled':
         case '0':
             badge.className = 'sys-badge sys-badge-muted';
-            badge.innerText = (typeof t === 'function' ? t('tic.disconnected') : 'Non connecté') || 'Non connecté';
+            badge.innerText = (typeof t === 'function' ? t('tic.disconnected') : 'Not connected') || 'Not connected';
             break;
         default:
             badge.className = 'sys-badge sys-badge-muted';

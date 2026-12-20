@@ -56,14 +56,14 @@ impl AtmegaWorker {
         let (event_tx, mut event_rx) = mpsc::channel::<UserEvent>(32);
         let (rx_in, mut rx_cmd) = mpsc::channel::<String>(128);
 
-        // 1. Thread dédié à la lecture bloquante du PTY maître
+        // 1. Dedicated thread for blocking reads on the PTY master
         std::thread::spawn(move || {
             let mut file = std::fs::File::from(master_read);
             let mut buf = Vec::with_capacity(256);
             let mut byte = [0u8; 1];
             loop {
                 match file.read(&mut byte) {
-                    Ok(0) => break, // EOF / esclave fermé
+                    Ok(0) => break, // EOF / slave closed
                     Ok(_) => {
                         if byte[0] == b'\r' || byte[0] == b'\n' {
                             if !buf.is_empty() {
@@ -87,7 +87,7 @@ impl AtmegaWorker {
             }
         });
 
-        // 2. Tâche d'écriture asynchrone sur le PTY maître
+        // 2. Asynchronous write task on the PTY master
         let side_color = if side == 1 { "\x1b[32m" } else { "\x1b[35m" };
         let writer_handle = tokio::spawn(async move {
             while let Some(frame) = rx_out.recv().await {
@@ -105,7 +105,7 @@ impl AtmegaWorker {
             }
         }
 
-        // 3. Tâche principale d'orchestration (dispatch commandes, ticks 1Hz et événements utilisateur)
+        // 3. Main orchestration task (command dispatch, 1Hz ticks and user events)
         let tx_out_clone = tx_out.clone();
         let handle = tokio::spawn(async move {
             let _pty_guard = pty;
@@ -124,7 +124,7 @@ impl AtmegaWorker {
 
             loop {
                 tokio::select! {
-                    // Commande reçue depuis Green'Up Link
+                    // Command received from Green'Up Link
                     Some(cmd) = rx_cmd.recv() => {
                         let replies = {
                             let mut eng = engine_clone.lock().unwrap();
@@ -139,7 +139,7 @@ impl AtmegaWorker {
                         }
                     }
 
-                    // Événement déclenché depuis la console CLI
+                    // Event triggered from the CLI console
                     Some(event) = event_rx.recv() => {
                         let frames = {
                             let mut eng = engine_clone.lock().unwrap();
@@ -172,7 +172,7 @@ impl AtmegaWorker {
                         }
                     }
 
-                    // Tick périodique (1 seconde) : physique électrique & émission CCI
+                    // Periodic tick (1 second): electrical physics & CCI emission
                     _ = interval.tick() => {
                         let spontaneous_frames = {
                             let mut eng = engine_clone.lock().unwrap();

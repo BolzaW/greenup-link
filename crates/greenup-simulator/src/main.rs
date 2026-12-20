@@ -65,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(unix)]
     {
-        // 1. Initialiser le Point 1
+        // 1. Initialize Point 1
         let pty1 = PtyPair::new(Some(&args.port1))?;
         println!(
             "🔌 Point 1 PTY ready: \x1b[1m{}\x1b[0m -> {:?}",
@@ -80,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             fw1, max1
         );
 
-        // 2. Initialiser le Point 2 (si activé)
+        // 2. Initialize Point 2 (if enabled)
         let worker2 = if args.dual {
             let pty2 = PtyPair::new(Some(&args.port2))?;
             println!(
@@ -103,7 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 3. Gestionnaire CLI interactif
         let cli = SimulatorCli::new(worker1, worker2);
 
-        // Capture de Ctrl+C en parallèle du prompt interactif
+        // Capture Ctrl+C in parallel with the interactive prompt
         tokio::select! {
             _ = cli.run_interactive_loop() => {},
             _ = tokio::signal::ctrl_c() => {
