@@ -146,7 +146,7 @@ def apply_state(state_letter, target_side=1):
         c["charge_authorized"] = True
         c["charge_paused"] = False
         c["charge_complete"] = False
-    add_mock_log("API", "INFO", f"🔄 État borne changé en {state_letter} (Point {target_side})")
+    add_mock_log("API", "INFO", f"🔄 Station state changed to {state_letter} (Point {target_side})")
     add_mock_log("SERIAL_RX", "INFO", f"State:{state_letter}")
 
 # Seed initial logs
@@ -329,7 +329,7 @@ def get_mock_driver_snapshot(side=1):
             "port": port,
             "baud_rate": 115200,
             "sniffer_mode": state.get("sniffer_mode", False),
-            "message": f"Connected to {port} (115200 bauds)",
+            "message": f"Connected to {port} (115200 baud)",
             "last_rx_secs_ago": 1,
             "init_completed": True,
             "rx_frames_count": 512,
@@ -369,10 +369,10 @@ def _generate_mock_live_session():
         "GREENUP-LINK CHARGING SESSION SUMMARY (IN PROGRESS)\n"
         "================================================================================\n"
         f"Session ID:           {MOCK_ACTIVE_SESSION_ID}\n"
-        "Charge Point:         Side 1 (Right / Droit)\n"
+        "Charge Point:         Side 1 (Right)\n"
         "Start Time:           2026-11-02 21:15:00\n"
         "End Time:             In progress\n"
-        "Termination Reason:   Session en cours (State: E)\n"
+        "Termination Reason:   Session in progress (State: E)\n"
         "\n"
         "--------------------------------------------------------------------------------\n"
         "DURATIONS\n"
@@ -469,10 +469,10 @@ def _generate_mock_past_session():
         "GREENUP-LINK CHARGING SESSION SUMMARY\n"
         "================================================================================\n"
         f"Session ID:           {MOCK_PAST_SESSION_ID}\n"
-        "Charge Point:         Side 1 (Right / Droit)\n"
+        "Charge Point:         Side 1 (Right)\n"
         "Start Time:           2026-11-02 14:30:00\n"
         "End Time:             2026-11-02 18:45:12\n"
-        "Termination Reason:   Véhicule débranché (State: A)\n"
+        "Termination Reason:   Vehicle disconnected (State: A)\n"
         "\n"
         "--------------------------------------------------------------------------------\n"
         "DURATIONS\n"
@@ -504,7 +504,7 @@ def _generate_mock_past_session():
         "side": 1,
         "start_time": "2026-11-02 14:30:00",
         "end_time": "2026-11-02 18:45:12",
-        "termination_reason": "Véhicule débranché (State: A)",
+        "termination_reason": "Vehicle disconnected (State: A)",
         "total_duration_seconds": 15312,
         "charging_duration_seconds": 14200,
         "idle_duration_seconds": 1112,
@@ -530,7 +530,7 @@ mock_past_session_side2 = {
     "side": 2,
     "start_time": "2026-11-01 19:00:00",
     "end_time": "2026-11-01 22:15:30",
-    "termination_reason": "Véhicule débranché (State: A)",
+    "termination_reason": "Vehicle disconnected (State: A)",
     "total_duration_seconds": 11730,
     "charging_duration_seconds": 10800,
     "idle_duration_seconds": 930,
@@ -619,7 +619,7 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps({
             "status": "error",
-            "error": "Authentification requise pour cette action en mode consultation"
+            "error": "Authentication required to perform this action in kiosk mode"
         }).encode("utf-8"))
         return False
 
@@ -1052,7 +1052,7 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({
                     "status": "error",
-                    "error": "TIC non supporté sur ce modèle de borne"
+                    "error": "TIC is not supported on this station model"
                 }).encode("utf-8"))
                 return
             add_mock_log("API", "INFO", "🔄 TIC refresh/test requested (TICTM:1)")
@@ -1210,76 +1210,76 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Serveur mock local de l'IHM Web Green'Up Link",
+        description="Local mock server for the Green'Up Link Web UI",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-Exemples d'utilisation :
+Usage examples:
   python scripts/mock_server.py
-      Mode standard : Borne mono point, TIC actif, état E (En charge), sans clé API (Cadenas ouvert ROUGE)
+      Standard mode: Single charge point, TIC active, State E (Charging), no API key (Open RED padlock)
 
   python scripts/mock_server.py --state A
-      Démarre la borne à l'état A (Libre / Déconnectée, câble non branché)
+      Start station in State A (Available / Disconnected, cable unplugged)
 
   python scripts/mock_server.py --state B
-      Démarre la borne à l'état B (Véhicule branché, attente autorisation borne)
+      Start station in State B (Vehicle plugged in, waiting for station authorization)
 
   python scripts/mock_server.py --state C
-      Démarre la borne à l'état C (Borne prête et autorisée, attente demande du véhicule)
+      Start station in State C (Station ready and authorized, waiting for vehicle request)
 
   python scripts/mock_server.py --state D
-      Démarre la borne à l'état D (En charge standard sans ventilation)
+      Start station in State D (Standard charging without ventilation)
 
   python scripts/mock_server.py --with-token
-      Active la clé API sur la borne (clé autorisée par défaut: 1234, écran verrouillé -> Cadenas VERT une fois connecté)
+      Enable API key on the station (default key: 1234, locked screen -> GREEN padlock once unlocked)
 
   python scripts/mock_server.py --kiosk
-      Mode consultation libre (kiosk_mode=true -> Cadenas ouvert BLEU)
-      Permet de naviguer librement. Au clic sur le cadenas ou lors d'une action, la clé 1234 est demandée.
+      Kiosk read-only mode (kiosk_mode=true -> Open BLUE padlock)
+      Allows browsing freely. Clicking the padlock or performing an action prompts for key 1234.
 
   python scripts/mock_server.py --auth
-      Active l'authentification complète avec kiosk_mode=false (Écran verrouillé dès le chargement)
+      Enable full authentication with kiosk_mode=false (Locked screen on load)
 
   python scripts/mock_server.py --token 1234 --kiosk
-      Définit une clé API personnalisée (ex: 1234) en mode consultation libre (Kiosk)
+      Set a custom API key (e.g. 1234) in read-only Kiosk mode
 
   python scripts/mock_server.py --no-token
-      Force le mode sans clé API (Accès libre LAN -> Cadenas ouvert ROUGE)
+      Force Open LAN mode without API key (Open RED padlock)
 
   python scripts/mock_server.py --sniffer
-      Démarre en mode Sniffer (écoute passive seule, aucune commande TX)
+      Start in Sniffer mode (passive listen-only, no TX commands)
 
   python scripts/mock_server.py --dual --no-tic --state A
-      Combine toutes les options pour tester les cas avancés !
+      Combine flags to test advanced scenarios!
 
-Bascules dynamiques à chaud (dans l'URL du navigateur) :
-  http://localhost:8080/?state=A           # Bascule la borne à l'état A (B, C, D, E)
-  http://localhost:8080/?with_token=1      # Active la présence d'une clé API
-  http://localhost:8080/?no_token=1        # Désactive la clé API (Open LAN -> Cadenas ROUGE)
-  http://localhost:8080/?kiosk=true        # Mode consultation libre (Cadenas BLEU)
-  http://localhost:8080/?kiosk=false       # Mode complet sécurisé
-  http://localhost:8080/?sniffer=true      # Active le mode Sniffer
-  http://localhost:8080/?set_token=1234    # Définit la clé API autorisée sur le mock
+Dynamic hot-switches (via browser URL query params):
+  http://localhost:8080/?state=A           # Switch station to State A (B, C, D, E)
+  http://localhost:8080/?with_token=1      # Enable API key requirement
+  http://localhost:8080/?no_token=1        # Disable API key requirement (Open LAN -> RED padlock)
+  http://localhost:8080/?kiosk=true        # Read-only Kiosk mode (BLUE padlock)
+  http://localhost:8080/?kiosk=false       # Full locked authentication mode
+  http://localhost:8080/?sniffer=true      # Enable Sniffer mode
+  http://localhost:8080/?set_token=1234    # Set the authorized API key on the mock server
 """
     )
-    parser.add_argument("--port", type=int, default=PORT, help=f"Port d'écoute HTTP (défaut: {PORT})")
-    parser.add_argument("--dual", action="store_true", help="Simule une borne double point de charge (2 points)")
-    parser.add_argument("--no-tic", action="store_true", help="Simule une borne sans support TIC (Linky masqué)")
+    parser.add_argument("--port", type=int, default=PORT, help=f"HTTP listen port (default: {PORT})")
+    parser.add_argument("--dual", action="store_true", help="Simulate a dual charge point station (2 points)")
+    parser.add_argument("--no-tic", action="store_true", help="Simulate a station without TIC support (Linky hidden)")
     parser.add_argument("--state", "-s", type=str.upper, choices=["A", "B", "C", "D", "E", "F", "G", "H"], default="E",
-                        help="État Green'Up initial de la borne : A (Déconnectée), B (Attente borne T2), C (Attente véhicule T2), D/E (Charge T2), F (Attente borne Schuko), G/H (Charge Schuko) [défaut: E]")
+                        help="Initial Green'Up state: A (Disconnected), B (Waiting station T2), C (Waiting EV T2), D/E (Charging T2), F (Waiting station Schuko), G/H (Charging Schuko) [default: E]")
     parser.add_argument("--state-2", type=str.upper, choices=["A", "B", "C", "D", "E", "F", "G", "H"], default=None,
-                        help="État Green'Up initial pour le Point 2 (en mode double point, défaut: B)")
+                        help="Initial Green'Up state for Point 2 (dual mode, default: B)")
     parser.add_argument("--token", type=str, default=None,
-                        help="Clé API autorisée sur la borne (défaut: 1234)")
+                        help="Authorized API key on the station (default: 1234)")
     parser.add_argument("--with-token", "--has-token", dest="with_token", action="store_true",
-                        help="Active une clé API sur la borne (auth_required=true, token par défaut: 1234)")
+                        help="Enable an API key on the station (auth_required=true, default token: 1234)")
     parser.add_argument("--no-token", "--without-token", "--no-auth", dest="no_token", action="store_true",
-                        help="Désactive la clé API sur la borne (auth_required=false, accès libre LAN, cadenas rouge)")
+                        help="Disable API key on the station (auth_required=false, Open LAN, red padlock)")
     parser.add_argument("--kiosk", "--kiosk-mode", dest="kiosk_mode", action="store_true",
-                        help="Active le mode Kiosk (kiosk_mode=true, consultation libre - cadenas bleu)")
+                        help="Enable Kiosk mode (kiosk_mode=true, read-only browsing - blue padlock)")
     parser.add_argument("--auth", "--auth-required", "--locked", dest="auth_required", action="store_true",
-                        help="Active l'authentification complète avec kiosk_mode=false (Écran verrouillé)")
+                        help="Enable full authentication with kiosk_mode=false (Locked screen)")
     parser.add_argument("--sniffer", "--sniffer-mode", dest="sniffer_mode", action="store_true",
-                        help="Active le mode Sniffer (écoute passive seule, aucune commande TX)")
+                        help="Enable Sniffer mode (passive listen-only, no TX commands)")
     return parser.parse_args()
 
 def main():
@@ -1321,60 +1321,60 @@ def main():
     url = f"http://localhost:{port}"
 
     state_descriptions = {
-        "A": "A (Libre / Déconnectée)",
-        "B": "B (Connectée - Attente borne)",
-        "C": "C (Connectée - Attente véhicule)",
-        "D": "D (En charge standard)",
-        "E": "E (En charge Green'Up)",
+        "A": "A (Available / Disconnected)",
+        "B": "B (Connected - Waiting for station)",
+        "C": "C (Connected - Waiting for vehicle)",
+        "D": "D (Standard charging)",
+        "E": "E (Green'Up charging)",
     }
     st1 = connectors_state[1]["greenup_state"]
 
     print("================================================================================")
-    print(f"🚀 Green'Up Link Mock UI Server démarré sur : {url}")
+    print(f"🚀 Green'Up Link Mock UI Server started at: {url}")
     print("--------------------------------------------------------------------------------")
-    print(f"   • Type de borne        : {'Double point de charge [Point 1 + Point 2]' if mock_config['dual'] else 'Mono point de charge'}")
-    print(f"   • État initial borne   : {state_descriptions.get(st1, st1)}")
+    print(f"   • Station type         : {'Dual charge point [Point 1 + Point 2]' if mock_config['dual'] else 'Single charge point'}")
+    print(f"   • Initial state        : {state_descriptions.get(st1, st1)}")
     if mock_config["dual"]:
         st2 = connectors_state[2]["greenup_state"]
-        print(f"   • État Point 2 initial : {state_descriptions.get(st2, st2)}")
-    print(f"   • Télé-information TIC : {'Activée (Standard 9600)' if mock_config['has_tic'] else 'Désactivée / Non supportée'}")
-    print(f"   • Mode Sniffer         : {'Activé (Écoute seule)' if state.get('sniffer_mode') else 'Désactivé (Pilotage actif)'}")
+        print(f"   • Initial Point 2      : {state_descriptions.get(st2, st2)}")
+    print(f"   • Linky TIC            : {'Enabled (Standard 9600)' if mock_config['has_tic'] else 'Disabled / Unsupported'}")
+    print(f"   • Sniffer Mode         : {'Enabled (Listen-only)' if state.get('sniffer_mode') else 'Disabled (Active control)'}")
     if not mock_config["auth_required"]:
-        print(f"   • Clé API / Auth       : Aucune clé configurée (Accès libre LAN -> Cadenas ouvert ROUGE)")
+        print(f"   • API Key / Auth       : None configured (Open LAN -> Open RED padlock)")
     elif mock_config["kiosk_mode"]:
-        print(f"   • Clé API / Auth       : Mode Kiosk activé (kiosk_mode=true -> Cadenas ouvert BLEU)")
-        print(f"     Clé API autorisée    : {mock_config['token']}")
+        print(f"   • API Key / Auth       : Kiosk mode enabled (kiosk_mode=true -> Open BLUE padlock)")
+        print(f"     Authorized API key   : {mock_config['token']}")
     else:
-        print(f"   • Clé API / Auth       : Authentification complète (kiosk_mode=false -> Verrouillé)")
-        print(f"     Clé API autorisée    : {mock_config['token']}")
+        print(f"   • API Key / Auth       : Full authentication (kiosk_mode=false -> Locked)")
+        print(f"     Authorized API key   : {mock_config['token']}")
     print("--------------------------------------------------------------------------------")
-    print("💡 Raccourcis CLI :")
-    print("   python scripts/mock_server.py --state A            # État A (Libre / Déconnectée)")
-    print("   python scripts/mock_server.py --state B            # État B (Attente borne)")
-    print("   python scripts/mock_server.py --state C            # État C (Attente véhicule)")
-    print("   python scripts/mock_server.py --state D            # État D (En charge standard)")
-    print("   python scripts/mock_server.py --state E            # État E (En charge Green'Up)")
-    print("   python scripts/mock_server.py --kiosk              # Clé 1234 en mode Kiosk (Cadenas BLEU)")
-    print("   python scripts/mock_server.py --with-token         # Clé 1234 en mode complet verrouillé")
-    print("   python scripts/mock_server.py --sniffer            # Mode Sniffer (Écoute seule)")
-    print("   python scripts/mock_server.py --dual               # Double point")
-    print("   python scripts/mock_server.py --no-tic             # Sans TIC")
+    print("💡 CLI shortcuts:")
+    print("   python scripts/mock_server.py --state A            # State A (Available / Disconnected)")
+    print("   python scripts/mock_server.py --state B            # State B (Waiting for station)")
+    print("   python scripts/mock_server.py --state C            # State C (Waiting for vehicle)")
+    print("   python scripts/mock_server.py --state D            # State D (Standard charging)")
+    print("   python scripts/mock_server.py --state E            # State E (Green'Up charging)")
+    print("   python scripts/mock_server.py --kiosk              # Key 1234 in Kiosk mode (BLUE padlock)")
+    print("   python scripts/mock_server.py --with-token         # Key 1234 in full locked mode")
+    print("   python scripts/mock_server.py --sniffer            # Sniffer mode (Listen-only)")
+    print("   python scripts/mock_server.py --dual               # Dual charge point")
+    print("   python scripts/mock_server.py --no-tic             # Without TIC")
     print("")
-    print("💡 Bascules dynamiques sans redémarrer le serveur (dans l'URL du navigateur) :")
-    print(f"   {url}/?state=A         ou {url}/?state=B  ou  {url}/?state=E")
-    print(f"   {url}/?with_token=1    ou {url}/?no_token=1")
-    print(f"   {url}/?kiosk=true      ou {url}/?kiosk=false")
-    print(f"   {url}/?sniffer=true    ou {url}/?sniffer=false")
+    print("💡 Dynamic toggles without restarting (in browser URL):")
+    print(f"   {url}/?state=A         or {url}/?state=B  or  {url}/?state=E")
+    print(f"   {url}/?with_token=1    or {url}/?no_token=1")
+    print(f"   {url}/?kiosk=true      or {url}/?kiosk=false")
+    print(f"   {url}/?sniffer=true    or {url}/?sniffer=false")
     print(f"   {url}/?set_token=1234")
-    print(f"   {url}/?dual=1          ou {url}/?dual=0")
-    print(f"   {url}/?no_tic=1        ou {url}/?has_tic=1")
+    print(f"   {url}/?dual=1          or {url}/?dual=0")
+    print(f"   {url}/?no_tic=1        or {url}/?has_tic=1")
     print("================================================================================")
-    print("Appuyez sur Ctrl+C pour arrêter le serveur.")
+    print("Press Ctrl+C to stop the server.")
 
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nArrêt du serveur mock.")
+        print("\nStopping mock server.")
         server.server_close()
 
 if __name__ == "__main__":

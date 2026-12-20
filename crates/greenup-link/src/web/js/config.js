@@ -16,10 +16,10 @@ function updateClientTokenBadge() {
             badge.innerText = (typeof t === 'function' ? t('system.token_status_unauth') : 'Not authenticated') || 'Not authenticated';
         } else if (window.isKioskMode) {
             badge.className = 'sys-badge sys-badge-sky';
-            badge.innerText = (typeof t === 'function' ? t('system.token_status_kiosk') : 'Mode Kiosk') || 'Mode Kiosk';
+            badge.innerText = typeof t === 'function' ? t('system.token_status_kiosk', 'Kiosk mode') : 'Kiosk mode';
         } else {
             badge.className = 'sys-badge sys-badge-amber';
-            badge.innerText = (typeof t === 'function' ? t('system.token_status_missing') : 'Token manquant') || 'Token manquant';
+            badge.innerText = typeof t === 'function' ? t('system.token_status_missing', 'Token missing') : 'Token missing';
         }
     } else {
         badge.className = 'sys-badge sys-badge-rose';
@@ -212,7 +212,7 @@ async function loadConfigData() {
             }
             const baudElem = document.getElementById('cfgBaudRate');
             if (baudElem && window.lastTelemetry.serial.baud_rate) {
-                baudElem.innerText = `${window.lastTelemetry.serial.baud_rate} bauds`;
+                baudElem.innerText = `${window.lastTelemetry.serial.baud_rate} baud`;
             }
         }
 

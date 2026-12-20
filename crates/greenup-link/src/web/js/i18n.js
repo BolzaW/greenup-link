@@ -1,13 +1,17 @@
 // Internationalization: loads /locales/{lang}.json and translates [data-i18n] elements.
 
 let currentTranslations = {};
-const t = (key) => key.split('.').reduce((obj, k) => (obj || {})[k], currentTranslations) || key;
+const t = (key, fallback) => {
+    const val = key.split('.').reduce((obj, k) => (obj || {})[k], currentTranslations);
+    return val !== undefined ? val : (fallback !== undefined ? fallback : key);
+};
 
 async function setLanguage(lang) {
     try {
         const response = await fetch('/locales/' + lang + '.json');
         currentTranslations = await response.json();
         localStorage.setItem('prefLang', lang);
+        document.documentElement.lang = lang;
 
         document.querySelectorAll('[data-i18n]').forEach(el => {
             const translation = t(el.getAttribute('data-i18n'));
@@ -22,6 +26,11 @@ async function setLanguage(lang) {
         document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
             const translation = t(el.getAttribute('data-i18n-placeholder'));
             if (translation && translation !== el.getAttribute('data-i18n-placeholder')) el.placeholder = translation;
+        });
+
+        document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+            const translation = t(el.getAttribute('data-i18n-aria'));
+            if (translation && translation !== el.getAttribute('data-i18n-aria')) el.setAttribute('aria-label', translation);
         });
 
         if (lastReportedTicMode) updateLinky(lastReportedTicMode);

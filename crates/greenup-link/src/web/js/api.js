@@ -56,7 +56,7 @@ function handleServerOffline() {
 
     const lblState = document.getElementById('lblState');
     if (lblState) {
-        lblState.innerText = (typeof t === 'function' ? t('state.offline') : 'Hors ligne') || 'Hors ligne';
+        lblState.innerText = typeof t === 'function' ? t('state.offline', 'Offline') : 'Offline';
         lblState.classList.remove('text-slate-300');
         lblState.classList.add('text-rose-500');
     }
@@ -249,7 +249,7 @@ function updateLogoutButton() {
         if (iconLockClosed) iconLockClosed.classList.remove('hidden');
         if (iconLockOpen) iconLockOpen.classList.add('hidden');
     } else if (window.isKioskMode) {
-        // 🔓 Mode Kiosk / Consultation Libre: sky blue padlock
+        // 🔓 Kiosk (read-only) mode: sky blue padlock
         btn.className = 'header-auth-btn auth-kiosk';
         btn.title = (typeof t === 'function' ? t('auth.kiosk_tooltip') : "Read-only browsing mode (click to authenticate)") || "Read-only browsing mode (click to authenticate)";
         if (iconLockClosed) iconLockClosed.classList.remove('hidden');
@@ -257,7 +257,7 @@ function updateLogoutButton() {
     } else {
         // 🔒 Mode Locked / Unauthorized: closed padlock in rose
         btn.className = 'header-auth-btn auth-unauthorized';
-        btn.title = (typeof t === 'function' ? t('auth.title') : "Authentification requise") || "Authentification requise";
+        btn.title = typeof t === 'function' ? t('auth.title', 'Authentication required') : 'Authentication required';
         if (iconLockClosed) iconLockClosed.classList.remove('hidden');
         if (iconLockOpen) iconLockOpen.classList.add('hidden');
     }
@@ -605,7 +605,7 @@ function updateUsbStatus(serial) {
         cfgSerialPort.innerText = serial.port;
     }
     if (cfgBaudRate && serial.baud_rate) {
-        cfgBaudRate.innerText = `${serial.baud_rate} bauds`;
+        cfgBaudRate.innerText = `${serial.baud_rate} baud`;
     }
 
     if (!usbLed || !usbAlertBanner) return;
@@ -800,7 +800,7 @@ async function fetchTelemetry() {
         }
 
         if (conn.status.error_code && conn.status.error_code !== "0000" && conn.status.error_code !== "") {
-            const desc = t('hardware_errors.' + conn.status.error_code) || conn.status.error_description;
+            const desc = t('hardware_errors.' + conn.status.error_code, conn.status.error_description);
             const descText = (desc && desc !== 'hardware_errors.' + conn.status.error_code) ? ` - ${desc}` : '';
             lblError.innerText = `${t('error.hardware_code')}${conn.status.error_code}${descText}`;
         } else {
@@ -883,7 +883,7 @@ async function toggleBluetooth() {
     // Show temporary transition status directly inside bleStatusBar (keeps height fixed and compact)
     const bleTxt = document.getElementById('bleStatusText');
     const bleDot = document.getElementById('bleStatusDot');
-    if (bleTxt) bleTxt.innerText = (typeof t === 'function' ? t('system.ble_pending') : 'Commutation en cours...') || 'Commutation en cours...';
+    if (bleTxt) bleTxt.innerText = typeof t === 'function' ? t('system.ble_pending', 'Switching...') : 'Switching...';
     if (bleDot) bleDot.className = 'sys-led sys-led-sky animate-ping';
 
     try {
@@ -998,7 +998,7 @@ function getUpdateStatusLabel(status) {
         case 'up_to_date': return 'Up to date';
         case 'minor_available': return 'Update available';
         case 'major_available': return 'Major update';
-        default: return 'GitHub inaccessible';
+        default: return 'GitHub unreachable';
     }
 }
 
