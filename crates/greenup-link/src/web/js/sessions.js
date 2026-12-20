@@ -793,17 +793,25 @@ function setupChartInteractions() {
                 : formatSessionDuration(p.t);
             const stateLabel = p.state ? formatSessionState(p.state) : '';
             const stateStr = stateLabel ? ` • ${stateLabel}` : '';
+            tooltip.textContent = '';
+            const primaryRow = document.createElement('div');
+            const secondarySpan = document.createElement('span');
+            secondarySpan.className = 'text-slate-300 font-normal';
             if (sessionMetricMode === 'current') {
-                tooltip.innerHTML = `
-                    <div class="font-bold text-emerald-400 font-mono">${p.amps.toFixed(1)} A <span class="text-slate-300 font-normal">(${p.kw.toFixed(2)} kW)</span></div>
-                    <div class="text-[9px] text-slate-400 font-mono mt-0.5">${timeStr}${stateStr}</div>
-                `;
+                primaryRow.className = 'font-bold text-emerald-400 font-mono';
+                primaryRow.appendChild(document.createTextNode(`${p.amps.toFixed(1)} A `));
+                secondarySpan.textContent = `(${p.kw.toFixed(2)} kW)`;
             } else {
-                tooltip.innerHTML = `
-                    <div class="font-bold text-sky-400 font-mono">${p.kw.toFixed(2)} kW <span class="text-slate-300 font-normal">(${p.amps.toFixed(1)} A)</span></div>
-                    <div class="text-[9px] text-slate-400 font-mono mt-0.5">${timeStr}${stateStr}</div>
-                `;
+                primaryRow.className = 'font-bold text-sky-400 font-mono';
+                primaryRow.appendChild(document.createTextNode(`${p.kw.toFixed(2)} kW `));
+                secondarySpan.textContent = `(${p.amps.toFixed(1)} A)`;
             }
+            primaryRow.appendChild(secondarySpan);
+            const metaRow = document.createElement('div');
+            metaRow.className = 'text-[9px] text-slate-400 font-mono mt-0.5';
+            metaRow.textContent = `${timeStr}${stateStr}`;
+            tooltip.appendChild(primaryRow);
+            tooltip.appendChild(metaRow);
             tooltip.style.display = 'block';
             tooltip.style.left = `${mouseX}px`;
             tooltip.style.top = `${mouseY}px`;

@@ -585,7 +585,6 @@ function updateUsbStatus(serial) {
     window.isUsbConnected = (status === 'usb_connected');
 
     const usbLed = document.getElementById('usbLed');
-    const usbStatusBadge = document.getElementById('usbStatusBadge');
     const usbAlertBanner = document.getElementById('usbAlertBanner');
     const usbAlertIcon = document.getElementById('usbAlertIcon');
     const usbAlertText = document.getElementById('usbAlertText');
@@ -612,10 +611,6 @@ function updateUsbStatus(serial) {
 
     if (status === 'usb_connected') {
         usbLed.className = 'sys-led sys-led-emerald';
-        if (usbStatusBadge) {
-            usbStatusBadge.className = 'sys-usb-status-text text-emerald-400';
-            usbStatusBadge.innerText = t('usb.status_connected');
-        }
         usbAlertBanner.className = 'sys-alert-banner hidden';
         if (controlsPanel && !isActionPending && !window.isSnifferMode) {
             controlsPanel.classList.remove('opacity-40', 'pointer-events-none');
@@ -631,10 +626,6 @@ function updateUsbStatus(serial) {
         }
     } else if (status === 'usb_connecting') {
         usbLed.className = 'sys-led sys-led-amber animate-pulse';
-        if (usbStatusBadge) {
-            usbStatusBadge.className = 'sys-usb-status-text text-amber-400';
-            usbStatusBadge.innerText = t('usb.status_connecting');
-        }
         usbAlertBanner.className = 'sys-alert-banner sys-alert-warn';
         if (usbAlertIcon) usbAlertIcon.innerText = '⏳';
         if (usbAlertText) usbAlertText.innerText = t('usb.alert_connecting');
@@ -653,10 +644,6 @@ function updateUsbStatus(serial) {
         }
     } else if (status === 'usb_no_response') {
         usbLed.className = 'sys-led sys-led-amber animate-pulse';
-        if (usbStatusBadge) {
-            usbStatusBadge.className = 'sys-usb-status-text text-amber-400';
-            usbStatusBadge.innerText = t('usb.status_no_response');
-        }
         usbAlertBanner.className = 'sys-alert-banner sys-alert-warn';
         if (usbAlertIcon) usbAlertIcon.innerText = '⚠️';
         if (usbAlertText) usbAlertText.innerText = t('usb.alert_no_response');
@@ -676,10 +663,6 @@ function updateUsbStatus(serial) {
     } else {
         // usb_disconnected
         usbLed.className = 'sys-led sys-led-rose animate-pulse';
-        if (usbStatusBadge) {
-            usbStatusBadge.className = 'sys-usb-status-text text-rose-400';
-            usbStatusBadge.innerText = t('usb.status_disconnected');
-        }
         usbAlertBanner.className = 'sys-alert-banner';
         if (usbAlertIcon) usbAlertIcon.innerText = '🔴';
         if (usbAlertText) usbAlertText.innerText = t('usb.alert_disconnected');
@@ -912,27 +895,13 @@ async function toggleBluetooth() {
     }
 }
 
-async function refreshTic() {
-    if (window.stationHasTic === false) return;
-    if (!window.customFirmwareActive && lastReportedState !== 'A') {
-        alert(t('alert.tic_refresh_state_a'));
-        return;
-    }
-    try {
-        const sideQuery = window.currentSide ? `?side=${window.currentSide}` : '';
-        await apiFetch(`/api/tic/refresh${sideQuery}`, { method: 'POST' });
-    } catch (err) {
-        console.error(err);
-    }
-}
-
 async function sendPostAction(url, bodyObj = null) {
     if (window.isAuthRequired && !window.isAuthenticated) {
         showAuthModal(false);
         return;
     }
-    if (window.currentSupervisionMode === 'local') {
-        alert(typeof t === 'function' ? t('controls.local_mode_notice') : 'Passive mode active: commands are locked.');
+    if (window.isSnifferMode) {
+        alert(typeof t === 'function' ? t('controls.local_mode_notice', 'Passive mode active: commands are locked.') : 'Passive mode active: commands are locked.');
         return;
     }
     if (!window.isUsbConnected) {
@@ -1077,18 +1046,26 @@ function renderUpdateModalContent(info) {
 
     const metaEl = document.getElementById('updModalMeta');
     if (metaEl) {
-        const lines = [];
+        metaEl.textContent = '';
+        const appendMetaRow = (label, value) => {
+            const row = document.createElement('div');
+            row.appendChild(document.createTextNode(`${label} : `));
+            const valSpan = document.createElement('span');
+            valSpan.className = 'text-slate-200 font-mono';
+            valSpan.textContent = value;
+            row.appendChild(valSpan);
+            metaEl.appendChild(row);
+        };
         if (data.published_at) {
-            const pubLabel = typeof t === 'function' ? t('update.published_label') : 'Published on';
+            const pubLabel = typeof t === 'function' ? t('update.published_label', 'Published on') : 'Published on';
             const d = new Date(data.published_at);
-            lines.push(`<div>${pubLabel} : <span class="text-slate-200 font-mono">${isNaN(d) ? data.published_at : d.toLocaleDateString()}</span></div>`);
+            appendMetaRow(pubLabel, isNaN(d) ? String(data.published_at) : d.toLocaleDateString());
         }
         if (data.last_checked) {
-            const chkLabel = typeof t === 'function' ? t('update.checked_label') : 'Last checked';
+            const chkLabel = typeof t === 'function' ? t('update.checked_label', 'Last checked') : 'Last checked';
             const d = new Date(data.last_checked);
-            lines.push(`<div>${chkLabel} : <span class="text-slate-200 font-mono">${isNaN(d) ? data.last_checked : d.toLocaleString()}</span></div>`);
+            appendMetaRow(chkLabel, isNaN(d) ? String(data.last_checked) : d.toLocaleString());
         }
-        metaEl.innerHTML = lines.join('');
     }
 
     const notesWrap = document.getElementById('updModalNotesWrap');

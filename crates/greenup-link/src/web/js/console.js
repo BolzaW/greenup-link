@@ -62,26 +62,6 @@ function initConsole() {
     loadConsoleHistory();
 }
 
-function setDebugMode(enabled) {
-    const visualizerPanel = document.getElementById('visualizerPanel');
-    const consolePanel = document.getElementById('consolePanel');
-    const toggleDebug = document.getElementById('toggleDebug');
-
-    if (toggleDebug) toggleDebug.checked = enabled;
-    localStorage.setItem('greenup_debug_mode', enabled ? 'true' : 'false');
-
-    if (enabled) {
-        if (visualizerPanel) visualizerPanel.classList.add('hidden');
-        if (consolePanel) consolePanel.classList.remove('hidden');
-        syncLogLevelFromServer();
-        startLogStream();
-    } else {
-        if (consolePanel) consolePanel.classList.add('hidden');
-        if (visualizerPanel) visualizerPanel.classList.remove('hidden');
-        stopLogStream();
-    }
-}
-
 function startLogStream() {
     if (logEventSource || isStartingLogStream || maxLogEntries === 0) return;
     if (!window.canReadData || !window.canReadData()) return;
@@ -442,14 +422,6 @@ function updateLogCount() {
 function setupConsoleDomListeners() {
     if (consoleDomListenersAttached) return;
     consoleDomListenersAttached = true;
-
-    // Toggle debug header switch
-    const toggleDebug = document.getElementById('toggleDebug');
-    if (toggleDebug) {
-        toggleDebug.addEventListener('change', (e) => {
-            setDebugMode(e.target.checked);
-        });
-    }
 
     // Scroll listener for detecting user scrolling up
     const scrollArea = document.getElementById('consoleScrollArea');
