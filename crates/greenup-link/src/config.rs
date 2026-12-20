@@ -246,7 +246,18 @@ impl AppConfig {
                             "false" | "0" | "no" => config.http.kiosk_mode = false,
                             _ => {}
                         },
-                        _ => {}
+                        _ => logger::warn(
+                            "CONFIG",
+                            &format!(
+                                "Unknown key '{}' in section [{}]",
+                                key,
+                                if current_section.is_empty() {
+                                    "http"
+                                } else {
+                                    &current_section
+                                }
+                            ),
+                        ),
                     }
                 } else if current_section == "storage" || current_section == "logging" {
                     match key.as_str() {
@@ -285,7 +296,10 @@ impl AppConfig {
                                 config.storage.max_console_logs = max_logs;
                             }
                         }
-                        _ => {}
+                        _ => logger::warn(
+                            "CONFIG",
+                            &format!("Unknown key '{}' in section [{}]", key, current_section),
+                        ),
                     }
                 } else if current_section == "serial" {
                     match key.as_str() {
@@ -315,7 +329,10 @@ impl AppConfig {
                                 config.serial.watchdog_timeout_secs = w;
                             }
                         }
-                        _ => {}
+                        _ => logger::warn(
+                            "CONFIG",
+                            &format!("Unknown key '{}' in section [serial]", key),
+                        ),
                     }
                 } else if current_section == "station" {
                     match key.as_str() {
@@ -358,7 +375,10 @@ impl AppConfig {
                             "false" | "0" | "no" => config.station.force_fm1 = false,
                             _ => {}
                         },
-                        _ => {}
+                        _ => logger::warn(
+                            "CONFIG",
+                            &format!("Unknown key '{}' in section [station]", key),
+                        ),
                     }
                 } else if current_section == "mqtt" {
                     match key.as_str() {
@@ -400,8 +420,19 @@ impl AppConfig {
                             "false" | "0" | "no" => config.mqtt.ha_discovery = false,
                             _ => {}
                         },
-                        _ => {}
+                        _ => logger::warn(
+                            "CONFIG",
+                            &format!("Unknown key '{}' in section [mqtt]", key),
+                        ),
                     }
+                } else {
+                    logger::warn(
+                        "CONFIG",
+                        &format!(
+                            "Unknown section [{}] (ignoring key '{}')",
+                            current_section, key
+                        ),
+                    );
                 }
             }
         }

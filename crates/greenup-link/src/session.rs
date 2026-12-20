@@ -564,7 +564,8 @@ impl SessionStore {
                 session.plug_type = "Schuko".to_string();
             }
 
-            // If transitioning away from an active charge state, integrate the remaining fraction
+            // If transitioning away from an active charge state, update active duration & sync energy
+            // from the single trapezoidal 3-phase integrator in `station.rs` (`tel.energy`).
             let was_charging = is_charging_state(&session.last_sample_state);
             if was_charging && session.last_sample_current > 0.05 {
                 let dt = now_instant
@@ -573,22 +574,9 @@ impl SessionStore {
                     .min(2.0);
                 session.active_charging_duration_secs_f64 += dt;
                 session.cumulative_current_a_secs += (session.last_sample_current as f64) * dt;
-                let effective_voltage = if tel.voltage > 50.0 {
-                    tel.voltage as f64
-                } else {
-                    230.0
-                };
-                let phase_mult = if !is_domestic_state(&session.last_sample_state)
-                    && matches!(session.phase.as_str(), "Tri" | "3-phase" | "3")
-                {
-                    3.0
-                } else {
-                    1.0
-                };
-                session.cumulative_energy_wh += effective_voltage
-                    * (session.last_sample_current as f64)
-                    * phase_mult
-                    * (dt / 3600.0);
+            }
+            if tel.energy.is_finite() && tel.energy > 0.0 {
+                session.cumulative_energy_wh = session.cumulative_energy_wh.max(tel.energy as f64);
             }
             session.last_tick_instant = now_instant;
 
@@ -706,8 +694,10 @@ impl SessionStore {
             if is_charging && tel.current > 0.05 {
                 session.active_charging_duration_secs_f64 += dt;
                 session.cumulative_current_a_secs += (tel.current as f64) * dt;
-                let wh = (live_power as f64) * (dt / 3600.0);
-                session.cumulative_energy_wh += wh;
+            }
+            // Keep session energy synced to the single trapezoidal 3-phase integrator (`tel.energy`)
+            if tel.energy.is_finite() && tel.energy > 0.0 {
+                session.cumulative_energy_wh = session.cumulative_energy_wh.max(tel.energy as f64);
             }
 
             // 2. Track peak metrics

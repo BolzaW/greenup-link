@@ -165,7 +165,11 @@ pub struct BluetoothPayload {
 
 /// GET /
 async fn serve_ui() -> Html<&'static str> {
-    Html(include_str!("web/index.html"))
+    static RENDERED_HTML: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let html = RENDERED_HTML.get_or_init(|| {
+        include_str!("web/index.html").replace("__GREENUP_VER__", env!("CARGO_PKG_VERSION"))
+    });
+    Html(html.as_str())
 }
 
 /// GET /favicon.ico
@@ -1213,22 +1217,29 @@ async fn export_session_handler(
 
     match fmt.as_str() {
         "csv" => {
-            if !csv_path.exists() {
-                return Err((
-                    StatusCode::NOT_FOUND,
-                    Json(json!({ "error": format!("Session CSV file not found for {}", id) })),
-                ));
-            }
-            let content = std::fs::read(&csv_path).map_err(|e| {
-                logger::error(
-                    "API",
-                    &format!("Failed to read CSV file {:?}: {}", csv_path, e),
-                );
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({ "error": "Failed to read CSV file from disk" })),
-                )
-            })?;
+            let content = tokio::task::spawn_blocking(move || std::fs::read(&csv_path))
+                .await
+                .map_err(|e| {
+                    logger::error("API", &format!("CSV export task failed: {}", e));
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({ "error": "Failed to read CSV file from disk" })),
+                    )
+                })?
+                .map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::NotFound {
+                        (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({ "error": format!("Session CSV file not found for {}", id) })),
+                        )
+                    } else {
+                        logger::error("API", &format!("Failed to read CSV file: {}", e));
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({ "error": "Failed to read CSV file from disk" })),
+                        )
+                    }
+                })?;
 
             let mut headers = axum::http::HeaderMap::new();
             headers.insert(
@@ -1243,22 +1254,29 @@ async fn export_session_handler(
             Ok((headers, content).into_response())
         }
         "txt" => {
-            if !txt_path.exists() {
-                return Err((
-                    StatusCode::NOT_FOUND,
-                    Json(json!({ "error": format!("Session TXT file not found for {}", id) })),
-                ));
-            }
-            let content = std::fs::read(&txt_path).map_err(|e| {
-                logger::error(
-                    "API",
-                    &format!("Failed to read TXT file {:?}: {}", txt_path, e),
-                );
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({ "error": "Failed to read TXT file from disk" })),
-                )
-            })?;
+            let content = tokio::task::spawn_blocking(move || std::fs::read(&txt_path))
+                .await
+                .map_err(|e| {
+                    logger::error("API", &format!("TXT export task failed: {}", e));
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({ "error": "Failed to read TXT file from disk" })),
+                    )
+                })?
+                .map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::NotFound {
+                        (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({ "error": format!("Session TXT file not found for {}", id) })),
+                        )
+                    } else {
+                        logger::error("API", &format!("Failed to read TXT file: {}", e));
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({ "error": "Failed to read TXT file from disk" })),
+                        )
+                    }
+                })?;
 
             let mut headers = axum::http::HeaderMap::new();
             headers.insert(
@@ -1273,81 +1291,105 @@ async fn export_session_handler(
             Ok((headers, content).into_response())
         }
         "zip" => {
-            if !csv_path.exists() && !txt_path.exists() {
-                return Err((
-                    StatusCode::NOT_FOUND,
-                    Json(json!({ "error": format!("No session files found on disk for {}", id) })),
-                ));
-            }
+            let zip_id = id.clone();
+            let zip_data = tokio::task::spawn_blocking(
+                move || -> Result<Vec<u8>, (StatusCode, &'static str)> {
+                    let has_csv = csv_path.exists();
+                    let has_txt = txt_path.exists();
+                    if !has_csv && !has_txt {
+                        return Err((StatusCode::NOT_FOUND, "No session files found on disk"));
+                    }
 
-            let mut buffer = std::io::Cursor::new(Vec::new());
-            {
-                let mut zip = zip::ZipWriter::new(&mut buffer);
-                let options = zip::write::SimpleFileOptions::default()
-                    .compression_method(zip::CompressionMethod::Deflated);
+                    let mut buffer = std::io::Cursor::new(Vec::new());
+                    {
+                        let mut zip = zip::ZipWriter::new(&mut buffer);
+                        let options = zip::write::SimpleFileOptions::default()
+                            .compression_method(zip::CompressionMethod::Deflated);
+                        use std::io::Write;
 
-                if csv_path.exists() {
-                    let csv_bytes = std::fs::read(&csv_path).map_err(|e| {
-                        logger::error("API", &format!("Failed to read CSV for ZIP: {}", e));
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(json!({ "error": "Failed to read CSV for ZIP" })),
-                        )
-                    })?;
-                    zip.start_file(format!("{}.csv", id), options)
-                        .map_err(|e| {
-                            logger::error("API", &format!("Failed to start ZIP CSV entry: {}", e));
+                        if has_csv {
+                            let csv_bytes = std::fs::read(&csv_path).map_err(|e| {
+                                logger::error("API", &format!("Failed to read CSV for ZIP: {}", e));
+                                (
+                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                    "Failed to read CSV for ZIP",
+                                )
+                            })?;
+                            zip.start_file(format!("{}.csv", zip_id), options)
+                                .map_err(|e| {
+                                    logger::error(
+                                        "API",
+                                        &format!("Failed to start ZIP CSV entry: {}", e),
+                                    );
+                                    (
+                                        StatusCode::INTERNAL_SERVER_ERROR,
+                                        "Failed to create ZIP entry",
+                                    )
+                                })?;
+                            zip.write_all(&csv_bytes).map_err(|e| {
+                                logger::error(
+                                    "API",
+                                    &format!("Failed to write CSV bytes into ZIP: {}", e),
+                                );
+                                (
+                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                    "Failed to write into ZIP archive",
+                                )
+                            })?;
+                        }
+
+                        if has_txt {
+                            let txt_bytes = std::fs::read(&txt_path).map_err(|e| {
+                                logger::error("API", &format!("Failed to read TXT for ZIP: {}", e));
+                                (
+                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                    "Failed to read TXT for ZIP",
+                                )
+                            })?;
+                            zip.start_file(format!("{}.txt", zip_id), options)
+                                .map_err(|e| {
+                                    logger::error(
+                                        "API",
+                                        &format!("Failed to start ZIP TXT entry: {}", e),
+                                    );
+                                    (
+                                        StatusCode::INTERNAL_SERVER_ERROR,
+                                        "Failed to create ZIP entry",
+                                    )
+                                })?;
+                            zip.write_all(&txt_bytes).map_err(|e| {
+                                logger::error(
+                                    "API",
+                                    &format!("Failed to write TXT bytes into ZIP: {}", e),
+                                );
+                                (
+                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                    "Failed to write into ZIP archive",
+                                )
+                            })?;
+                        }
+
+                        zip.finish().map_err(|e| {
+                            logger::error("API", &format!("Failed to finalize ZIP archive: {}", e));
                             (
                                 StatusCode::INTERNAL_SERVER_ERROR,
-                                Json(json!({ "error": "Failed to create ZIP entry" })),
+                                "Failed to finalize ZIP archive",
                             )
                         })?;
-                    use std::io::Write;
-                    zip.write_all(&csv_bytes).map_err(|e| {
-                        logger::error("API", &format!("Failed to write CSV bytes into ZIP: {}", e));
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(json!({ "error": "Failed to write into ZIP archive" })),
-                        )
-                    })?;
-                }
+                    }
+                    Ok(buffer.into_inner())
+                },
+            )
+            .await
+            .map_err(|e| {
+                logger::error("API", &format!("ZIP export task failed: {}", e));
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "Failed to build ZIP archive" })),
+                )
+            })?
+            .map_err(|(status, msg)| (status, Json(json!({ "error": msg }))))?;
 
-                if txt_path.exists() {
-                    let txt_bytes = std::fs::read(&txt_path).map_err(|e| {
-                        logger::error("API", &format!("Failed to read TXT for ZIP: {}", e));
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(json!({ "error": "Failed to read TXT for ZIP" })),
-                        )
-                    })?;
-                    zip.start_file(format!("{}.txt", id), options)
-                        .map_err(|e| {
-                            logger::error("API", &format!("Failed to start ZIP TXT entry: {}", e));
-                            (
-                                StatusCode::INTERNAL_SERVER_ERROR,
-                                Json(json!({ "error": "Failed to create ZIP entry" })),
-                            )
-                        })?;
-                    use std::io::Write;
-                    zip.write_all(&txt_bytes).map_err(|e| {
-                        logger::error("API", &format!("Failed to write TXT bytes into ZIP: {}", e));
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(json!({ "error": "Failed to write into ZIP archive" })),
-                        )
-                    })?;
-                }
-
-                zip.finish().map_err(|e| {
-                    logger::error("API", &format!("Failed to finalize ZIP archive: {}", e));
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(json!({ "error": "Failed to finalize ZIP archive" })),
-                    )
-                })?;
-            }
-
-            let zip_data = buffer.into_inner();
             let mut headers = axum::http::HeaderMap::new();
             headers.insert(
                 axum::http::header::CONTENT_TYPE,

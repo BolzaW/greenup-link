@@ -593,12 +593,13 @@ pub fn generate_telemetry_topics_with_sessions(
             Some(_) => {
                 let is_act = sessions.is_active_for_side(conn.id);
                 // Try to get live summary if possible
-                let dummy_tel = crate::telemetry::Telemetry {
+                let session_tel = crate::telemetry::Telemetry {
                     side: conn.id,
+                    energy: conn.meter.energy_total_wh,
                     ..Default::default()
                 };
                 if let Some(summary) =
-                    sessions.get_active_session_summary_for_side(conn.id, &dummy_tel)
+                    sessions.get_active_session_summary_for_side(conn.id, &session_tel)
                 {
                     (
                         true,

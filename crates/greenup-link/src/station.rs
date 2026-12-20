@@ -655,12 +655,10 @@ impl AppState {
                         .is_ok()
                     {
                         cursor.last_fm_reset_attempt = Some(std::time::Instant::now());
-                        if let Some(cc_val) = raw.cc {
-                            if cc_val > 0 && cc_val < 32 {
-                                let _ = self
-                                    .serial_tx
-                                    .try_send(Command::SetDirectCurrentLimit(cc_val as u8));
-                            }
+                        if let Some(cmd) =
+                            build_restore_cc_command(raw, self.custom_firmware_enabled())
+                        {
+                            let _ = self.serial_tx.try_send(cmd);
                         }
                     }
                 }
@@ -1279,6 +1277,7 @@ pub async fn execute_charge_action(
 
             // Only issue FM:1 if trapped in Planning/Modbus/OCPP (avoids EEPROM write & CC reset in FM:1/2)
             let prev_cc = raw_atmega.cc;
+            let prev_cc_f = raw_atmega.custom.as_ref().and_then(|c| c.cc_f);
             let exited_special_fm =
                 matches!(raw_atmega.fm.as_deref(), Some("4") | Some("5") | Some("6"));
             if exited_special_fm {
@@ -1326,10 +1325,12 @@ pub async fn execute_charge_action(
 
             // Preserve CC setpoint if FM:1 had to be issued (since FM:1 resets CC to CCS internally)
             if exited_special_fm {
-                if let Some(cc_val) = prev_cc {
-                    if cc_val > 0 && cc_val < 32 {
-                        cmds.push(Command::SetDirectCurrentLimit(cc_val as u8));
-                    }
+                if let Some(cmd) = build_restore_cc_command_values(
+                    prev_cc,
+                    prev_cc_f,
+                    point.custom_firmware_enabled(),
+                ) {
+                    cmds.push(cmd);
                 }
             }
         }
@@ -1343,6 +1344,41 @@ pub async fn execute_charge_action(
         }
     }
     ChargeActionOutcome::Executed
+}
+
+fn build_restore_cc_command(
+    raw: &greenup_driver::raw_state::AtmegaRawState,
+    custom_fw_enabled: bool,
+) -> Option<Command> {
+    build_restore_cc_command_values(
+        raw.cc,
+        raw.custom.as_ref().and_then(|c| c.cc_f),
+        custom_fw_enabled,
+    )
+}
+
+fn build_restore_cc_command_values(
+    cc: Option<u32>,
+    cc_f: Option<f32>,
+    custom_fw_enabled: bool,
+) -> Option<Command> {
+    if custom_fw_enabled {
+        if let Some(amps_f) = cc_f {
+            if amps_f > 0.0 && amps_f < 32.0 {
+                if let Ok(cmd) =
+                    greenup_protocol::custom::CustomCommand::set_float_current_limit(amps_f)
+                {
+                    return Some(Command::Custom(cmd));
+                }
+            }
+        }
+    }
+    if let Some(cc_val) = cc {
+        if cc_val > 0 && cc_val < 32 {
+            return Some(Command::SetDirectCurrentLimit(cc_val as u8));
+        }
+    }
+    None
 }
 
 /// Manages multi-point charging stations (1 or 2 charge points).
