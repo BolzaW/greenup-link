@@ -174,7 +174,8 @@ if ($ConfirmPush -notmatch '^[yY]$') {
     Write-Host "⏪ Cancellation requested: cleaning up local tag..." -ForegroundColor Yellow
     git tag -d $TagName | Out-Null
     if ($ReleaseCommitCreated) {
-        git reset --hard HEAD~1 | Out-Null
+        git reset --mixed HEAD~1 | Out-Null
+        git checkout HEAD -- Cargo.toml Cargo.lock | Out-Null
         Write-Host "   -> Release commit reverted (back to $CurrentVersion)." -ForegroundColor Yellow
     }
     Write-Host "Aborted cleanly. No changes were pushed to GitHub." -ForegroundColor Red

@@ -91,15 +91,11 @@ jobs:
       # Build step
       - name: Build Binary (Standard AArch64)
         if: ${{ !matrix.use_zig }}
-        run: |
-          cargo build --release -p greenup-link --target ${{ matrix.target }}
-          aarch64-linux-gnu-strip target/${{ matrix.target }}/release/greenup-link || true
+        run: cargo build --release -p greenup-link --target ${{ matrix.target }}
 
       - name: Build Binary (Zigbuild ARMv7 glibc 2.24)
         if: ${{ matrix.use_zig }}
-        run: |
-          cargo zigbuild --release -p greenup-link --target ${{ matrix.zig_target }}
-          strip target/${{ matrix.target }}/release/greenup-link || true
+        run: cargo zigbuild --release -p greenup-link --target ${{ matrix.zig_target }}
 
       # Packaging step
       - name: Package Release Assets
@@ -115,6 +111,7 @@ jobs:
           cp "$BIN_PATH" "$PKG_DIR/greenup-link"
           cp "scripts/install.sh" "$PKG_DIR/"
           cp "scripts/uninstall.sh" "$PKG_DIR/"
+          cp "deploy/greenup.toml.example" "$PKG_DIR/"
           cp "README.md" "$PKG_DIR/"
           cp "README.fr.md" "$PKG_DIR/"
           cp "LICENSE" "$PKG_DIR/"

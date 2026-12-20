@@ -375,8 +375,104 @@ generate_random_token() {
 
 CURRENT_TOKEN=""
 if [ -f "$CONFIG_FILE" ]; then
-    CURRENT_TOKEN=$(grep -E '^[[:space:]]*api_token[[:space:]]*=' "$CONFIG_FILE" 2>/dev/null | sed -E 's/^[[:space:]]*api_token[[:space:]]*=[[:space:]]*["'\'']?([^"'\'']*)["'\'']?.*$/\1/' || true)
+    CURRENT_TOKEN=$(awk '
+        /^[[:space:]]*\[/ {
+            sec = $0
+            sub(/^[[:space:]]*\[/, "", sec)
+            sub(/\].*$/, "", sec)
+            gsub(/[[:space:]]/, "", sec)
+            in_http = (sec == "http")
+            next
+        }
+        in_http && /^[[:space:]]*api_token[[:space:]]*=/ {
+            val = $0
+            sub(/^[[:space:]]*api_token[[:space:]]*=[[:space:]]*/, "", val)
+            sub(/[[:space:]]*#.*$/, "", val)
+            gsub(/^[[:space:]]*"|"[[:space:]]*$/, "", val)
+            print val
+            exit
+        }
+    ' "$CONFIG_FILE" 2>/dev/null || true)
 fi
+
+has_env_api_token() {
+    # 1. Explicit env var in current shell
+    if [ -n "${GREENUP_API_TOKEN:-}" ]; then
+        return 0
+    fi
+    # 2. Systemd unit or drop-in Environment / EnvironmentFile (.env) — inspect without sourcing
+    if command -v systemctl >/dev/null 2>&1; then
+        local sys_env
+        sys_env=$(systemctl show -p Environment --value greenup-link.service 2>/dev/null || true)
+        if printf '%s\n' "$sys_env" | tr ' ' '\n' | grep -qE '^GREENUP_API_TOKEN=.+'; then
+            return 0
+        fi
+        local env_files entry file_path
+        env_files=$(systemctl show -p EnvironmentFiles --value greenup-link.service 2>/dev/null || true)
+        for entry in $env_files; do
+            case "$entry" in
+                "("*) continue ;;
+            esac
+            file_path="${entry#-}"
+            if [ -r "$file_path" ] && grep -qE '^[[:space:]]*(export[[:space:]]+)?GREENUP_API_TOKEN[[:space:]]*=[[:space:]]*[^[:space:]"'\''#]' "$file_path" 2>/dev/null; then
+                return 0
+            fi
+        done
+    fi
+    return 1
+}
+
+set_http_api_token() {
+    local cfg="$1"
+    local tok="$2"
+    local tmp_cfg
+    tmp_cfg=$(mktemp "${cfg}.XXXXXX")
+    TOKEN_VALUE="$tok" awk '
+        function toml_escape(s) {
+            gsub(/\\/, "\\\\", s)
+            gsub(/"/, "\\\"", s)
+            return s
+        }
+        BEGIN {
+            tok_line = "api_token = \"" toml_escape(ENVIRON["TOKEN_VALUE"]) "\""
+            in_http = 0
+            seen_http = 0
+            written = 0
+        }
+        /^[[:space:]]*\[/ {
+            if (in_http && !written) {
+                print tok_line
+                written = 1
+            }
+            sec = $0
+            sub(/^[[:space:]]*\[/, "", sec)
+            sub(/\].*$/, "", sec)
+            gsub(/[[:space:]]/, "", sec)
+            in_http = (sec == "http")
+            if (in_http) seen_http = 1
+            print
+            next
+        }
+        in_http && /^[[:space:]]*api_token[[:space:]]*=/ {
+            if (!written) {
+                print tok_line
+                written = 1
+            }
+            next
+        }
+        { print }
+        END {
+            if (in_http && !written) {
+                print tok_line
+            } else if (!seen_http && !written) {
+                print ""
+                print "[http]"
+                print tok_line
+            }
+        }
+    ' "$cfg" > "$tmp_cfg"
+    mv "$tmp_cfg" "$cfg"
+}
 
 if [ -n "$CUSTOM_TOKEN" ]; then
     TOKEN_SET="$CUSTOM_TOKEN"
@@ -390,6 +486,9 @@ elif [ "$GENERATE_TOKEN" = "no" ]; then
 elif [ -f "$CONFIG_FILE" ] && [ -n "$CURRENT_TOKEN" ] && [ "$RECONFIGURE" != true ]; then
     TOKEN_SET="$CURRENT_TOKEN"
     echo "  -> Keeping existing API token configured in $CONFIG_FILE"
+    DO_SET_TOKEN=false
+elif [ "$RECONFIGURE" != true ] && has_env_api_token; then
+    echo "  -> Detected GREENUP_API_TOKEN via environment / systemd EnvironmentFile; keeping greenup.toml api_token unchanged"
     DO_SET_TOKEN=false
 else
     # Interactive prompt (new config, empty token in existing config, or --reconfigure)
@@ -435,267 +534,43 @@ else
     fi
 fi
 
-# Install reference template greenup.toml.example
+# Install reference template greenup.toml.example from a single source of truth
 CONFIG_EXAMPLE="$TARGET_DIR/greenup.toml.example"
-cat << 'EOF' > "$CONFIG_EXAMPLE"
-# ==============================================================================
-# Green'Up Link - Configuration File (Template / Example)
-# ==============================================================================
+CONFIG_TEMPLATE_URL="https://raw.githubusercontent.com/BolzaW/greenup-link/main/deploy/greenup.toml.example"
 
-[http]
-# Network interface and port to listen on.
-# Default: "0.0.0.0:8080" (all network interfaces).
-bind = "0.0.0.0:8080"
-
-# Optional API token / password to protect the Web GUI and REST API.
-# - Leave empty ("") to disable authentication (open access on trusted LAN).
-# - Set a secret string to require authentication on all /api/* routes.
-#   Compatible with:
-#     * Bearer Token : Authorization: Bearer <api_token>  (EVCC, Home Assistant, Web GUI)
-#     * API Key      : X-API-Key: <api_token>
-#     * Basic Auth   : Authorization: Basic <base64(user:api_token)>  (curl -u :token)
-#
-# Note: When set, this token is also used as the default MQTT password under [mqtt]!
-api_token = ""
-
-# Kiosk mode (open consultation):
-# - false : (Default) Standard mode. Full authentication required on the Web GUI and all REST APIs (when api_token is set).
-# - true  : Kiosk mode. Read-only GET APIs and Web GUI consultation are accessible without authentication.
-#           Write/control actions (charge, current, commands, settings) remain protected by api_token.
-kiosk_mode = false
-
-[storage]
-# Directory where daily log files are stored.
-# Default: "logs" (or "/opt/greenup-link/logs" if running as system service)
-log_dir = "logs"
-
-# Directory where charging sessions (CSV data and summaries) are stored.
-# Default: "sessions" (or "/opt/greenup-link/sessions")
-sessions_dir = "sessions"
-
-# Maximum number of saved charging sessions to keep on disk.
-# - > 0 : Keep at most N sessions (Default: 365).
-# - 0   : Disable session file recording completely (live RAM metrics stay active).
-# - -1  : Keep all sessions indefinitely.
-# (Recommended value for OverlayFS configuration: 0)
-max_sessions = 365
-
-# Daily log file retention in days:
-# - > 0 : Keep daily log files for N days (Default: 7).
-# - 0   : Disable writing log files to disk (in-memory Web console buffer & stdout only).
-# (Recommended value for OverlayFS configuration: 0)
-log_retention_days = 7
-
-# Logging verbosity level:
-# Options: "ERROR", "WARN", "INFO", "DEBUG", "TRACE"
-# Default: "INFO"
-# (Recommended value for OverlayFS configuration: "WARN" or "ERROR")
-log_level = "INFO"
-
-[serial]
-# Dual charge point mode:
-# - "auto"  : Automatically detects 1 or 2 charge points based on the station hardware reference (Default)
-# - "true"  : Force 2 charge points mode
-# - "false" : Force 1 charge point mode
-dual_point = "auto"
-
-# Optional serial port(s) to bind.
-# If omitted or left empty / "auto", Green'Up Link automatically discovers available USB serial ports.
-# port = "/dev/ttyUSB0"
-# port2 = "/dev/ttyUSB1"
-
-# Silence timeout before alerting on loss of communication (seconds).
-# Default: 60
-watchdog_timeout_secs = 60
-
-[station]
-# Sniffer mode (passive UART listener):
-# - false : (Default) Active supervision — manages charging and communicates with the ATmega board.
-# - true  : Sniffer mode — passive RX-only monitoring, zero TX commands are ever sent to the ATmega.
-sniffer_mode = false
-
-# Enable detection and support for custom ATmega2560 firmwares (V00.X.X).
-# - false : (Default) Disabled. Strict stock Legrand protocol only; no custom commands are ever sent.
-# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
-custom_firmware = false
-
-# Automatically poll Linky TIC telemetry (TICInfo?) at the interval configured by `tic_pull_interval_secs`.
-# Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
-# - false : (Default) No automatic polling (manual pull via REST/MQTT remains available).
-# - true  : Polls TICInfo? periodically when custom firmware is active.
-auto_pull_tic = false
-
-# Interval / cache freshness duration (in seconds) for Linky TIC telemetry pulls (`TICInfo?`).
-# Used both as the polling period when `auto_pull_tic = true` and as the freshness cache window
-# for manual refresh requests (`POST /api/tic/refresh`, `POST /api/tic/info`, and MQTT `tic/pull/set`).
-# Minimum: 1 second. Default: 10
-tic_pull_interval_secs = 10
-
-# Automatically enforce functioning mode FM:1 when the board reports an unsupported mode
-# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging.
-# - true  : (Default) Automatically resets FM:4/5/6 back to FM:1 (preserving CC setpoint).
-# - false : Disables automatic FM:1 enforcement (for debugging).
-force_fm1 = true
-
-[mqtt]
-# Enable or disable the MQTT client:
-# - false : (Default) MQTT client is not started.
-# - true  : Green'up Link connects to the MQTT broker, publishes telemetry, and listens for commands.
-enabled = false
-
-# MQTT broker host and port (e.g. Mosquitto, Home Assistant broker).
-# Default: "127.0.0.1:1883"
-broker = "127.0.0.1:1883"
-
-# Optional MQTT username.
-# When set (or when api_token is configured under [http]), greenup-link authenticates
-# using `username` (defaults to "greenup-link" if empty) and `http.api_token` as password.
-username = ""
-
-# Base MQTT topic prefix.
-# Default: "greenup"
-base_topic = "greenup"
-
-# Publish Home Assistant MQTT Auto-Discovery payloads (`homeassistant/.../config`).
-# Default: true
-ha_discovery = true
-EOF
-chmod 644 "$CONFIG_EXAMPLE"
-echo "  -> Installed reference template at $CONFIG_EXAMPLE"
-
-if [ ! -f "$CONFIG_FILE" ]; then
-    cat << EOF > "$CONFIG_FILE"
-# ==============================================================================
-# Green'Up Link - Configuration File
-# ==============================================================================
-
-[http]
-# Network interface and port to listen on.
-# Default: "0.0.0.0:8080" (all network interfaces).
-bind = "0.0.0.0:8080"
-
-# Optional API token / password to protect the Web GUI and REST API.
-# - Leave empty ("") to disable authentication (open access on trusted LAN).
-# - Set a secret string to require authentication on all /api/* routes.
-#   Compatible with:
-#     * Bearer Token : Authorization: Bearer <api_token>  (EVCC, Home Assistant, Web GUI)
-#     * API Key      : X-API-Key: <api_token>
-#     * Basic Auth   : Authorization: Basic <base64(user:api_token)>  (curl -u :token)
-#
-# Note: When set, this token is also used as the default MQTT password under [mqtt]!
-api_token = "$TOKEN_SET"
-
-# Kiosk mode (open consultation):
-# - false : (Default) Standard mode. Full authentication required on the Web GUI and all REST APIs (when api_token is set).
-# - true  : Kiosk mode. Read-only GET APIs and Web GUI consultation are accessible without authentication.
-#           Write/control actions (charge, current, commands, settings) remain protected by api_token.
-kiosk_mode = false
-
-[storage]
-# Directory where daily log files are stored.
-# Default: "logs" (or "/opt/greenup-link/logs" if running as system service)
-log_dir = "logs"
-
-# Directory where charging sessions (CSV data and summaries) are stored.
-# Default: "sessions" (or "/opt/greenup-link/sessions")
-sessions_dir = "sessions"
-
-# Maximum number of saved charging sessions to keep on disk.
-# - > 0 : Keep at most N sessions (Default: 365).
-# - 0   : Disable session file recording completely (live RAM metrics stay active).
-# - -1  : Keep all sessions indefinitely.
-# (Recommended value for OverlayFS configuration: 0)
-max_sessions = 365
-
-# Daily log file retention in days:
-# - > 0 : Keep daily log files for N days (Default: 7).
-# - 0   : Disable writing log files to disk (in-memory Web console buffer & stdout only).
-# (Recommended value for OverlayFS configuration: 0)
-log_retention_days = 7
-
-# Logging verbosity level:
-# Options: "ERROR", "WARN", "INFO", "DEBUG", "TRACE"
-# Default: "INFO"
-# (Recommended value for OverlayFS configuration: "WARN" or "ERROR")
-log_level = "INFO"
-
-[serial]
-# Dual charge point mode:
-# - "auto"  : Automatically detects 1 or 2 charge points based on the station hardware reference (Default)
-# - "true"  : Force 2 charge points mode
-# - "false" : Force 1 charge point mode
-dual_point = "auto"
-
-# Optional serial port(s) to bind.
-# If omitted or left empty / "auto", Green'Up Link automatically discovers available USB serial ports.
-# port = "/dev/ttyUSB0"
-# port2 = "/dev/ttyUSB1"
-
-# Silence timeout before alerting on loss of communication (seconds).
-# Default: 60
-watchdog_timeout_secs = 60
-
-[station]
-# Sniffer mode (passive UART listener):
-# - false : (Default) Active supervision — manages charging and communicates with the ATmega board.
-# - true  : Sniffer mode — passive RX-only monitoring, zero TX commands are ever sent to the ATmega.
-sniffer_mode = false
-
-# Enable detection and support for custom ATmega2560 firmwares (V00.X.X).
-# - false : (Default) Disabled. Strict stock Legrand protocol only; no custom commands are ever sent.
-# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
-custom_firmware = false
-
-# Automatically poll Linky TIC telemetry (TICInfo?) at the interval configured by `tic_pull_interval_secs`.
-# Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
-# - false : (Default) No automatic polling (manual pull via REST/MQTT remains available).
-# - true  : Polls TICInfo? periodically when custom firmware is active.
-auto_pull_tic = false
-
-# Interval / cache freshness duration (in seconds) for Linky TIC telemetry pulls (`TICInfo?`).
-# Used both as the polling period when `auto_pull_tic = true` and as the freshness cache window
-# for manual refresh requests (`POST /api/tic/refresh`, `POST /api/tic/info`, and MQTT `tic/pull/set`).
-# Minimum: 1 second. Default: 10
-tic_pull_interval_secs = 10
-
-# Automatically enforce functioning mode FM:1 when the board reports an unsupported mode
-# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging.
-# - true  : (Default) Automatically resets FM:4/5/6 back to FM:1 (preserving CC setpoint).
-# - false : Disables automatic FM:1 enforcement (for debugging).
-force_fm1 = true
-
-[mqtt]
-# Enable or disable the MQTT client:
-# - false : (Default) MQTT client is not started.
-# - true  : Green'up Link connects to the MQTT broker, publishes telemetry, and listens for commands.
-enabled = false
-
-# MQTT broker host and port (e.g. Mosquitto, Home Assistant broker).
-# Default: "127.0.0.1:1883"
-broker = "127.0.0.1:1883"
-
-# Optional MQTT username.
-# When set (or when api_token is configured under [http]), greenup-link authenticates
-# using `username` (defaults to "greenup-link" if empty) and `http.api_token` as password.
-username = ""
-
-# Base MQTT topic prefix.
-# Default: "greenup"
-base_topic = "greenup"
-
-# Publish Home Assistant MQTT Auto-Discovery payloads (`homeassistant/.../config`).
-# Default: true
-ha_discovery = true
-EOF
-    echo "  -> Created configuration file at $CONFIG_FILE"
-elif [ "$DO_SET_TOKEN" = true ]; then
-    if grep -q -E '^[[:space:]]*api_token[[:space:]]*=' "$CONFIG_FILE"; then
-        sed -i -E "s/^[[:space:]]*api_token[[:space:]]*=.*/api_token = \"$TOKEN_SET\"/" "$CONFIG_FILE"
+if [ -f "$SCRIPT_DIR/../deploy/greenup.toml.example" ]; then
+    cp "$SCRIPT_DIR/../deploy/greenup.toml.example" "$CONFIG_EXAMPLE"
+elif [ -f "$SCRIPT_DIR/greenup.toml.example" ]; then
+    cp "$SCRIPT_DIR/greenup.toml.example" "$CONFIG_EXAMPLE"
+elif [ "$OFFLINE" = false ]; then
+    TMP_EXAMPLE=$(mktemp /tmp/greenup-toml-example-XXXXXX)
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$CONFIG_TEMPLATE_URL" -o "$TMP_EXAMPLE" || true
     else
-        echo "" >> "$CONFIG_FILE"
-        echo "api_token = \"$TOKEN_SET\"" >> "$CONFIG_FILE"
+        wget -qO "$TMP_EXAMPLE" "$CONFIG_TEMPLATE_URL" || true
     fi
-    echo "  -> Updated configuration file at $CONFIG_FILE with api_token"
+    if [ -s "$TMP_EXAMPLE" ]; then
+        mv "$TMP_EXAMPLE" "$CONFIG_EXAMPLE"
+    else
+        rm -f "$TMP_EXAMPLE"
+    fi
+fi
+
+if [ ! -f "$CONFIG_EXAMPLE" ]; then
+    echo "⚠️  Could not fetch greenup.toml.example; relying on binary's built-in template on first start."
+else
+    chmod 644 "$CONFIG_EXAMPLE"
+    echo "  -> Installed reference template at $CONFIG_EXAMPLE"
+fi
+
+if [ ! -f "$CONFIG_FILE" ] && [ -f "$CONFIG_EXAMPLE" ]; then
+    cp "$CONFIG_EXAMPLE" "$CONFIG_FILE"
+    echo "  -> Created configuration file at $CONFIG_FILE"
+fi
+
+if [ -f "$CONFIG_FILE" ] && [ "$DO_SET_TOKEN" = true ]; then
+    set_http_api_token "$CONFIG_FILE" "$TOKEN_SET"
+    echo "  -> Updated [http].api_token in $CONFIG_FILE"
 fi
 
 # Ensure proper ownership and standard permissions for the service
@@ -709,7 +584,7 @@ chmod -R 664 "$TARGET_DIR/logs"/* 2>/dev/null || true
 chmod -R 664 "$TARGET_DIR/sessions"/* 2>/dev/null || true
 chmod 755 "$TARGET_BIN"
 [ -f "$UNINSTALL_TARGET" ] && chmod 755 "$UNINSTALL_TARGET"
-chmod 664 "$CONFIG_FILE"
+chmod 640 "$CONFIG_FILE"
 
 
 
