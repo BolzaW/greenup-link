@@ -160,7 +160,7 @@ impl HardwarePhysics {
             if let Some(forced) = self.forced_car_currents {
                 return forced;
             }
-            if self.cp_pwm_ocr >= 255 {
+            if self.cp_pwm_ocr == 255 {
                 // Continuous +12V: vehicle must stop drawing current (or is decelerating in W)
                 return [0.0, 0.0, 0.0];
             }
@@ -232,14 +232,9 @@ impl HardwarePhysics {
         }
 
         if is_t2s_charge {
-            if self.measured_currents[0] > 0.0
+            self.single_phase_detected = !(self.measured_currents[0] > 0.0
                 && self.measured_currents[1] > 0.0
-                && self.measured_currents[2] > 0.0
-            {
-                self.single_phase_detected = false;
-            } else {
-                self.single_phase_detected = true;
-            }
+                && self.measured_currents[2] > 0.0);
         } else {
             self.single_phase_detected = true;
         }

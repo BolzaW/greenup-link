@@ -1,3 +1,4 @@
+use axum::extract::Query;
 use axum::{
     extract::{DefaultBodyLimit, Path, Request, State},
     http::StatusCode,
@@ -9,23 +10,22 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use std::convert::Infallible;
-use tokio_stream::wrappers::BroadcastStream;
-use tokio_stream::StreamExt;
-use serde_json::json;
-use axum::extract::Query;
 use greenup_driver::logger;
 use greenup_driver::serial::TicStartError;
 use greenup_protocol::Command;
+use serde_json::json;
+use std::convert::Infallible;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::StreamExt;
 
 use crate::station::{SharedState, SharedStation};
 
-use std::sync::Arc;
+use crate::auth::{self, AuthState, SharedAuthState};
+use crate::config::HttpConfig;
 use axum::http::header::{
     HeaderValue, CACHE_CONTROL, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
-use crate::auth::{self, AuthState, SharedAuthState};
-use crate::config::HttpConfig;
+use std::sync::Arc;
 
 /// Axum middleware appending standard defensive HTTP security headers to all responses.
 async fn security_headers_middleware(req: Request, next: Next) -> Response {
@@ -81,18 +81,27 @@ pub fn build_router(station: SharedStation, config: HttpConfig) -> Router {
     let protected_api = Router::new()
         .route("/api/sessions", get(list_sessions_handler))
         .route("/api/sessions/{id}/export", get(export_session_handler))
-        .route("/api/sessions/{id}", axum::routing::delete(delete_session_handler))
+        .route(
+            "/api/sessions/{id}",
+            axum::routing::delete(delete_session_handler),
+        )
         .route("/api/logs", get(get_logs))
         .route("/api/logs/stream", get(stream_logs))
         .route("/api/logs/export", get(export_logs))
-        .route("/api/logs/level", get(get_log_level_handler).post(set_log_level_handler))
+        .route(
+            "/api/logs/level",
+            get(get_log_level_handler).post(set_log_level_handler),
+        )
         .route("/api/current/{amps}", post(set_current))
         .route("/api/charge", post(set_charge_state))
         .route("/api/init", post(init_sequence))
         .route("/api/reset", post(reset_board))
         .route("/api/tic/refresh", post(refresh_tic))
         .route("/api/tic/mode", post(set_tic_mode_handler))
-        .route("/api/tic/info", get(get_tic_info_handler).post(pull_tic_info_handler))
+        .route(
+            "/api/tic/info",
+            get(get_tic_info_handler).post(pull_tic_info_handler),
+        )
         .route("/api/update/check", post(check_updates_handler))
         .route("/api/bluetooth", post(set_bluetooth))
         .route("/api/command", post(send_raw_command))
@@ -102,7 +111,10 @@ pub fn build_router(station: SharedStation, config: HttpConfig) -> Router {
         .route("/api/connectors", get(get_connectors))
         .route("/api/connectors/{id}", get(get_connector_by_id))
         .route("/api/connectors/{id}/meter", get(get_connector_meter_by_id))
-        .route("/api/connectors/{id}/status", get(get_connector_status_by_id))
+        .route(
+            "/api/connectors/{id}/status",
+            get(get_connector_status_by_id),
+        )
         .route("/api/meter", get(get_meter))
         .route("/api/status", get(get_status))
         .route("/api/driver/raw", get(get_driver_raw))
@@ -196,73 +208,145 @@ async fn serve_apple_touch_icon() -> impl IntoResponse {
 
 /// GET /locales/fr.json
 async fn serve_fr_json() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/json")], include_str!("locales/fr.json"))
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        include_str!("locales/fr.json"),
+    )
 }
 
 /// GET /locales/en.json
 async fn serve_en_json() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/json")], include_str!("locales/en.json"))
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        include_str!("locales/en.json"),
+    )
 }
 
 /// GET /css/style.css
 async fn serve_css() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("web/css/style.css"))
+    (
+        [(axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("web/css/style.css"),
+    )
 }
 
 /// GET /js/dom.js
 async fn serve_js_dom() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/dom.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/dom.js"),
+    )
 }
 
 /// GET /js/i18n.js
 async fn serve_js_i18n() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/i18n.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/i18n.js"),
+    )
 }
 
 /// GET /js/linky.js
 async fn serve_js_linky() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/linky.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/linky.js"),
+    )
 }
 
 /// GET /js/controls.js
 async fn serve_js_controls() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/controls.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/controls.js"),
+    )
 }
 
 /// GET /js/visuals.js
 async fn serve_js_visuals() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/visuals.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/visuals.js"),
+    )
 }
 
 /// GET /js/api.js
 async fn serve_js_api() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/api.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/api.js"),
+    )
 }
 
 /// GET /js/sessions.js
 async fn serve_js_sessions() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/sessions.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/sessions.js"),
+    )
 }
 
 /// GET /js/config.js
 async fn serve_js_config() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/config.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/config.js"),
+    )
 }
 
 /// GET /js/main.js
 async fn serve_js_main() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/main.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/main.js"),
+    )
 }
 
 /// GET /js/console.js
 async fn serve_js_console() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("web/js/console.js"))
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("web/js/console.js"),
+    )
 }
 
 /// GET /api/logs
 async fn get_logs() -> impl IntoResponse {
     let logs = logger::get_recent_logs();
-    logger::trace("API", &format!("Fetching recent logs buffer ({} entries)", logs.len()));
+    logger::trace(
+        "API",
+        &format!("Fetching recent logs buffer ({} entries)", logs.len()),
+    );
     Json(logs)
 }
 
@@ -287,13 +371,22 @@ async fn stream_logs() -> Sse<impl tokio_stream::Stream<Item = Result<Event, Inf
 /// GET /api/logs/export
 async fn export_logs() -> impl IntoResponse {
     let (filename, content) = logger::get_current_log_content();
-    logger::debug("API", &format!("Exporting log archive: {} ({} bytes)", filename, content.len()));
+    logger::debug(
+        "API",
+        &format!(
+            "Exporting log archive: {} ({} bytes)",
+            filename,
+            content.len()
+        ),
+    );
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
         axum::http::header::CONTENT_TYPE,
         axum::http::HeaderValue::from_static("text/plain; charset=utf-8"),
     );
-    if let Ok(val) = axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}\"", filename)) {
+    if let Ok(val) =
+        axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}\"", filename))
+    {
         headers.insert(axum::http::header::CONTENT_DISPOSITION, val);
     }
     (headers, content)
@@ -322,10 +415,15 @@ async fn set_log_level_handler(Json(payload): Json<LogLevelPayload>) -> impl Int
             Json(json!({ "status": "success", "level": level.as_str() })),
         )
     } else {
-        logger::warn("API", &format!("Invalid log level requested: '{}'", payload.level));
+        logger::warn(
+            "API",
+            &format!("Invalid log level requested: '{}'", payload.level),
+        );
         (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": format!("Invalid log level: '{}'. Expected ERROR, WARN, INFO, DEBUG, or TRACE", payload.level) })),
+            Json(
+                json!({ "error": format!("Invalid log level: '{}'. Expected ERROR, WARN, INFO, DEBUG, or TRACE", payload.level) }),
+            ),
         )
     }
 }
@@ -477,7 +575,9 @@ async fn get_driver_raw(
     }
 }
 
-fn check_serial_connected(state: &SharedState) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
+fn check_serial_connected(
+    state: &SharedState,
+) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
     state.sync_from_driver();
     let tel = state.telemetry.lock().unwrap_or_else(|e| e.into_inner());
     if tel.serial.status != crate::telemetry::SerialStatus::UsbConnected {
@@ -505,7 +605,9 @@ fn check_serial_connected(state: &SharedState) -> Result<(), (StatusCode, Json<s
     Ok(())
 }
 
-fn check_mode_allows_commands(state: &SharedState) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
+fn check_mode_allows_commands(
+    state: &SharedState,
+) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
     if state.sniffer_mode() {
         return Err((
             StatusCode::FORBIDDEN,
@@ -555,17 +657,14 @@ async fn set_current(
             Json(json!({"error": "Internal error: Failed to communicate with serial thread"})),
         ),
         Err(err_msg) => {
-            logger::log("API", &format!("Rejecting out of bounds current: {:.2}A", amps));
+            logger::log(
+                "API",
+                &format!("Rejecting out of bounds current: {:.2}A", amps),
+            );
             (StatusCode::BAD_REQUEST, Json(json!({"error": err_msg})))
         }
     }
 }
-
-
-
-/// POST /api/charge/disable
-
-/// POST /api/t2/enable
 
 /// POST /api/init
 async fn init_sequence(
@@ -579,16 +678,20 @@ async fn init_sequence(
     if let Err(res) = check_serial_connected(&state) {
         return res;
     }
-    logger::log("API", &format!("Starting initialization sequence (Side {})", state.side()));
+    logger::log(
+        "API",
+        &format!("Starting initialization sequence (Side {})", state.side()),
+    );
     tokio::spawn(async move {
         // Runs driver handshake + startup queries, then factorized post-init checks
         // (`About?`/`TICMode?`/`TICInfo?` on custom firmware, or `TICTM:1` on stock when eligible).
         crate::station::trigger_init_sequence(&state).await;
     });
-    (StatusCode::OK, Json(json!({"status": "success", "message": "Initialization sequence started"})))
+    (
+        StatusCode::OK,
+        Json(json!({"status": "success", "message": "Initialization sequence started"})),
+    )
 }
-
-
 
 /// POST /api/reset
 async fn reset_board(
@@ -602,19 +705,22 @@ async fn reset_board(
     if let Err(res) = check_serial_connected(&state) {
         return res;
     }
-    logger::warn("API", &format!("Hardware restart request (Reset) on Side {}", state.side()));
+    logger::warn(
+        "API",
+        &format!("Hardware restart request (Reset) on Side {}", state.side()),
+    );
     if state.serial_tx.send(Command::Reset).await.is_ok() {
-        (StatusCode::OK, Json(json!({"status": "success", "message": "ATmega board restart requested"})))
+        (
+            StatusCode::OK,
+            Json(json!({"status": "success", "message": "ATmega board restart requested"})),
+        )
     } else {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "Serial communication error"})))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "Serial communication error"})),
+        )
     }
 }
-
-
-
-
-
-
 
 /// Maximum allowed HTTP request body size (4 KB).
 const MAX_REQUEST_BODY_SIZE: usize = 4096;
@@ -624,7 +730,9 @@ const MAX_RAW_COMMAND_LEN: usize = 20;
 fn is_valid_raw_command(cmd: &str) -> bool {
     !cmd.is_empty()
         && cmd.len() <= MAX_RAW_COMMAND_LEN
-        && cmd.chars().all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '?')
+        && cmd
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '?')
 }
 
 /// POST /api/command
@@ -653,15 +761,29 @@ async fn send_raw_command(
     }
 
     if cmd.eq_ignore_ascii_case("service") {
-        logger::warn("API", "Warning: ATmega interactive service menu triggered via raw command");
+        logger::warn(
+            "API",
+            "Warning: ATmega interactive service menu triggered via raw command",
+        );
     } else {
         logger::info("API", &format!("Raw command: {}", cmd));
     }
 
-    if state.serial_tx.send(Command::Raw(cmd.to_string())).await.is_ok() {
-        (StatusCode::OK, Json(json!({"status": "success", "message": "Command sent"})))
+    if state
+        .serial_tx
+        .send(Command::Raw(cmd.to_string()))
+        .await
+        .is_ok()
+    {
+        (
+            StatusCode::OK,
+            Json(json!({"status": "success", "message": "Command sent"})),
+        )
     } else {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "Serial communication error"})))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "Serial communication error"})),
+        )
     }
 }
 
@@ -679,9 +801,15 @@ async fn refresh_tic(
     }
     state.sync_from_driver();
     if state.is_custom_firmware_active() {
-        logger::debug("API", &format!("Manual TIC refresh (TICInfo?) on Side {}", state.side()));
+        logger::debug(
+            "API",
+            &format!("Manual TIC refresh (TICInfo?) on Side {}", state.side()),
+        );
         return match crate::custom_ext::pull_tic_info(&state).await {
-            Ok(true) => (StatusCode::OK, Json(json!({"status": "success", "message": "TICInfo? query sent"}))),
+            Ok(true) => (
+                StatusCode::OK,
+                Json(json!({"status": "success", "message": "TICInfo? query sent"})),
+            ),
             Ok(false) => (
                 StatusCode::OK,
                 Json(json!({
@@ -696,16 +824,27 @@ async fn refresh_tic(
             ),
         };
     }
-    logger::log("API", &format!("Manual TIC detection request (TICTM:1) on Side {}", state.side()));
+    logger::log(
+        "API",
+        &format!(
+            "Manual TIC detection request (TICTM:1) on Side {}",
+            state.side()
+        ),
+    );
     match crate::station::start_tic_detection(&state).await {
-        Ok(()) => (StatusCode::OK, Json(json!({"status": "success", "message": "TIC detection started"}))),
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({"status": "success", "message": "TIC detection started"})),
+        ),
         Err(TicStartError::NotSupported) => (
             StatusCode::BAD_REQUEST,
             Json(json!({"error": "TIC is not supported on this charging station model"})),
         ),
         Err(TicStartError::NotInStateA(current)) => (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error": format!("TIC detection can only be done when the charging station is free (State:A). Current state: {}", current)})),
+            Json(
+                json!({"error": format!("TIC detection can only be done when the charging station is free (State:A). Current state: {}", current)}),
+            ),
         ),
         Err(TicStartError::Serial) => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -719,7 +858,9 @@ struct SetTicModePayload {
     mode: serde_json::Value,
 }
 
-fn parse_tic_mode_value(val: &serde_json::Value) -> Option<greenup_protocol::custom::TicOperatingMode> {
+fn parse_tic_mode_value(
+    val: &serde_json::Value,
+) -> Option<greenup_protocol::custom::TicOperatingMode> {
     if let Some(n) = val.as_u64() {
         return u8::try_from(n)
             .ok()
@@ -748,7 +889,9 @@ async fn set_tic_mode_handler(
     let Some(mode) = parse_tic_mode_value(&payload.mode) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error": "Invalid TIC operating mode (expected 0..4 or disabled/normal/shed_only/hc_hp_only/telemetry_only)"})),
+            Json(
+                json!({"error": "Invalid TIC operating mode (expected 0..4 or disabled/normal/shed_only/hc_hp_only/telemetry_only)"}),
+            ),
         );
     };
     match crate::custom_ext::set_tic_mode(&state, mode).await {
@@ -855,7 +998,13 @@ async fn set_voltage(
     Json(payload): Json<SetVoltagePayload>,
 ) -> impl IntoResponse {
     if payload.voltage < 100.0 || payload.voltage > 300.0 {
-        logger::log("API", &format!("Rejecting out of bounds external voltage: {:.1}V", payload.voltage));
+        logger::log(
+            "API",
+            &format!(
+                "Rejecting out of bounds external voltage: {:.1}V",
+                payload.voltage
+            ),
+        );
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
@@ -868,7 +1017,10 @@ async fn set_voltage(
     let ttl = payload.ttl_seconds.unwrap_or(60);
     logger::trace(
         "API",
-        &format!("External grid voltage updated → {:.1}V (TTL: {}s)", payload.voltage, ttl),
+        &format!(
+            "External grid voltage updated → {:.1}V (TTL: {}s)",
+            payload.voltage, ttl
+        ),
     );
 
     // Apply to Point 1
@@ -908,27 +1060,33 @@ async fn set_bluetooth(
         return res;
     }
     let cmd = Command::SetBluetooth(payload.enabled);
-    let log_msg = if payload.enabled { "Activating" } else { "Deactivating" };
-    
+    let log_msg = if payload.enabled {
+        "Activating"
+    } else {
+        "Deactivating"
+    };
+
     logger::log("API", &format!("{} Bluetooth requested", log_msg));
-    
+
     if state.serial_tx.send(cmd).await.is_ok() {
         (
             StatusCode::OK,
-            Json(json!({"status": "success", "message": format!("Bluetooth successfully {}", if payload.enabled { "activated" } else { "deactivated" })}))
+            Json(
+                json!({"status": "success", "message": format!("Bluetooth successfully {}", if payload.enabled { "activated" } else { "deactivated" })}),
+            ),
         )
     } else {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "Serial communication error"}))
+            Json(json!({"error": "Serial communication error"})),
         )
     }
 }
 
-
-
 #[derive(serde::Deserialize)]
-pub struct ChargeActionPayload { action: String }
+pub struct ChargeActionPayload {
+    action: String,
+}
 
 /// POST /api/charge
 async fn set_charge_state(
@@ -995,7 +1153,9 @@ async fn list_sessions_handler(
     let target_side = query.side.unwrap_or(1);
     let state = station.get_point(Some(target_side));
     let active_summary = if let Ok(tel) = state.telemetry.lock() {
-        station.sessions.get_active_session_summary_for_side(target_side, &tel)
+        station
+            .sessions
+            .get_active_session_summary_for_side(target_side, &tel)
     } else {
         None
     };
@@ -1040,8 +1200,16 @@ async fn export_session_handler(
     let csv_path = sessions_dir.join(format!("{}.csv", id));
     let txt_path = sessions_dir.join(format!("{}.txt", id));
 
-    let fmt = query.format.as_deref().unwrap_or("csv").trim().to_lowercase();
-    logger::debug("API", &format!("Export requested for session '{}' in format '{}'", id, fmt));
+    let fmt = query
+        .format
+        .as_deref()
+        .unwrap_or("csv")
+        .trim()
+        .to_lowercase();
+    logger::debug(
+        "API",
+        &format!("Export requested for session '{}' in format '{}'", id, fmt),
+    );
 
     match fmt.as_str() {
         "csv" => {
@@ -1052,7 +1220,10 @@ async fn export_session_handler(
                 ));
             }
             let content = std::fs::read(&csv_path).map_err(|e| {
-                logger::error("API", &format!("Failed to read CSV file {:?}: {}", csv_path, e));
+                logger::error(
+                    "API",
+                    &format!("Failed to read CSV file {:?}: {}", csv_path, e),
+                );
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({ "error": "Failed to read CSV file from disk" })),
@@ -1064,7 +1235,9 @@ async fn export_session_handler(
                 axum::http::header::CONTENT_TYPE,
                 axum::http::HeaderValue::from_static("text/csv; charset=utf-8"),
             );
-            if let Ok(disp) = axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}.csv\"", id)) {
+            if let Ok(disp) =
+                axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}.csv\"", id))
+            {
                 headers.insert(axum::http::header::CONTENT_DISPOSITION, disp);
             }
             Ok((headers, content).into_response())
@@ -1077,7 +1250,10 @@ async fn export_session_handler(
                 ));
             }
             let content = std::fs::read(&txt_path).map_err(|e| {
-                logger::error("API", &format!("Failed to read TXT file {:?}: {}", txt_path, e));
+                logger::error(
+                    "API",
+                    &format!("Failed to read TXT file {:?}: {}", txt_path, e),
+                );
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({ "error": "Failed to read TXT file from disk" })),
@@ -1089,7 +1265,9 @@ async fn export_session_handler(
                 axum::http::header::CONTENT_TYPE,
                 axum::http::HeaderValue::from_static("text/plain; charset=utf-8"),
             );
-            if let Ok(disp) = axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}.txt\"", id)) {
+            if let Ok(disp) =
+                axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}.txt\"", id))
+            {
                 headers.insert(axum::http::header::CONTENT_DISPOSITION, disp);
             }
             Ok((headers, content).into_response())
@@ -1116,13 +1294,14 @@ async fn export_session_handler(
                             Json(json!({ "error": "Failed to read CSV for ZIP" })),
                         )
                     })?;
-                    zip.start_file(format!("{}.csv", id), options).map_err(|e| {
-                        logger::error("API", &format!("Failed to start ZIP CSV entry: {}", e));
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(json!({ "error": "Failed to create ZIP entry" })),
-                        )
-                    })?;
+                    zip.start_file(format!("{}.csv", id), options)
+                        .map_err(|e| {
+                            logger::error("API", &format!("Failed to start ZIP CSV entry: {}", e));
+                            (
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                Json(json!({ "error": "Failed to create ZIP entry" })),
+                            )
+                        })?;
                     use std::io::Write;
                     zip.write_all(&csv_bytes).map_err(|e| {
                         logger::error("API", &format!("Failed to write CSV bytes into ZIP: {}", e));
@@ -1141,13 +1320,14 @@ async fn export_session_handler(
                             Json(json!({ "error": "Failed to read TXT for ZIP" })),
                         )
                     })?;
-                    zip.start_file(format!("{}.txt", id), options).map_err(|e| {
-                        logger::error("API", &format!("Failed to start ZIP TXT entry: {}", e));
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(json!({ "error": "Failed to create ZIP entry" })),
-                        )
-                    })?;
+                    zip.start_file(format!("{}.txt", id), options)
+                        .map_err(|e| {
+                            logger::error("API", &format!("Failed to start ZIP TXT entry: {}", e));
+                            (
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                Json(json!({ "error": "Failed to create ZIP entry" })),
+                            )
+                        })?;
                     use std::io::Write;
                     zip.write_all(&txt_bytes).map_err(|e| {
                         logger::error("API", &format!("Failed to write TXT bytes into ZIP: {}", e));
@@ -1173,7 +1353,9 @@ async fn export_session_handler(
                 axum::http::header::CONTENT_TYPE,
                 axum::http::HeaderValue::from_static("application/zip"),
             );
-            if let Ok(disp) = axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}.zip\"", id)) {
+            if let Ok(disp) =
+                axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}.zip\"", id))
+            {
                 headers.insert(axum::http::header::CONTENT_DISPOSITION, disp);
             }
             Ok((headers, zip_data).into_response())
@@ -1214,10 +1396,7 @@ async fn delete_session_handler(
             } else {
                 StatusCode::BAD_REQUEST
             };
-            Err((
-                status,
-                Json(json!({ "error": err_msg })),
-            ))
+            Err((status, Json(json!({ "error": err_msg }))))
         }
     }
 }
@@ -1225,11 +1404,11 @@ async fn delete_session_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-    use tokio::sync::mpsc;
     use crate::hardware_specs::HardwareCapabilities;
     use crate::station::{AppState, StationManager};
     use crate::telemetry::{OcppChargePointStatus, SerialStatus};
+    use std::sync::Arc;
+    use tokio::sync::mpsc;
 
     fn make_test_station() -> (Arc<StationManager>, Arc<AppState>, mpsc::Receiver<Command>) {
         let (tx, rx) = mpsc::channel(20);
@@ -1256,7 +1435,15 @@ mod tests {
         (station, point1, rx)
     }
 
-    fn make_dual_test_station() -> (Arc<StationManager>, Arc<AppState>, Arc<AppState>, mpsc::Receiver<Command>, mpsc::Receiver<Command>) {
+    type DualTestStation = (
+        Arc<StationManager>,
+        Arc<AppState>,
+        Arc<AppState>,
+        mpsc::Receiver<Command>,
+        mpsc::Receiver<Command>,
+    );
+
+    fn make_dual_test_station() -> DualTestStation {
         let (tx1, rx1) = mpsc::channel(20);
         let (tx2, rx2) = mpsc::channel(20);
         let point1 = Arc::new(AppState::new_with_side(1, tx1));
@@ -1317,7 +1504,9 @@ mod tests {
         assert_eq!(res_state.status(), StatusCode::OK);
 
         // 2. GET /api/station
-        let res_station = get_station(State(station.clone()), Query(SideQuery::default())).await.into_response();
+        let res_station = get_station(State(station.clone()), Query(SideQuery::default()))
+            .await
+            .into_response();
         assert_eq!(res_station.status(), StatusCode::OK);
 
         // 3. GET /api/connectors
@@ -1325,42 +1514,74 @@ mod tests {
         assert_eq!(res_connectors.status(), StatusCode::OK);
 
         // 4. GET /api/connectors/:id
-        let res_c1 = get_connector_by_id(State(station.clone()), axum::extract::Path(1)).await.into_response();
+        let res_c1 = get_connector_by_id(State(station.clone()), axum::extract::Path(1))
+            .await
+            .into_response();
         assert_eq!(res_c1.status(), StatusCode::OK);
-        let res_c99 = get_connector_by_id(State(station.clone()), axum::extract::Path(99)).await.into_response();
+        let res_c99 = get_connector_by_id(State(station.clone()), axum::extract::Path(99))
+            .await
+            .into_response();
         assert_eq!(res_c99.status(), StatusCode::NOT_FOUND);
 
         // 5. GET /api/connectors/:id/meter
-        let res_m1 = get_connector_meter_by_id(State(station.clone()), axum::extract::Path(1)).await.into_response();
+        let res_m1 = get_connector_meter_by_id(State(station.clone()), axum::extract::Path(1))
+            .await
+            .into_response();
         assert_eq!(res_m1.status(), StatusCode::OK);
-        let res_m99 = get_connector_meter_by_id(State(station.clone()), axum::extract::Path(99)).await.into_response();
+        let res_m99 = get_connector_meter_by_id(State(station.clone()), axum::extract::Path(99))
+            .await
+            .into_response();
         assert_eq!(res_m99.status(), StatusCode::NOT_FOUND);
 
         // 6. GET /api/connectors/:id/status
-        let res_s1 = get_connector_status_by_id(State(station.clone()), axum::extract::Path(1)).await.into_response();
+        let res_s1 = get_connector_status_by_id(State(station.clone()), axum::extract::Path(1))
+            .await
+            .into_response();
         assert_eq!(res_s1.status(), StatusCode::OK);
-        let res_s99 = get_connector_status_by_id(State(station.clone()), axum::extract::Path(99)).await.into_response();
+        let res_s99 = get_connector_status_by_id(State(station.clone()), axum::extract::Path(99))
+            .await
+            .into_response();
         assert_eq!(res_s99.status(), StatusCode::NOT_FOUND);
 
         // 7. GET /api/meter & GET /api/status (primary)
-        let res_meter = get_meter(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_meter = get_meter(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_meter.status(), StatusCode::OK);
-        let res_status = get_status(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_status = get_status(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_status.status(), StatusCode::OK);
 
         // Dual point station tests
         let (dual_station, _dp1, _dp2, _drx1, _drx2) = make_dual_test_station();
-        let dual_meter_p1 = get_meter(State(dual_station.clone()), Query(SideQuery { side: Some(1) })).await.into_response();
+        let dual_meter_p1 = get_meter(
+            State(dual_station.clone()),
+            Query(SideQuery { side: Some(1) }),
+        )
+        .await
+        .into_response();
         assert_eq!(dual_meter_p1.status(), StatusCode::OK);
 
-        let dual_status_p2 = get_status(State(dual_station.clone()), Query(SideQuery { side: Some(2) })).await.into_response();
+        let dual_status_p2 = get_status(
+            State(dual_station.clone()),
+            Query(SideQuery { side: Some(2) }),
+        )
+        .await
+        .into_response();
         assert_eq!(dual_status_p2.status(), StatusCode::OK);
 
         let snap_res = get_state(State(dual_station.clone())).await.into_response();
         assert_eq!(snap_res.status(), StatusCode::OK);
         let snap = dual_station.snapshot();
-        assert_eq!(snap.connectors[0].status.ocpp, OcppChargePointStatus::Available);
-        assert_eq!(snap.connectors[1].status.ocpp, OcppChargePointStatus::Charging);
+        assert_eq!(
+            snap.connectors[0].status.ocpp,
+            OcppChargePointStatus::Available
+        );
+        assert_eq!(
+            snap.connectors[1].status.ocpp,
+            OcppChargePointStatus::Charging
+        );
     }
 
     #[tokio::test]
@@ -1368,24 +1589,39 @@ mod tests {
         let (station, point1, _rx) = make_test_station();
 
         // 1. Out of bounds voltage (< 100V) -> 400 Bad Request
-        let res = set_voltage(State(station.clone()), Json(SetVoltagePayload {
-            voltage: 80.0,
-            ttl_seconds: Some(60),
-        })).await.into_response();
+        let res = set_voltage(
+            State(station.clone()),
+            Json(SetVoltagePayload {
+                voltage: 80.0,
+                ttl_seconds: Some(60),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 
         // 2. Out of bounds voltage (> 300V) -> 400 Bad Request
-        let res = set_voltage(State(station.clone()), Json(SetVoltagePayload {
-            voltage: 350.0,
-            ttl_seconds: Some(60),
-        })).await.into_response();
+        let res = set_voltage(
+            State(station.clone()),
+            Json(SetVoltagePayload {
+                voltage: 350.0,
+                ttl_seconds: Some(60),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 
         // 3. Valid voltage -> 200 OK
-        let res = set_voltage(State(station.clone()), Json(SetVoltagePayload {
-            voltage: 236.4,
-            ttl_seconds: Some(120),
-        })).await.into_response();
+        let res = set_voltage(
+            State(station.clone()),
+            Json(SetVoltagePayload {
+                voltage: 236.4,
+                ttl_seconds: Some(120),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
 
         {
@@ -1396,10 +1632,15 @@ mod tests {
         }
 
         // 4. Reset voltage with ttl=0 -> falls back to default 230V
-        let res = set_voltage(State(station.clone()), Json(SetVoltagePayload {
-            voltage: 230.0,
-            ttl_seconds: Some(0),
-        })).await.into_response();
+        let res = set_voltage(
+            State(station.clone()),
+            Json(SetVoltagePayload {
+                voltage: 230.0,
+                ttl_seconds: Some(0),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
 
         {
@@ -1419,7 +1660,9 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.serial.status = SerialStatus::UsbDisconnected;
         }
-        let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // Mark USB connected
@@ -1433,7 +1676,9 @@ mod tests {
             let mut info = point1.info.lock().unwrap();
             info.capabilities = Some(HardwareCapabilities::from_reference("058030"));
         }
-        let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
         // 3. Hardware with TIC (058001), but state is not "A" -> BAD_REQUEST (400)
@@ -1443,7 +1688,9 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.greenup_state = "C".to_string();
         }
-        let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
         // 4. Hardware with TIC and state is "A" -> OK (200)
@@ -1451,7 +1698,9 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.greenup_state = "A".to_string();
         }
-        let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let response = refresh_tic(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(response.status(), StatusCode::OK);
     }
 
@@ -1471,16 +1720,25 @@ mod tests {
         point1.sync_from_driver();
         while rx.try_recv().is_ok() {}
 
-        let res_refresh = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_refresh = refresh_tic(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_refresh.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(res_refresh.into_body(), usize::MAX).await.unwrap();
+        let body = axum::body::to_bytes(res_refresh.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let json_val: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json_val["cached"], true);
         assert_eq!(json_val["message"], "TICInfo cache is fresh (< 15s)");
 
-        let res_info = pull_tic_info_handler(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_info =
+            pull_tic_info_handler(State(station.clone()), Query(SideQuery { side: None }))
+                .await
+                .into_response();
         assert_eq!(res_info.status(), StatusCode::OK);
-        let body_info = axum::body::to_bytes(res_info.into_body(), usize::MAX).await.unwrap();
+        let body_info = axum::body::to_bytes(res_info.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let json_info: serde_json::Value = serde_json::from_slice(&body_info).unwrap();
         assert_eq!(json_info["cached"], true);
         assert_eq!(json_info["message"], "TICInfo cache is fresh (< 15s)");
@@ -1488,11 +1746,16 @@ mod tests {
 
         // Expire cache beyond configured 15s -> triggers fresh TICInfo? query
         if let Ok(mut tel) = point1.telemetry.lock() {
-            tel.last_tic_info_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(16));
+            tel.last_tic_info_at =
+                Some(std::time::Instant::now() - std::time::Duration::from_secs(16));
         }
-        let res_expired = refresh_tic(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_expired = refresh_tic(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_expired.status(), StatusCode::OK);
-        let body_expired = axum::body::to_bytes(res_expired.into_body(), usize::MAX).await.unwrap();
+        let body_expired = axum::body::to_bytes(res_expired.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let json_expired: serde_json::Value = serde_json::from_slice(&body_expired).unwrap();
         assert!(json_expired.get("cached").is_none());
         assert_eq!(json_expired["message"], "TICInfo? query sent");
@@ -1520,47 +1783,54 @@ mod tests {
         let res_charge = set_charge_state(
             State(station.clone()),
             Query(SideQuery { side: None }),
-            Json(ChargeActionPayload { action: "enable".to_string() }),
-        ).await.into_response();
+            Json(ChargeActionPayload {
+                action: "enable".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_charge.status(), StatusCode::FORBIDDEN);
 
         let res_current = set_current(
             State(station.clone()),
             axum::extract::Path(16.0),
             Query(SideQuery { side: None }),
-        ).await.into_response();
+        )
+        .await
+        .into_response();
         assert_eq!(res_current.status(), StatusCode::FORBIDDEN);
 
         let res_raw = send_raw_command(
             State(station.clone()),
             Query(SideQuery { side: None }),
             "RESET".to_string(),
-        ).await.into_response();
+        )
+        .await
+        .into_response();
         assert_eq!(res_raw.status(), StatusCode::FORBIDDEN);
 
-        let res_init = init_sequence(
-            State(station.clone()),
-            Query(SideQuery { side: None }),
-        ).await.into_response();
+        let res_init = init_sequence(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_init.status(), StatusCode::FORBIDDEN);
 
-        let res_reset = reset_board(
-            State(station.clone()),
-            Query(SideQuery { side: None }),
-        ).await.into_response();
+        let res_reset = reset_board(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_reset.status(), StatusCode::FORBIDDEN);
 
         let res_bt = set_bluetooth(
             State(station.clone()),
             Query(SideQuery { side: None }),
             Json(BluetoothPayload { enabled: true }),
-        ).await.into_response();
+        )
+        .await
+        .into_response();
         assert_eq!(res_bt.status(), StatusCode::FORBIDDEN);
 
-        let res_tic = refresh_tic(
-            State(station.clone()),
-            Query(SideQuery { side: None }),
-        ).await.into_response();
+        let res_tic = refresh_tic(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_tic.status(), StatusCode::FORBIDDEN);
 
         // In Sniffer mode, set_voltage (software-only calculation) must still succeed (200 OK)
@@ -1570,7 +1840,9 @@ mod tests {
                 voltage: 235.0,
                 ttl_seconds: Some(60),
             }),
-        ).await.into_response();
+        )
+        .await
+        .into_response();
         assert_eq!(res_voltage.status(), StatusCode::OK);
     }
 
@@ -1583,7 +1855,15 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.serial.status = SerialStatus::UsbDisconnected;
         }
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "enable".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "enable".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // Reconnect USB
@@ -1593,41 +1873,119 @@ mod tests {
         }
 
         // 2. Invalid & removed legacy actions -> 400
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "invalid_action".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "invalid_action".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-        let res_pause = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "pause".to_string() })).await.into_response();
+        let res_pause = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "pause".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_pause.status(), StatusCode::BAD_REQUEST);
-        let res_resume = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "resume".to_string() })).await.into_response();
+        let res_resume = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "resume".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_resume.status(), StatusCode::BAD_REQUEST);
 
         // 3. Action enable -> sends SetExternalSignal(false), SetDerogation(true) (NO AuthorizeType2)
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "enable".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "enable".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetExternalSignal(false));
         assert_eq!(rx.recv().await.unwrap(), Command::SetDerogation(true));
         assert!(rx.try_recv().is_err());
 
         // 4. Action disable -> sends SetDerogation(false), SetExternalSignal(true)
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "disable".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "disable".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetDerogation(false));
         assert_eq!(rx.recv().await.unwrap(), Command::SetExternalSignal(true));
 
         // 5. Action suspend / authorize -> sends SetChargeAuthorization(false / true)
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "suspend".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "suspend".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
-        assert_eq!(rx.recv().await.unwrap(), Command::SetChargeAuthorization(false));
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Command::SetChargeAuthorization(false)
+        );
 
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "authorize".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "authorize".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
-        assert_eq!(rx.recv().await.unwrap(), Command::SetChargeAuthorization(true));
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Command::SetChargeAuthorization(true)
+        );
 
         // 6. Action stop_session / start_session -> sends SetStartButton(false / true)
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "stop_session".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "stop_session".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetStartButton(false));
 
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "start_session".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "start_session".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetStartButton(true));
 
@@ -1648,9 +2006,22 @@ mod tests {
             ("wake", Command::SetSleep(false)),
         ];
         for (action_name, expected_cmd) in extra_cases {
-            let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: action_name.to_string() })).await.into_response();
+            let res = set_charge_state(
+                State(station.clone()),
+                Query(SideQuery { side: None }),
+                Json(ChargeActionPayload {
+                    action: action_name.to_string(),
+                }),
+            )
+            .await
+            .into_response();
             assert_eq!(res.status(), StatusCode::OK, "action {}", action_name);
-            assert_eq!(rx.recv().await.unwrap(), expected_cmd, "action {}", action_name);
+            assert_eq!(
+                rx.recv().await.unwrap(),
+                expected_cmd,
+                "action {}",
+                action_name
+            );
         }
 
         // 8. Action disable while local_override is active -> 200 OK ignored, no serial command sent
@@ -1661,9 +2032,19 @@ mod tests {
             raw.em = Some("XX1".to_string());
         });
         point1.set_local_override_disable_lock_secs(30);
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "disable".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "disable".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let json_val: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json_val["status"], "ignored");
         assert_eq!(json_val["reason"], "local_override_active");
@@ -1672,7 +2053,15 @@ mod tests {
 
         // 9. Setting lock to 0 allows disable and clears local_override
         point1.set_local_override_disable_lock_secs(0);
-        let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: "disable".to_string() })).await.into_response();
+        let res = set_charge_state(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(ChargeActionPayload {
+                action: "disable".to_string(),
+            }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetDerogation(false));
         assert_eq!(rx.recv().await.unwrap(), Command::SetExternalSignal(true));
@@ -1683,9 +2072,24 @@ mod tests {
             raw.tic_test_b = Some("9600".to_string());
         });
         for cau_action in ["suspend", "authorize"] {
-            let res = set_charge_state(State(station.clone()), Query(SideQuery { side: None }), Json(ChargeActionPayload { action: cau_action.to_string() })).await.into_response();
-            assert_eq!(res.status(), StatusCode::BAD_REQUEST, "action {}", cau_action);
-            let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            let res = set_charge_state(
+                State(station.clone()),
+                Query(SideQuery { side: None }),
+                Json(ChargeActionPayload {
+                    action: cau_action.to_string(),
+                }),
+            )
+            .await
+            .into_response();
+            assert_eq!(
+                res.status(),
+                StatusCode::BAD_REQUEST,
+                "action {}",
+                cau_action
+            );
+            let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
             let json_val: serde_json::Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(json_val["error"], "not supported while TIC active");
             assert!(rx.try_recv().is_err());
@@ -1701,7 +2105,13 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.serial.status = SerialStatus::UsbDisconnected;
         }
-        let res = set_current(State(station.clone()), axum::extract::Path(16.0), Query(SideQuery { side: None })).await.into_response();
+        let res = set_current(
+            State(station.clone()),
+            axum::extract::Path(16.0),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // Reconnect USB
@@ -1712,14 +2122,32 @@ mod tests {
         }
 
         // 2. Out of bounds current (< 7 or > 32) -> 400
-        let res_low = set_current(State(station.clone()), axum::extract::Path(6.0), Query(SideQuery { side: None })).await.into_response();
+        let res_low = set_current(
+            State(station.clone()),
+            axum::extract::Path(6.0),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_low.status(), StatusCode::BAD_REQUEST);
 
-        let res_high = set_current(State(station.clone()), axum::extract::Path(33.0), Query(SideQuery { side: None })).await.into_response();
+        let res_high = set_current(
+            State(station.clone()),
+            axum::extract::Path(33.0),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_high.status(), StatusCode::BAD_REQUEST);
 
         // 3. Valid current limit in State A -> 200 OK, sends ONLY SetDirectCurrentLimit(24) (CC:24)
-        let res = set_current(State(station.clone()), axum::extract::Path(24.0), Query(SideQuery { side: None })).await.into_response();
+        let res = set_current(
+            State(station.clone()),
+            axum::extract::Path(24.0),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(24));
         assert!(rx.try_recv().is_err());
@@ -1729,29 +2157,59 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.greenup_state = "C".to_string();
         }
-        let res = set_current(State(station.clone()), axum::extract::Path(16.0), Query(SideQuery { side: None })).await.into_response();
+        let res = set_current(
+            State(station.clone()),
+            axum::extract::Path(16.0),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(16));
         assert!(rx.try_recv().is_err());
 
         // 5. Decimal inputs with round()
         // 16.7 -> rounded to 17
-        let res_round_up = set_current(State(station.clone()), axum::extract::Path(16.7), Query(SideQuery { side: None })).await.into_response();
+        let res_round_up = set_current(
+            State(station.clone()),
+            axum::extract::Path(16.7),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_round_up.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(17));
 
         // 16.2 -> rounded to 16
-        let res_round_down = set_current(State(station.clone()), axum::extract::Path(16.2), Query(SideQuery { side: None })).await.into_response();
+        let res_round_down = set_current(
+            State(station.clone()),
+            axum::extract::Path(16.2),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_round_down.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(16));
 
         // Bounds testing with decimals: 6.6 -> rounds to 7 (valid)
-        let res_bound_ok = set_current(State(station.clone()), axum::extract::Path(6.6), Query(SideQuery { side: None })).await.into_response();
+        let res_bound_ok = set_current(
+            State(station.clone()),
+            axum::extract::Path(6.6),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_bound_ok.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(7));
 
         // 6.4 -> rounds to 6 (out of bounds -> 400)
-        let res_bound_nok = set_current(State(station.clone()), axum::extract::Path(6.4), Query(SideQuery { side: None })).await.into_response();
+        let res_bound_nok = set_current(
+            State(station.clone()),
+            axum::extract::Path(6.4),
+            Query(SideQuery { side: None }),
+        )
+        .await
+        .into_response();
         assert_eq!(res_bound_nok.status(), StatusCode::BAD_REQUEST);
     }
 
@@ -1764,7 +2222,13 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.serial.status = SerialStatus::UsbDisconnected;
         }
-        let res = set_bluetooth(State(station.clone()), Query(SideQuery { side: None }), Json(BluetoothPayload { enabled: true })).await.into_response();
+        let res = set_bluetooth(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(BluetoothPayload { enabled: true }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // Reconnect
@@ -1774,12 +2238,24 @@ mod tests {
         }
 
         // 2. Enable Bluetooth -> 200 OK, sends SetBluetooth(true)
-        let res = set_bluetooth(State(station.clone()), Query(SideQuery { side: None }), Json(BluetoothPayload { enabled: true })).await.into_response();
+        let res = set_bluetooth(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(BluetoothPayload { enabled: true }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetBluetooth(true));
 
         // 3. Disable Bluetooth -> 200 OK, sends SetBluetooth(false)
-        let res = set_bluetooth(State(station.clone()), Query(SideQuery { side: None }), Json(BluetoothPayload { enabled: false })).await.into_response();
+        let res = set_bluetooth(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            Json(BluetoothPayload { enabled: false }),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::SetBluetooth(false));
     }
@@ -1793,9 +2269,13 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.serial.status = SerialStatus::UsbDisconnected;
         }
-        let res_init = init_sequence(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_init = init_sequence(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_init.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let res_reset = reset_board(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_reset = reset_board(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_reset.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // Reconnect
@@ -1805,11 +2285,15 @@ mod tests {
         }
 
         // 2. Init -> 200 OK
-        let res_init = init_sequence(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_init = init_sequence(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_init.status(), StatusCode::OK);
 
         // 3. Reset -> 200 OK, sends Command::Reset
-        let res_reset = reset_board(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_reset = reset_board(State(station.clone()), Query(SideQuery { side: None }))
+            .await
+            .into_response();
         assert_eq!(res_reset.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::Reset);
     }
@@ -1823,7 +2307,13 @@ mod tests {
             let mut tel = point1.telemetry.lock().unwrap();
             tel.serial.status = SerialStatus::UsbDisconnected;
         }
-        let res = send_raw_command(State(station.clone()), Query(SideQuery { side: None }), "State?".to_string()).await.into_response();
+        let res = send_raw_command(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            "State?".to_string(),
+        )
+        .await
+        .into_response();
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // Reconnect
@@ -1833,11 +2323,23 @@ mod tests {
         }
 
         // 2. Invalid format -> 400
-        let res_bad = send_raw_command(State(station.clone()), Query(SideQuery { side: None }), "cmd with space".to_string()).await.into_response();
+        let res_bad = send_raw_command(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            "cmd with space".to_string(),
+        )
+        .await
+        .into_response();
         assert_eq!(res_bad.status(), StatusCode::BAD_REQUEST);
 
         // 3. Valid command -> 200 OK, sends Raw
-        let res_ok = send_raw_command(State(station.clone()), Query(SideQuery { side: None }), "State?".to_string()).await.into_response();
+        let res_ok = send_raw_command(
+            State(station.clone()),
+            Query(SideQuery { side: None }),
+            "State?".to_string(),
+        )
+        .await
+        .into_response();
         assert_eq!(res_ok.status(), StatusCode::OK);
         assert_eq!(rx.recv().await.unwrap(), Command::Raw("State?".to_string()));
     }
@@ -1853,11 +2355,19 @@ mod tests {
         assert_eq!(res_level.status(), StatusCode::OK);
 
         // 3. POST /api/logs/level (valid)
-        let res_set_debug = set_log_level_handler(Json(LogLevelPayload { level: "DEBUG".to_string() })).await.into_response();
+        let res_set_debug = set_log_level_handler(Json(LogLevelPayload {
+            level: "DEBUG".to_string(),
+        }))
+        .await
+        .into_response();
         assert_eq!(res_set_debug.status(), StatusCode::OK);
 
         // 4. POST /api/logs/level (invalid)
-        let res_set_bad = set_log_level_handler(Json(LogLevelPayload { level: "INVALID_LEVEL_123".to_string() })).await.into_response();
+        let res_set_bad = set_log_level_handler(Json(LogLevelPayload {
+            level: "INVALID_LEVEL_123".to_string(),
+        }))
+        .await
+        .into_response();
         assert_eq!(res_set_bad.status(), StatusCode::BAD_REQUEST);
 
         // 5. GET /api/logs/export
@@ -1870,16 +2380,24 @@ mod tests {
         let (station, _p1, _rx) = make_test_station();
 
         // 1. GET /api/sessions -> 200 OK
-        let res_sessions = list_sessions_handler(State(station.clone()), Query(SideQuery { side: None })).await.into_response();
+        let res_sessions =
+            list_sessions_handler(State(station.clone()), Query(SideQuery { side: None }))
+                .await
+                .into_response();
         assert_eq!(res_sessions.status(), StatusCode::OK);
 
         // 2. DELETE /api/sessions/active -> 409 Conflict (cannot delete active session)
-        let res_del_active = delete_session_handler(State(station.clone()), Path("active".to_string())).await;
+        let res_del_active =
+            delete_session_handler(State(station.clone()), Path("active".to_string())).await;
         assert!(res_del_active.is_err());
         assert_eq!(res_del_active.unwrap_err().0, StatusCode::CONFLICT);
 
         // 3. DELETE /api/sessions/non_existent -> 404 Not Found
-        let res_del_unknown = delete_session_handler(State(station.clone()), Path("non_existent_session_id_404".to_string())).await;
+        let res_del_unknown = delete_session_handler(
+            State(station.clone()),
+            Path("non_existent_session_id_404".to_string()),
+        )
+        .await;
         assert!(res_del_unknown.is_err());
         assert_eq!(res_del_unknown.unwrap_err().0, StatusCode::NOT_FOUND);
 
@@ -1887,16 +2405,19 @@ mod tests {
         let res_export_bad = export_session_handler(
             State(station.clone()),
             Path("some_session".to_string()),
-            Query(ExportSessionQuery { format: Some("invalid_format".to_string()) }),
-        ).await;
+            Query(ExportSessionQuery {
+                format: Some("invalid_format".to_string()),
+            }),
+        )
+        .await;
         assert!(res_export_bad.is_err());
         assert_eq!(res_export_bad.unwrap_err().0, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
     async fn test_kiosk_mode_vs_standard_router() {
-        use tower::ServiceExt;
         use axum::body::Body;
+        use tower::ServiceExt;
 
         let (station, _p1, _rx) = make_test_station();
 
@@ -1909,31 +2430,43 @@ mod tests {
         let app_strict = build_router(station.clone(), strict_config);
 
         // GET /api/state without token -> 401 Unauthorized
-        let res = app_strict.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/api/state")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_strict
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/state")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 
         // GET /api/auth/status without token -> 200 OK (public endpoint)
-        let res = app_strict.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/api/auth/status")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_strict
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/auth/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
         // GET /api/state WITH Bearer token -> 200 OK
-        let res = app_strict.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/api/state")
-                .header("Authorization", "Bearer secret_pass_123")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_strict
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/state")
+                    .header("Authorization", "Bearer secret_pass_123")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
         // 2. Kiosk Mode (kiosk_mode = true) with token
@@ -1945,98 +2478,134 @@ mod tests {
         let app_kiosk = build_router(station.clone(), kiosk_config);
 
         // GET /api/state without token -> 200 OK in Kiosk mode!
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/api/state")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/state")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
         // GET /api/station without token -> 200 OK in Kiosk mode!
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/api/station")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/station")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
         // GET /api/logs without token -> 200 OK in Kiosk mode!
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/api/logs")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/logs")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
         // GET /api/sessions/2026-11-02_12-00-00_point1/export without token -> reaches handler (404 Not Found, NOT 401)
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/api/sessions/2026-11-02_12-00-00_point1/export?format=csv")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/sessions/2026-11-02_12-00-00_point1/export?format=csv")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
 
         // DELETE /api/sessions/2026-11-02_12-00-00_point1 without token -> 401 Unauthorized!
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .method("DELETE")
-                .uri("/api/sessions/2026-11-02_12-00-00_point1")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("DELETE")
+                    .uri("/api/sessions/2026-11-02_12-00-00_point1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 
         // Sensitive GET /api/logs/export without token -> 401 Unauthorized!
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/api/logs/export")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/logs/export")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 
         // Sensitive POST /api/charge without token -> 401 Unauthorized!
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .method("POST")
-                .uri("/api/charge")
-                .header("Content-Type", "application/json")
-                .body(Body::from(r#"{"action":"enable"}"#))
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/api/charge")
+                    .header("Content-Type", "application/json")
+                    .body(Body::from(r#"{"action":"enable"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 
         // Sensitive POST /api/current/16 without token -> 401 Unauthorized!
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .method("POST")
-                .uri("/api/current/16")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/api/current/16")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 
         // Sensitive POST /api/charge WITH Bearer token -> 200 OK in Kiosk mode!
-        let res = app_kiosk.clone().oneshot(
-            axum::http::Request::builder()
-                .method("POST")
-                .uri("/api/charge")
-                .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer secret_pass_123")
-                .body(Body::from(r#"{"action":"enable"}"#))
-                .unwrap(),
-        ).await.unwrap();
+        let res = app_kiosk
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/api/charge")
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer secret_pass_123")
+                    .body(Body::from(r#"{"action":"enable"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
     }
 
     #[tokio::test]
     async fn test_pwa_assets_are_public() {
-        use tower::ServiceExt;
         use axum::body::Body;
+        use tower::ServiceExt;
 
         let (station, _p1, _rx) = make_test_station();
         let strict_config = HttpConfig {
@@ -2046,12 +2615,16 @@ mod tests {
         };
         let app = build_router(station, strict_config);
 
-        let res = app.clone().oneshot(
-            axum::http::Request::builder()
-                .uri("/manifest.json")
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
+        let res = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/manifest.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(
             res.headers().get(axum::http::header::CONTENT_TYPE).unwrap(),
@@ -2063,12 +2636,16 @@ mod tests {
             "/icons/icon-512.png",
             "/icons/apple-touch-icon.png",
         ] {
-            let res = app.clone().oneshot(
-                axum::http::Request::builder()
-                    .uri(icon_path)
-                    .body(Body::empty())
-                    .unwrap(),
-            ).await.unwrap();
+            let res = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(icon_path)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(
                 res.headers().get(axum::http::header::CONTENT_TYPE).unwrap(),
@@ -2087,7 +2664,12 @@ mod tests {
 
         let html_res = app
             .clone()
-            .oneshot(axum::http::Request::builder().uri("/").body(Body::empty()).unwrap())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(html_res.status(), StatusCode::OK);
@@ -2098,15 +2680,27 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        let idx_refresh = html.find("id=\"btnConsoleRefresh\"").expect("btnConsoleRefresh present");
-        let idx_copy = html.find("id=\"btnConsoleCopy\"").expect("btnConsoleCopy present");
-        assert!(idx_refresh < idx_copy, "btnConsoleRefresh must appear to the left of btnConsoleCopy");
+        let idx_refresh = html
+            .find("id=\"btnConsoleRefresh\"")
+            .expect("btnConsoleRefresh present");
+        let idx_copy = html
+            .find("id=\"btnConsoleCopy\"")
+            .expect("btnConsoleCopy present");
+        assert!(
+            idx_refresh < idx_copy,
+            "btnConsoleRefresh must appear to the left of btnConsoleCopy"
+        );
         assert!(html.contains("id=\"lblSliderMin\""));
         assert!(html.contains("id=\"lblSliderMax\""));
 
         let controls_res = app
             .clone()
-            .oneshot(axum::http::Request::builder().uri("/js/controls.js").body(Body::empty()).unwrap())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/js/controls.js")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(controls_res.status(), StatusCode::OK);
@@ -2121,7 +2715,12 @@ mod tests {
 
         let js_res = app
             .clone()
-            .oneshot(axum::http::Request::builder().uri("/js/console.js").body(Body::empty()).unwrap())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/js/console.js")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(js_res.status(), StatusCode::OK);
@@ -2138,24 +2737,42 @@ mod tests {
         for path in ["/locales/fr.json", "/locales/en.json"] {
             let loc_res = app
                 .clone()
-                .oneshot(axum::http::Request::builder().uri(path).body(Body::empty()).unwrap())
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(path)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
                 .await
                 .unwrap();
             assert_eq!(loc_res.status(), StatusCode::OK);
             let loc: serde_json::Value = serde_json::from_slice(
-                &axum::body::to_bytes(loc_res.into_body(), usize::MAX).await.unwrap(),
+                &axum::body::to_bytes(loc_res.into_body(), usize::MAX)
+                    .await
+                    .unwrap(),
             )
             .unwrap();
-            assert!(loc["console"]["refresh_title"].is_string(), "missing console.refresh_title in {}", path);
+            assert!(
+                loc["console"]["refresh_title"].is_string(),
+                "missing console.refresh_title in {}",
+                path
+            );
         }
 
         let logs_res = app
-            .oneshot(axum::http::Request::builder().uri("/api/logs").body(Body::empty()).unwrap())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/logs")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(logs_res.status(), StatusCode::OK);
         let logs: serde_json::Value = serde_json::from_slice(
-            &axum::body::to_bytes(logs_res.into_body(), usize::MAX).await.unwrap(),
+            &axum::body::to_bytes(logs_res.into_body(), usize::MAX)
+                .await
+                .unwrap(),
         )
         .unwrap();
         assert!(logs.is_array());

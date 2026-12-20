@@ -9,9 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use greenup_driver::{logger, AtmegaRawState};
-use greenup_protocol::custom::{
-    CustomCommand, CustomFirmwareSpec, TicFrameMode, TicOperatingMode,
-};
+use greenup_protocol::custom::{CustomCommand, CustomFirmwareSpec, TicFrameMode, TicOperatingMode};
 use greenup_protocol::{Command, MAX_CURRENT_AMPS};
 
 use crate::station::{AppState, StationManager};
@@ -79,9 +77,15 @@ pub fn queue_custom_init_queries(state: &AppState) -> bool {
             tel.tic_mode = "detecting".to_string();
         }
     }
-    let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetAbout));
-    let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicMode));
-    let _ = state.serial_tx.try_send(Command::Custom(CustomCommand::GetTicInfo));
+    let _ = state
+        .serial_tx
+        .try_send(Command::Custom(CustomCommand::GetAbout));
+    let _ = state
+        .serial_tx
+        .try_send(Command::Custom(CustomCommand::GetTicMode));
+    let _ = state
+        .serial_tx
+        .try_send(Command::Custom(CustomCommand::GetTicInfo));
     true
 }
 
@@ -115,11 +119,11 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
                     tel.tic_mode = "9600".to_string();
                     tel.tic_active = true;
                 }
-                TicFrameMode::Historique => {
+                TicFrameMode::Historic => {
                     tel.tic_mode = "1200".to_string();
                     tel.tic_active = true;
                 }
-                TicFrameMode::Aucun => {
+                TicFrameMode::None => {
                     tel.tic_mode = "0".to_string();
                     tel.tic_active = false;
                 }
@@ -180,10 +184,7 @@ pub fn supports_float_current(state: &AppState) -> bool {
 
 /// Sends a current limit command to the ATmega, using 0.1A float resolution (`CC:XX.X`)
 /// when custom firmware is active, or rounded integer `CC:XX` in stock mode.
-pub async fn send_current_limit(
-    state: &AppState,
-    amps: f64,
-) -> Result<(u8, Option<f32>), String> {
+pub async fn send_current_limit(state: &AppState, amps: f64) -> Result<(u8, Option<f32>), String> {
     let min_amps = min_allowed_amps(state);
     let max_amps = max_hardware_amps(state);
 
@@ -203,8 +204,7 @@ pub async fn send_current_limit(
                 min_amps, max_amps
             ));
         }
-        let cmd = CustomCommand::set_float_current_limit(rounded_f)
-            .map_err(|e| e.to_string())?;
+        let cmd = CustomCommand::set_float_current_limit(rounded_f).map_err(|e| e.to_string())?;
         let frame = cmd.as_frame();
         logger::debug(
             "SERIAL",
@@ -353,10 +353,19 @@ mod tests {
 
         assert!(!state.is_custom_firmware_active());
         assert!(!state.driver.allows_custom_firmware());
-        assert!(rx.try_recv().is_err(), "No custom query may be sent when disabled");
+        assert!(
+            rx.try_recv().is_err(),
+            "No custom query may be sent when disabled"
+        );
         assert_eq!(min_allowed_amps(&state), 7);
-        assert_eq!(set_tic_mode(&state, TicOperatingMode::Normal).await, Err(CustomActionError::NotActive));
-        assert_eq!(pull_tic_info(&state).await, Err(CustomActionError::NotActive));
+        assert_eq!(
+            set_tic_mode(&state, TicOperatingMode::Normal).await,
+            Err(CustomActionError::NotActive)
+        );
+        assert_eq!(
+            pull_tic_info(&state).await,
+            Err(CustomActionError::NotActive)
+        );
     }
 
     #[tokio::test]
@@ -376,7 +385,9 @@ mod tests {
         assert!(rx.try_recv().is_err());
         assert_eq!(min_allowed_amps(&state), 13);
 
-        state.driver.update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state
+            .driver
+            .update_usb(|u| u.status = SerialStatus::UsbConnected);
         let (amps_u8, amps_f) = send_current_limit(&state, 15.6).await.unwrap();
         assert_eq!(amps_u8, 16);
         assert_eq!(amps_f, None);
@@ -398,7 +409,9 @@ mod tests {
             raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
             raw.apply_event(&parse_line("About:Custom FW patch V00.11.90"));
             raw.apply_event(&parse_line("TICMode:4"));
-            raw.apply_event(&parse_line("TICInfo:STANDARD;URMS1:227;SINSTS:520;LTARF:HEURE PLEINE"));
+            raw.apply_event(&parse_line(
+                "TICInfo:STANDARD;URMS1:227;SINSTS:520;LTARF:HEURE PLEINE",
+            ));
         });
         state.sync_from_driver();
 
@@ -428,10 +441,16 @@ mod tests {
         // ConnectorData reflects custom fields
         let snap = StationManager::new(state.clone(), None).snapshot();
         assert_eq!(snap.station.custom_firmware_active, Some(true));
-        assert_eq!(snap.station.custom_firmware_about.as_deref(), Some("Custom FW patch V00.11.90"));
+        assert_eq!(
+            snap.station.custom_firmware_about.as_deref(),
+            Some("Custom FW patch V00.11.90")
+        );
         assert_eq!(snap.connectors[0].control.min_allowed_amps, 6);
         assert_eq!(snap.connectors[0].control.setpoint_amps_f, Some(8.7));
-        assert_eq!(snap.connectors[0].grid.operating_mode, Some(TicOperatingMode::TelemetryOnly));
+        assert_eq!(
+            snap.connectors[0].grid.operating_mode,
+            Some(TicOperatingMode::TelemetryOnly)
+        );
         assert!(snap.connectors[0].grid.telemetry.is_some());
         assert!(snap.connectors[0].grid.tic_connected);
         assert_eq!(snap.connectors[0].grid.tic_mode, "standard");
@@ -459,10 +478,16 @@ mod tests {
         while let Ok(cmd) = rx.try_recv() {
             sent.push(cmd);
         }
-        assert!(!sent.contains(&Command::SetTicTestMode(true)), "TICTM:1 must not be sent in custom mode");
+        assert!(
+            !sent.contains(&Command::SetTicTestMode(true)),
+            "TICTM:1 must not be sent in custom mode"
+        );
         assert!(sent.contains(&Command::Custom(CustomCommand::GetAbout)));
         assert!(sent.contains(&Command::Custom(CustomCommand::GetTicMode)));
-        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicInfo)), "TICInfo? must be sent at startup in custom mode");
+        assert!(
+            sent.contains(&Command::Custom(CustomCommand::GetTicInfo)),
+            "TICInfo? must be sent at startup in custom mode"
+        );
     }
 
     #[tokio::test]
@@ -549,7 +574,9 @@ mod tests {
         let (tx, mut rx) = tokio::sync::mpsc::channel(16);
         let state = Arc::new(AppState::new(tx));
         state.set_custom_firmware_enabled(true);
-        state.driver.update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state
+            .driver
+            .update_usb(|u| u.status = SerialStatus::UsbConnected);
         state.driver.update_raw(|raw| {
             raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
             raw.apply_event(&parse_line("TICInfo:STANDARD;URMS1:230"));
@@ -585,7 +612,9 @@ mod tests {
             tel.last_tic_info_at = Some(std::time::Instant::now());
         }
         assert_eq!(pull_tic_info(&state).await, Ok(false));
-        set_tic_mode(&state, TicOperatingMode::Normal).await.unwrap();
+        set_tic_mode(&state, TicOperatingMode::Normal)
+            .await
+            .unwrap();
         assert_eq!(
             rx.try_recv().unwrap(),
             Command::Custom(CustomCommand::SetTicMode(TicOperatingMode::Normal))

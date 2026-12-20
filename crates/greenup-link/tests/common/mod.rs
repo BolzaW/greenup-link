@@ -192,8 +192,7 @@ impl TestRig {
         if opts.dual_port {
             let pty2 = PtyPair::new_anonymous().expect("create anonymous pty2");
             let pty2_path = pty2.slave_path.to_string_lossy().into_owned();
-            let (w2, w2_handle) =
-                AtmegaWorker::spawn(pty2, build_cfg(2)).expect("spawn worker2");
+            let (w2, w2_handle) = AtmegaWorker::spawn(pty2, build_cfg(2)).expect("spawn worker2");
             worker_handles.push(w2_handle);
             worker2 = Some(w2);
 
@@ -309,7 +308,8 @@ impl TestRig {
                 s.usb.status == SerialStatus::UsbConnected && s.usb.init_completed
             };
             let snap = self.station.snapshot();
-            let model_ok = !snap.station.model.is_empty() && !snap.station.firmware_version.is_empty();
+            let model_ok =
+                !snap.station.model.is_empty() && !snap.station.firmware_version.is_empty();
             let d2_ok = if let Some(ref d2) = self.driver2 {
                 let s2 = d2.get_snapshot();
                 s2.usb.status == SerialStatus::UsbConnected && s2.usb.init_completed
@@ -356,7 +356,12 @@ impl TestRig {
     }
 
     /// Waits until an arbitrary predicate over `StationSnapshot` becomes true.
-    pub async fn wait_snapshot<F>(&self, timeout: Duration, description: &str, mut pred: F) -> StationSnapshot
+    pub async fn wait_snapshot<F>(
+        &self,
+        timeout: Duration,
+        description: &str,
+        mut pred: F,
+    ) -> StationSnapshot
     where
         F: FnMut(&StationSnapshot) -> bool,
     {
@@ -376,25 +381,38 @@ impl TestRig {
         }
     }
 
-    pub async fn wait_connector_state(&self, side: u8, expected: &str, timeout: Duration) -> StationSnapshot {
-        self.wait_snapshot(timeout, &format!("side {} state == {}", side, expected), |snap| {
-            snap.connectors
-                .iter()
-                .find(|c| c.id == side)
-                .map(|c| c.status.raw_code == expected)
-                .unwrap_or(false)
-        })
+    pub async fn wait_connector_state(
+        &self,
+        side: u8,
+        expected: &str,
+        timeout: Duration,
+    ) -> StationSnapshot {
+        self.wait_snapshot(
+            timeout,
+            &format!("side {} state == {}", side, expected),
+            |snap| {
+                snap.connectors
+                    .iter()
+                    .find(|c| c.id == side)
+                    .map(|c| c.status.raw_code == expected)
+                    .unwrap_or(false)
+            },
+        )
         .await
     }
 
     pub async fn wait_connector_charging(&self, side: u8, timeout: Duration) -> StationSnapshot {
-        self.wait_snapshot(timeout, &format!("side {} charging == true", side), |snap| {
-            snap.connectors
-                .iter()
-                .find(|c| c.id == side)
-                .map(|c| c.status.charging && c.meter.current_a > 1.0)
-                .unwrap_or(false)
-        })
+        self.wait_snapshot(
+            timeout,
+            &format!("side {} charging == true", side),
+            |snap| {
+                snap.connectors
+                    .iter()
+                    .find(|c| c.id == side)
+                    .map(|c| c.status.charging && c.meter.current_a > 1.0)
+                    .unwrap_or(false)
+            },
+        )
         .await
     }
 
@@ -436,14 +454,24 @@ impl TestRig {
         self.http_request("GET", path, headers, &[]).await
     }
 
-    pub async fn http_post_json(&self, path: &str, json_body: &str, headers: &[(&str, &str)]) -> HttpResponse {
+    pub async fn http_post_json(
+        &self,
+        path: &str,
+        json_body: &str,
+        headers: &[(&str, &str)],
+    ) -> HttpResponse {
         let mut all_headers = vec![("Content-Type", "application/json")];
         all_headers.extend_from_slice(headers);
         self.http_request("POST", path, &all_headers, json_body.as_bytes())
             .await
     }
 
-    pub async fn http_post_text(&self, path: &str, text_body: &str, headers: &[(&str, &str)]) -> HttpResponse {
+    pub async fn http_post_text(
+        &self,
+        path: &str,
+        text_body: &str,
+        headers: &[(&str, &str)],
+    ) -> HttpResponse {
         let mut all_headers = vec![("Content-Type", "text/plain")];
         all_headers.extend_from_slice(headers);
         self.http_request("POST", path, &all_headers, text_body.as_bytes())
@@ -549,7 +577,9 @@ impl HttpResponse {
     }
 
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(&name.to_ascii_lowercase()).map(|s| s.as_str())
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(|s| s.as_str())
     }
 }
 
@@ -635,10 +665,7 @@ pub async fn http_request_raw(
 
 fn decode_chunked(mut data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    loop {
-        let Some(pos) = data.windows(2).position(|w| w == b"\r\n") else {
-            break;
-        };
+    while let Some(pos) = data.windows(2).position(|w| w == b"\r\n") {
         let len_hex = String::from_utf8_lossy(&data[..pos]);
         let size_str = len_hex.split(';').next().unwrap_or("").trim();
         let Ok(size) = usize::from_str_radix(size_str, 16) else {
@@ -679,7 +706,10 @@ impl SseClient {
             req.push_str(&format!("{}: {}\r\n", k, v));
         }
         req.push_str("\r\n");
-        stream.write_all(req.as_bytes()).await.expect("write SSE request");
+        stream
+            .write_all(req.as_bytes())
+            .await
+            .expect("write SSE request");
         stream.flush().await.expect("flush SSE request");
 
         let mut reader = BufReader::new(stream);
@@ -701,7 +731,11 @@ impl SseClient {
                 break;
             }
         }
-        assert_eq!(status, 200, "Expected 200 OK from SSE endpoint, got {}", status);
+        assert_eq!(
+            status, 200,
+            "Expected 200 OK from SSE endpoint, got {}",
+            status
+        );
         Self { reader }
     }
 
@@ -836,7 +870,12 @@ impl TestMqttBroker {
             .payload
     }
 
-    pub async fn wait_for_topic_value(&self, topic: &str, expected: &str, timeout: Duration) -> MqttMessage {
+    pub async fn wait_for_topic_value(
+        &self,
+        topic: &str,
+        expected: &str,
+        timeout: Duration,
+    ) -> MqttMessage {
         self.wait_for_publish(timeout, |m| m.topic == topic && m.payload == expected)
             .await
     }
@@ -915,7 +954,13 @@ impl TestMqttBroker {
     /// Forces all currently connected client sockets closed without DISCONNECT (triggers LWT).
     pub fn force_drop_clients(&self) {
         self.inner.client_txs.lock().unwrap().clear();
-        let drops: Vec<_> = self.inner.client_drop_txs.lock().unwrap().drain(..).collect();
+        let drops: Vec<_> = self
+            .inner
+            .client_drop_txs
+            .lock()
+            .unwrap()
+            .drain(..)
+            .collect();
         for d in drops {
             let _ = d.send(true);
         }
@@ -1033,7 +1078,11 @@ async fn handle_mqtt_client(stream: TcpStream, inner: Arc<MqttBrokerInner>) {
     if !clean_disconnect {
         if let Some((wt, wp, retain)) = last_will {
             if retain {
-                inner.retained.lock().unwrap().insert(wt.clone(), wp.clone());
+                inner
+                    .retained
+                    .lock()
+                    .unwrap()
+                    .insert(wt.clone(), wp.clone());
             }
             inner.publishes.lock().unwrap().push(MqttMessage {
                 topic: wt,

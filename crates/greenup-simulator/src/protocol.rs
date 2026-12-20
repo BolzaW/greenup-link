@@ -42,12 +42,18 @@ pub fn handle_serial_command(st: &mut BoardState, raw_cmd: &str) -> Vec<String> 
             for (idx, &dip) in st.config.dip_switches.iter().enumerate() {
                 out.push(format!("DIP{}:{}", idx + 1, if dip { 1 } else { 0 }));
             }
-            out.push(format!("Initialized:{}", if st.initialized { 1 } else { 0 }));
+            out.push(format!(
+                "Initialized:{}",
+                if st.initialized { 1 } else { 0 }
+            ));
             st.initialized = false;
             return out;
         }
         if cmd.starts_with("RaspberryPiMode?") {
-            return vec![format!("RaspberryPiMode:{}", if st.kit_com { 1 } else { 0 })];
+            return vec![format!(
+                "RaspberryPiMode:{}",
+                if st.kit_com { 1 } else { 0 }
+            )];
         }
         return vec![];
     }
@@ -108,7 +114,11 @@ fn handle_prod_mode(st: &mut BoardState, cmd: &str) -> Vec<String> {
         return vec![format!("SerialNumber:{}*", st.eeprom.serial_number)];
     }
     if cmd == "Side?" {
-        let side_str = if st.eeprom.side_char == b'0' { "Left" } else { "Right" };
+        let side_str = if st.eeprom.side_char == b'0' {
+            "Left"
+        } else {
+            "Right"
+        };
         return vec![format!("Side:{}*", side_str)];
     }
     vec![]
@@ -766,12 +776,12 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
         if on {
             st.tic.baud_detect_pending = st.config.has_tic;
         }
-        let mut out = vec![
-            format!("TICTM:{}", arg.trim()),
-            "TICTestC:Init".to_string(),
-        ];
+        let mut out = vec![format!("TICTM:{}", arg.trim()), "TICTestC:Init".to_string()];
         if on {
-            if let Some(tb) = st.tic.poll_baud_detection(st.state == 'A', st.config.has_tic) {
+            if let Some(tb) = st
+                .tic
+                .poll_baud_detection(st.state == 'A', st.config.has_tic)
+            {
                 out.push(tb);
             }
         }
@@ -789,10 +799,7 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
         if st.ble_tm {
             st.eeprom.ble_enabled = true;
         }
-        return vec![
-            format!("BLETM:{}", arg.trim()),
-            "BLETest:Init".to_string(),
-        ];
+        return vec![format!("BLETM:{}", arg.trim()), "BLETest:Init".to_string()];
     }
     if let Some(arg) = cmd.strip_prefix("DRYCTCTM:") {
         st.dry_ct_tm = arg.trim() == "1";
@@ -808,14 +815,24 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
         return vec![format!("Reference:{}", st.eeprom.reference)];
     }
     if let Some(arg) = cmd.strip_prefix("HardwareVersion:") {
-        let d: String = arg.trim().chars().filter(|c| c.is_ascii_digit()).take(6).collect();
+        let d: String = arg
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .take(6)
+            .collect();
         if d.len() == 6 {
             st.eeprom.hardware_version = format!("V{}.{}.{}", &d[0..2], &d[2..4], &d[4..6]);
         }
         return vec![format!("HardwareVersion:{}", st.eeprom.hardware_version)];
     }
     if let Some(arg) = cmd.strip_prefix("WeekYearProduction:") {
-        let d: String = arg.trim().chars().filter(|c| c.is_ascii_digit()).take(4).collect();
+        let d: String = arg
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .take(4)
+            .collect();
         if d.len() == 4 {
             st.eeprom.week_year_production = format!("{}W{}", &d[0..2], &d[2..4]);
         }
@@ -892,7 +909,10 @@ fn format_calendar(st: &BoardState) -> Vec<String> {
     let mut stop_row = String::from("stop      ");
     for slot in &st.eeprom.calendar {
         if slot.start_hour != 0xFF && slot.start_minute != 0xFF {
-            start_row.push_str(&format!("{:02}:{:02}    ", slot.start_hour, slot.start_minute));
+            start_row.push_str(&format!(
+                "{:02}:{:02}    ",
+                slot.start_hour, slot.start_minute
+            ));
         } else {
             start_row.push_str("         ");
         }
@@ -917,7 +937,11 @@ fn format_calendar(st: &BoardState) -> Vec<String> {
 /// Computes the CRC16-Modbus authorization code for `UpdateAuth:` from station identity.
 pub fn compute_update_auth_code(st: &BoardState) -> u16 {
     let normalize_ver = |v: &str| -> String {
-        let clean: String = v.trim().chars().filter(|&c| c != ':' && !c.is_whitespace()).collect();
+        let clean: String = v
+            .trim()
+            .chars()
+            .filter(|&c| c != ':' && !c.is_whitespace())
+            .collect();
         if clean.starts_with('V') {
             clean
         } else if clean.contains('.') {
@@ -942,12 +966,9 @@ pub fn compute_update_auth_code(st: &BoardState) -> u16 {
     }
 
     let buf: [u8; 28] = [
-        wy[0], sw[8], sn[2], hw[8], rf[1],
-        wy[4], sw[1], sn[1], hw[7], rf[3],
-        wy[1], sw[4], sn[5], hw[1], rf[4],
-        wy[3], sw[2], sn[0], hw[2], rf[5],
-        sw[5], sn[4], hw[4], rf[2],
-        sw[7], sn[3], hw[5], rf[0],
+        wy[0], sw[8], sn[2], hw[8], rf[1], wy[4], sw[1], sn[1], hw[7], rf[3], wy[1], sw[4], sn[5],
+        hw[1], rf[4], wy[3], sw[2], sn[0], hw[2], rf[5], sw[5], sn[4], hw[4], rf[2], sw[7], sn[3],
+        hw[5], rf[0],
     ];
     crc16_modbus(&buf)
 }

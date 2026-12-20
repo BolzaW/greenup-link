@@ -72,11 +72,7 @@ fn test_all_startup_queries_supported_without_default() {
 
     for q in queries {
         let resp = eng.handle_command(q);
-        assert!(
-            !resp.is_empty(),
-            "Query {} returned empty response",
-            q
-        );
+        assert!(!resp.is_empty(), "Query {} returned empty response", q);
         assert!(
             !resp.iter().any(|r| r.starts_with("Default:")),
             "Query {} returned Default: {:?}",

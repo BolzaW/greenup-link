@@ -20,7 +20,10 @@ async fn test_e2e_boot_single_phase_and_triphase_models() {
     assert_eq!(body["station"]["capabilities"]["max_current_amps"], 32);
     assert_eq!(body["station"]["capabilities"]["has_tic"], true);
     assert_eq!(body["connectors"][0]["control"]["applied_limit_amps"], 32);
-    assert!(!body["station"]["board_code"].as_str().unwrap_or("").is_empty());
+    assert!(!body["station"]["board_code"]
+        .as_str()
+        .unwrap_or("")
+        .is_empty());
     rig1.shutdown_wait().await;
 
     // 2. 058002 (Three-phase 22kW / 32A with TIC)
@@ -57,11 +60,15 @@ async fn test_e2e_auto_dual_port_discovery_058011() {
 
     // Wait for watch_auto_dual_port to auto-spawn and sync Point 2
     let snap = rig
-        .wait_snapshot(Duration::from_secs(10), "dual station with 2 initialized connectors", |s| {
-            s.station.is_dual
-                && s.connectors.len() == 2
-                && s.station.available_connectors == vec![1, 2]
-        })
+        .wait_snapshot(
+            Duration::from_secs(10),
+            "dual station with 2 initialized connectors",
+            |s| {
+                s.station.is_dual
+                    && s.connectors.len() == 2
+                    && s.station.available_connectors == vec![1, 2]
+            },
+        )
         .await;
     assert_eq!(snap.connectors[0].id, 1);
     assert_eq!(snap.connectors[1].id, 2);

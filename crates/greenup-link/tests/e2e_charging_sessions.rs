@@ -13,7 +13,8 @@ async fn test_e2e_t2s_charge_suspend_resume_and_session_files() {
 
     // 1. Plug EV -> State B starts active session
     rig.trigger_p1(UserEvent::Plug).await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
 
     let sessions_active: serde_json::Value = rig.http_get("/api/sessions").await.json();
     assert!(
@@ -42,7 +43,8 @@ async fn test_e2e_t2s_charge_suspend_resume_and_session_files() {
         .http_post_json("/api/charge", r#"{"action":"suspend"}"#, &[])
         .await;
     assert_eq!(suspend_res.status, 200);
-    rig.wait_connector_state(1, "B", Duration::from_secs(9)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(9))
+        .await;
 
     let still_active: serde_json::Value = rig.http_get("/api/sessions").await.json();
     assert!(
@@ -59,7 +61,8 @@ async fn test_e2e_t2s_charge_suspend_resume_and_session_files() {
 
     // 5. Unplug -> State L -> session closes and writes CSV + TXT to disk
     rig.trigger_p1(UserEvent::Unplug).await;
-    rig.wait_connector_state(1, "A", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "A", Duration::from_secs(4))
+        .await;
 
     // Wait briefly until saved session appears in /api/sessions
     let mut saved_id = None;
@@ -116,7 +119,8 @@ async fn test_e2e_schuko_dom_and_t2s_preemption() {
     let dom_snap = rig
         .wait_snapshot(Duration::from_secs(5), "Schuko active charging", |s| {
             let c = &s.connectors[0];
-            c.status.active_socket == "domestic" && (c.status.raw_code == "G" || c.status.raw_code == "H")
+            c.status.active_socket == "domestic"
+                && (c.status.raw_code == "G" || c.status.raw_code == "H")
         })
         .await;
     assert!(dom_snap.connectors[0].status.charging);
@@ -148,8 +152,10 @@ async fn test_e2e_dual_concurrent_sessions_and_local_override_lock() {
 
     rig.trigger_p1(UserEvent::Plug).await;
     rig.trigger_p2(UserEvent::Plug).await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(4)).await;
-    rig.wait_connector_state(2, "B", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
+    rig.wait_connector_state(2, "B", Duration::from_secs(4))
+        .await;
 
     rig.trigger_p1(UserEvent::Charge).await;
     rig.trigger_p2(UserEvent::Charge).await;
@@ -166,15 +172,22 @@ async fn test_e2e_dual_concurrent_sessions_and_local_override_lock() {
         .http_post_json("/api/charge?side=1", r#"{"action":"disable"}"#, &[])
         .await;
     assert_eq!(dis_res.status, 200);
-    rig.wait_connector_state(1, "B", Duration::from_secs(9)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(9))
+        .await;
 
     let dok_res = rig
-        .http_post_json("/api/charge?side=1", r#"{"action":"enable_derogation"}"#, &[])
+        .http_post_json(
+            "/api/charge?side=1",
+            r#"{"action":"enable_derogation"}"#,
+            &[],
+        )
         .await;
     assert_eq!(dok_res.status, 200);
-    rig.wait_snapshot(Duration::from_secs(6), "local_override true on side 1", |s| {
-        s.connectors[0].status.local_override
-    })
+    rig.wait_snapshot(
+        Duration::from_secs(6),
+        "local_override true on side 1",
+        |s| s.connectors[0].status.local_override,
+    )
     .await;
 
     // Now sending `disable` while local_override grace period is active must be ignored

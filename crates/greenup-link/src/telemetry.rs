@@ -1,6 +1,6 @@
+pub use greenup_driver::SerialStatus;
 use greenup_protocol::custom::{CustomFirmwareSpec, TicInfoData, TicOperatingMode};
 use serde::{Deserialize, Serialize};
-pub use greenup_driver::SerialStatus;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SerialConnection {
@@ -202,7 +202,11 @@ impl Telemetry {
         self.evaluate_voltage();
         if matches!(self.greenup_state.as_str(), "D" | "E" | "G" | "H") {
             let phase_sum = self.current_l1 + self.current_l2 + self.current_l3;
-            let total_current = if phase_sum > 0.0 { phase_sum } else { self.current };
+            let total_current = if phase_sum > 0.0 {
+                phase_sum
+            } else {
+                self.current
+            };
             self.power = self.voltage * total_current;
         }
     }
@@ -211,7 +215,10 @@ impl Telemetry {
     pub fn update_iec_state(&mut self) {
         if self.greenup_state == "U" || self.greenup_state == "V" {
             self.iec_state = Some("F".to_string());
-        } else if matches!(self.greenup_state.as_str(), "R" | "S" | "T" | "X" | "DISCONNECTED") {
+        } else if matches!(
+            self.greenup_state.as_str(),
+            "R" | "S" | "T" | "X" | "DISCONNECTED"
+        ) {
             self.iec_state = Some("E".to_string());
         } else if let Some(false) = self.t2c_enabled {
             match self.cp_voltage {
@@ -255,10 +262,7 @@ impl Telemetry {
             self.local_override_started_at = Some(std::time::Instant::now());
         }
 
-        let is_domestic = matches!(
-            self.greenup_state.as_str(),
-            "F" | "G" | "H" | "O" | "P"
-        );
+        let is_domestic = matches!(self.greenup_state.as_str(), "F" | "G" | "H" | "O" | "P");
         let forced = if is_domestic {
             self.dom_2pf_forced == Some(true)
         } else {
@@ -467,7 +471,12 @@ impl Telemetry {
             _ => "none".to_string(),
         };
         let session_stopped = matches!(raw_code.as_str(), "M" | "P");
-        let vehicle_connected = !matches!(raw_code.as_str(), "A" | "L" | "DISCONNECTED" | "Y" | "Z" | "") && iec != "A" && iec != "E" && iec != "F";
+        let vehicle_connected = !matches!(
+            raw_code.as_str(),
+            "A" | "L" | "DISCONNECTED" | "Y" | "Z" | ""
+        ) && iec != "A"
+            && iec != "E"
+            && iec != "F";
         let is_charging = matches!(raw_code.as_str(), "D" | "E" | "G" | "H") || iec == "C";
 
         let ocpp = if self.serial.status != SerialStatus::UsbConnected || self.serial.sniffer_mode {
@@ -532,7 +541,11 @@ impl Telemetry {
                 .map(|c| c.min_current_amps as u32)
                 .unwrap_or(7)
         };
-        let max_hardware = info.capabilities.as_ref().map(|c| c.max_current_amps as u32).unwrap_or(32);
+        let max_hardware = info
+            .capabilities
+            .as_ref()
+            .map(|c| c.max_current_amps as u32)
+            .unwrap_or(32);
         let setpoint = self
             .desired_limit_amps
             .unwrap_or(self.limit_amps)
@@ -662,7 +675,9 @@ mod tests {
             reference: "058001".to_string(),
             software_version: "1.03.25".to_string(),
             serial_number: "SIM05800101".to_string(),
-            capabilities: Some(crate::hardware_specs::HardwareCapabilities::from_reference("058001")),
+            capabilities: Some(crate::hardware_specs::HardwareCapabilities::from_reference(
+                "058001",
+            )),
             ..Default::default()
         };
 
@@ -736,7 +751,10 @@ mod tests {
         tel.greenup_state = "B".to_string();
         tel.charge_complete = true;
         let conn_complete = tel.to_connector_data(&info);
-        assert_eq!(conn_complete.status.ocpp, OcppChargePointStatus::SuspendedEV);
+        assert_eq!(
+            conn_complete.status.ocpp,
+            OcppChargePointStatus::SuspendedEV
+        );
         assert!(conn_complete.status.charge_complete);
         tel.charge_complete = false;
 
@@ -745,7 +763,10 @@ mod tests {
         let conn = tel.to_connector_data(&info);
         assert_eq!(conn.status.ocpp, OcppChargePointStatus::Faulted);
         assert_eq!(conn.status.error_code, "0003");
-        assert_eq!(conn.status.error_description, Some("Control pilot short-circuit (cable/vehicle)".to_string()));
+        assert_eq!(
+            conn.status.error_description,
+            Some("Control pilot short-circuit (cable/vehicle)".to_string())
+        );
         tel.error_code.clear();
 
         // 6. TIC modes (9600, 1200, detecting, 0)
@@ -900,7 +921,9 @@ mod tests {
     fn test_phase_currents_and_lifetime_energy_in_connector_meter() {
         let mut tel = Telemetry::default();
         let info = BoardInfo {
-            capabilities: Some(crate::hardware_specs::HardwareCapabilities::from_reference("058002")),
+            capabilities: Some(crate::hardware_specs::HardwareCapabilities::from_reference(
+                "058002",
+            )),
             ..Default::default()
         };
         tel.serial.status = SerialStatus::UsbConnected;

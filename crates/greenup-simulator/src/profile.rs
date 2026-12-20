@@ -109,10 +109,12 @@ impl EngineConfig {
     /// Preset configuration based on an official Legrand commercial reference.
     pub fn for_reference(reference: &str, side: u8) -> Self {
         let clean = reference.replace(' ', "");
-        let mut cfg = Self::default();
-        cfg.side = side;
-        cfg.reference = clean.clone();
-        cfg.serial_number = format!("{}{:02}", &clean.chars().take(4).collect::<String>(), side);
+        let mut cfg = Self {
+            side,
+            reference: clean.clone(),
+            serial_number: format!("{}{:02}", clean.chars().take(4).collect::<String>(), side),
+            ..Default::default()
+        };
 
         match clean.as_str() {
             // Plastic single point without kit
@@ -313,7 +315,11 @@ impl EepromState {
 }
 
 fn normalize_6(s: &str, pad: char) -> String {
-    let mut out: String = s.chars().filter(|c| c.is_ascii_alphanumeric()).take(6).collect();
+    let mut out: String = s
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(6)
+        .collect();
     while out.len() < 6 {
         out.push(pad);
     }

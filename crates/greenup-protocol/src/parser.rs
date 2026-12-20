@@ -208,15 +208,15 @@ pub fn parse_line(line: &str) -> ProtocolEvent {
     if trimmed == "Start" {
         return ProtocolEvent::Start;
     }
-    if let Some(val) = trimmed.strip_prefix("KitCom:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::KitCom(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("KitCom:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::KitCom(b);
     }
-    if let Some(val) = trimmed.strip_prefix("Initialized:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::Initialized(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("Initialized:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::Initialized(b);
     }
     if let Some(val) = trimmed.strip_prefix("SoftwareVersion:") {
         return ProtocolEvent::SoftwareVersion(val.trim().to_string());
@@ -253,29 +253,29 @@ pub fn parse_line(line: &str) -> ProtocolEvent {
     if let Some(val) = trimmed.strip_prefix("E:") {
         return ProtocolEvent::ErrorChange(val.trim().to_string());
     }
-    if let Some(val) = trimmed.strip_prefix("CP:") {
-        if let Some(v) = parse_u32_stripping_unit(val, 'V') {
-            return ProtocolEvent::CpVoltage(v);
-        }
+    if let Some(val) = trimmed.strip_prefix("CP:")
+        && let Some(v) = parse_u32_stripping_unit(val, 'V')
+    {
+        return ProtocolEvent::CpVoltage(v);
     }
-    if let Some(val) = trimmed.strip_prefix("PP:") {
-        if let Some(amps) = parse_u32_stripping_unit(val, 'A') {
-            return ProtocolEvent::PpCurrent(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("PP:")
+        && let Some(amps) = parse_u32_stripping_unit(val, 'A')
+    {
+        return ProtocolEvent::PpCurrent(amps);
     }
-    if let Some(val) = trimmed.strip_prefix("CCCa:") {
-        if let Some(amps) = parse_u32_stripping_unit(val, 'A') {
-            return ProtocolEvent::CableCurrentCapacity(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("CCCa:")
+        && let Some(amps) = parse_u32_stripping_unit(val, 'A')
+    {
+        return ProtocolEvent::CableCurrentCapacity(amps);
     }
     if let Some(val_str) = trimmed.strip_prefix("CCI:") {
         let mut parts = val_str.split(';').map(|s| s.trim());
-        if let Some(first_str) = parts.next() {
-            if let Ok(l1) = first_str.parse::<f32>() {
-                let l2 = parts.next().and_then(|s| s.parse::<f32>().ok());
-                let l3 = parts.next().and_then(|s| s.parse::<f32>().ok());
-                return ProtocolEvent::InstantaneousCurrent { l1, l2, l3 };
-            }
+        if let Some(first_str) = parts.next()
+            && let Ok(l1) = first_str.parse::<f32>()
+        {
+            let l2 = parts.next().and_then(|s| s.parse::<f32>().ok());
+            let l3 = parts.next().and_then(|s| s.parse::<f32>().ok());
+            return ProtocolEvent::InstantaneousCurrent { l1, l2, l3 };
         }
         return ProtocolEvent::Unknown(line.to_string());
     }
@@ -286,91 +286,91 @@ pub fn parse_line(line: &str) -> ProtocolEvent {
         // Fallback if bare FCS: was sent
         return ProtocolEvent::FullChargeState(true);
     }
-    if let Some(val) = trimmed.strip_prefix("DOM:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::DomesticPlugPresent(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("DOM:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::DomesticPlugPresent(b);
     }
-    if let Some(val) = trimmed.strip_prefix("SB:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::SbState(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("SB:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::SbState(b);
     }
-    if let Some(val) = trimmed.strip_prefix("SBF:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::SbfState(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("SBF:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::SbfState(b);
     }
 
     // 3. Current & Power Modulation
     // Note: check longer CC* prefixes before "CC:"!
-    if let Some(val) = trimmed.strip_prefix("CCBLESh:") {
-        if let Ok(amps) = val.trim().parse::<u32>() {
-            return ProtocolEvent::BleShuntLimitAmps(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("CCBLESh:")
+        && let Ok(amps) = val.trim().parse::<u32>()
+    {
+        return ProtocolEvent::BleShuntLimitAmps(amps);
     }
-    if let Some(val) = trimmed.strip_prefix("CCBLES:") {
-        if let Ok(amps) = val.trim().parse::<u32>() {
-            return ProtocolEvent::BleStandardLimitAmps(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("CCBLES:")
+        && let Ok(amps) = val.trim().parse::<u32>()
+    {
+        return ProtocolEvent::BleStandardLimitAmps(amps);
     }
     for line_idx in 1..=4u8 {
         let prefix = format!("CCSL{}:", line_idx);
-        if let Some(val) = trimmed.strip_prefix(&prefix) {
-            if let Ok(amps) = val.trim().parse::<u32>() {
-                return ProtocolEvent::SubLineLimitAmps {
-                    line: line_idx,
-                    amps,
-                };
-            }
+        if let Some(val) = trimmed.strip_prefix(&prefix)
+            && let Ok(amps) = val.trim().parse::<u32>()
+        {
+            return ProtocolEvent::SubLineLimitAmps {
+                line: line_idx,
+                amps,
+            };
         }
     }
-    if let Some(val) = trimmed.strip_prefix("CCTIC:") {
-        if let Ok(amps) = val.trim().parse::<u32>() {
-            return ProtocolEvent::TicLimitAmps(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("CCTIC:")
+        && let Ok(amps) = val.trim().parse::<u32>()
+    {
+        return ProtocolEvent::TicLimitAmps(amps);
     }
-    if let Some(val) = trimmed.strip_prefix("CCCo:") {
-        if let Ok(amps) = val.trim().parse::<u32>() {
-            return ProtocolEvent::ConsolidatedLimitAmps(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("CCCo:")
+        && let Ok(amps) = val.trim().parse::<u32>()
+    {
+        return ProtocolEvent::ConsolidatedLimitAmps(amps);
     }
-    if let Some(val) = trimmed.strip_prefix("CCEl:") {
-        if let Ok(amps) = val.trim().parse::<u32>() {
-            return ProtocolEvent::EliotLimitAmps(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("CCEl:")
+        && let Ok(amps) = val.trim().parse::<u32>()
+    {
+        return ProtocolEvent::EliotLimitAmps(amps);
     }
-    if let Some(val) = trimmed.strip_prefix("CCS:") {
-        if let Ok(amps) = val.trim().parse::<u32>() {
-            return ProtocolEvent::SupervisorLimitAmps(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("CCS:")
+        && let Ok(amps) = val.trim().parse::<u32>()
+    {
+        return ProtocolEvent::SupervisorLimitAmps(amps);
     }
-    if let Some(val) = trimmed.strip_prefix("CC:") {
-        if let Ok(amps) = val.trim().parse::<u32>() {
-            return ProtocolEvent::LimitAmps(amps);
-        }
+    if let Some(val) = trimmed.strip_prefix("CC:")
+        && let Ok(amps) = val.trim().parse::<u32>()
+    {
+        return ProtocolEvent::LimitAmps(amps);
     }
 
     // 4. Sockets & Actuator Hardware Control
-    if let Some(val) = trimmed.strip_prefix("T2C:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::T2CEnabled(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("T2C:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::T2CEnabled(b);
     }
-    if let Some(val) = trimmed.strip_prefix("2PC:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::DomesticEnabled(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("2PC:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::DomesticEnabled(b);
     }
-    if let Some(val) = trimmed.strip_prefix("T2F:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::ForceType2State(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("T2F:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::ForceType2State(b);
     }
-    if let Some(val) = trimmed.strip_prefix("2PF:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::ForceDomesticState(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("2PF:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::ForceDomesticState(b);
     }
     if trimmed == "Unlock" {
         return ProtocolEvent::UnlockResult("ok".to_string());
@@ -380,52 +380,50 @@ pub fn parse_line(line: &str) -> ProtocolEvent {
     }
 
     // 5. Planning, Scheduling & Modes
-    if let Some(val) = trimmed.strip_prefix("PAFC:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::PlanningAutoForceCharge(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("PAFC:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::PlanningAutoForceCharge(b);
     }
-    if let Some(val) = trimmed.strip_prefix("PA:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::PlanningAuthorization(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("PA:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::PlanningAuthorization(b);
     }
-    if let Some(val) = trimmed.strip_prefix("D:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::Derogation(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("D:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::Derogation(b);
     }
-    if let Some(val) = trimmed.strip_prefix("Dec:") {
-        if let Ok(mins) = val.trim().parse::<u32>() {
-            return ProtocolEvent::DeferredStartDelay(mins);
-        }
+    if let Some(val) = trimmed.strip_prefix("Dec:")
+        && let Ok(mins) = val.trim().parse::<u32>()
+    {
+        return ProtocolEvent::DeferredStartDelay(mins);
     }
-    if let Some(val) = trimmed.strip_prefix("Slp:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::SleepState(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("Slp:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::SleepState(b);
     }
-    if let Some(val) = trimmed.strip_prefix("FM2:") {
-        if let Ok(mask) = val.trim().parse::<u8>() {
-            if mask <= 3 {
-                return ProtocolEvent::ExternalSignal(mask);
-            }
-        }
+    if let Some(val) = trimmed.strip_prefix("FM2:")
+        && let Ok(mask) = val.trim().parse::<u8>()
+        && mask <= 3
+    {
+        return ProtocolEvent::ExternalSignal(mask);
     }
-    if let Some(val) = trimmed.strip_prefix("FM2F:") {
-        if let Ok(mask) = val.trim().parse::<u8>() {
-            if mask <= 3 {
-                return ProtocolEvent::ExternalSignalForced(mask);
-            }
-        }
+    if let Some(val) = trimmed.strip_prefix("FM2F:")
+        && let Ok(mask) = val.trim().parse::<u8>()
+        && mask <= 3
+    {
+        return ProtocolEvent::ExternalSignalForced(mask);
     }
     if let Some(val) = trimmed.strip_prefix("FM:") {
         return ProtocolEvent::FmMode(val.trim().to_string());
     }
-    if let Some(val) = trimmed.strip_prefix("CAU:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::ChargeAuthorization(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("CAU:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::ChargeAuthorization(b);
     }
 
     // 6. Modbus RS485 & Energy Management
@@ -455,15 +453,15 @@ pub fn parse_line(line: &str) -> ProtocolEvent {
     }
 
     // 7. Access Control & RFID Badges
-    if let Some(val) = trimmed.strip_prefix("RFIDE:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::RfidEnabled(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("RFIDE:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::RfidEnabled(b);
     }
-    if let Some(val) = trimmed.strip_prefix("RFIDUM:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::RfidUserManagement(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("RFIDUM:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::RfidUserManagement(b);
     }
     if let Some(val) = trimmed.strip_prefix("RFIDAF:") {
         return ProtocolEvent::RfidAuthorizationForced(val.trim().to_string());
@@ -483,30 +481,30 @@ pub fn parse_line(line: &str) -> ProtocolEvent {
     {
         return ProtocolEvent::OcppStatus(val.trim().to_string());
     }
-    if let Some(val) = trimmed.strip_prefix("OCPPPAC:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::OcppPlugAndCharge(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("OCPPPAC:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::OcppPlugAndCharge(b);
     }
     if let Some(val) = trimmed.strip_prefix("OCPPCTO:") {
         return ProtocolEvent::OcppConnectionTimeoutResult(val.trim().to_string());
     }
 
     // 8. Bluetooth Controller (BLE)
-    if let Some(val) = trimmed.strip_prefix("BT:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::BluetoothState(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("BT:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::BluetoothState(b);
     }
     if let Some(val) = trimmed.strip_prefix("MacAdr:") {
         return ProtocolEvent::MacAddress(val.trim().to_string());
     }
 
     // 9. Diagnostic & Test Modes
-    if let Some(val) = trimmed.strip_prefix("TICTM:") {
-        if let Some(b) = parse_bool_01(val) {
-            return ProtocolEvent::TicTestMode(b);
-        }
+    if let Some(val) = trimmed.strip_prefix("TICTM:")
+        && let Some(b) = parse_bool_01(val)
+    {
+        return ProtocolEvent::TicTestMode(b);
     }
     if let Some(val) = trimmed.strip_prefix("TICTestB:") {
         return ProtocolEvent::TicTestBaud(val.trim().to_string());
@@ -526,30 +524,30 @@ pub fn parse_line(line: &str) -> ProtocolEvent {
     if clean_ticket.starts_with("WT:") {
         return ProtocolEvent::SessionTicket(clean_ticket.to_string());
     }
-    if let Some(val) = trimmed.strip_prefix("Volt:") {
-        if let Ok(v) = val.trim().parse::<f32>() {
-            return ProtocolEvent::Voltage(v);
-        }
+    if let Some(val) = trimmed.strip_prefix("Volt:")
+        && let Ok(v) = val.trim().parse::<f32>()
+    {
+        return ProtocolEvent::Voltage(v);
     }
-    if let Some(val) = trimmed.strip_prefix("Ener:") {
-        if let Ok(e) = val.trim().parse::<f32>() {
-            return ProtocolEvent::Energy(e);
-        }
+    if let Some(val) = trimmed.strip_prefix("Ener:")
+        && let Ok(e) = val.trim().parse::<f32>()
+    {
+        return ProtocolEvent::Energy(e);
     }
-    if let Some(val) = trimmed.strip_prefix("Freq:") {
-        if let Ok(f) = val.trim().parse::<f32>() {
-            return ProtocolEvent::Frequency(f);
-        }
+    if let Some(val) = trimmed.strip_prefix("Freq:")
+        && let Ok(f) = val.trim().parse::<f32>()
+    {
+        return ProtocolEvent::Frequency(f);
     }
-    if let Some(val) = trimmed.strip_prefix("DLMCI:") {
-        if let Ok(a) = val.trim().parse::<f32>() {
-            return ProtocolEvent::DlmCurrent(a);
-        }
+    if let Some(val) = trimmed.strip_prefix("DLMCI:")
+        && let Ok(a) = val.trim().parse::<f32>()
+    {
+        return ProtocolEvent::DlmCurrent(a);
     }
-    if let Some(val) = trimmed.strip_prefix("MP:") {
-        if let Ok(w) = val.trim().parse::<f32>() {
-            return ProtocolEvent::MeterPower(w);
-        }
+    if let Some(val) = trimmed.strip_prefix("MP:")
+        && let Ok(w) = val.trim().parse::<f32>()
+    {
+        return ProtocolEvent::MeterPower(w);
     }
 
     if let Some(custom_evt) = crate::custom::parse_custom_line(trimmed) {
@@ -574,8 +572,14 @@ mod tests {
         assert_eq!(parse_line("Start\r\n"), ProtocolEvent::Start);
         assert_eq!(parse_line("KitCom:1"), ProtocolEvent::KitCom(true));
         assert_eq!(parse_line("KitCom:0"), ProtocolEvent::KitCom(false));
-        assert_eq!(parse_line("Initialized:1"), ProtocolEvent::Initialized(true));
-        assert_eq!(parse_line("Initialized:0"), ProtocolEvent::Initialized(false));
+        assert_eq!(
+            parse_line("Initialized:1"),
+            ProtocolEvent::Initialized(true)
+        );
+        assert_eq!(
+            parse_line("Initialized:0"),
+            ProtocolEvent::Initialized(false)
+        );
         assert_eq!(
             parse_line("MacAdr:001A7DDA7113"),
             ProtocolEvent::MacAddress("001A7DDA7113".into())
@@ -664,7 +668,10 @@ mod tests {
         assert_eq!(parse_line("T2C:1"), ProtocolEvent::T2CEnabled(true));
         assert_eq!(parse_line("2PC:0"), ProtocolEvent::DomesticEnabled(false));
         assert_eq!(parse_line("T2F:1"), ProtocolEvent::ForceType2State(true));
-        assert_eq!(parse_line("2PF:0"), ProtocolEvent::ForceDomesticState(false));
+        assert_eq!(
+            parse_line("2PF:0"),
+            ProtocolEvent::ForceDomesticState(false)
+        );
         assert_eq!(
             parse_line("Unlock"),
             ProtocolEvent::UnlockResult("ok".into())
@@ -681,9 +688,15 @@ mod tests {
             parse_line("PAFC:0"),
             ProtocolEvent::PlanningAutoForceCharge(false)
         );
-        assert_eq!(parse_line("Dec:120"), ProtocolEvent::DeferredStartDelay(120));
+        assert_eq!(
+            parse_line("Dec:120"),
+            ProtocolEvent::DeferredStartDelay(120)
+        );
         assert_eq!(parse_line("Slp:1"), ProtocolEvent::SleepState(true));
-        assert_eq!(parse_line("CAU:0"), ProtocolEvent::ChargeAuthorization(false));
+        assert_eq!(
+            parse_line("CAU:0"),
+            ProtocolEvent::ChargeAuthorization(false)
+        );
         assert_eq!(parse_line("FM2:0"), ProtocolEvent::ExternalSignal(0));
         assert_eq!(parse_line("FM2:3"), ProtocolEvent::ExternalSignal(3));
         assert_eq!(
@@ -727,18 +740,9 @@ mod tests {
             parse_line("Cph:Tri"),
             ProtocolEvent::ChargePhases("Tri".into())
         );
-        assert_eq!(
-            parse_line("FM2F:1"),
-            ProtocolEvent::ExternalSignalForced(1)
-        );
-        assert_eq!(
-            parse_line("FM2F:0"),
-            ProtocolEvent::ExternalSignalForced(0)
-        );
-        assert_eq!(
-            parse_line("FM2F:2"),
-            ProtocolEvent::ExternalSignalForced(2)
-        );
+        assert_eq!(parse_line("FM2F:1"), ProtocolEvent::ExternalSignalForced(1));
+        assert_eq!(parse_line("FM2F:0"), ProtocolEvent::ExternalSignalForced(0));
+        assert_eq!(parse_line("FM2F:2"), ProtocolEvent::ExternalSignalForced(2));
         assert_eq!(parse_line("DLMCI:12.5"), ProtocolEvent::DlmCurrent(12.5));
         assert_eq!(parse_line("MP:3450.0"), ProtocolEvent::MeterPower(3450.0));
         assert_eq!(

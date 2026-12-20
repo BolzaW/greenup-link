@@ -5,9 +5,9 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use greenup_driver::logger;
 use serde_json::json;
 use std::sync::Arc;
-use greenup_driver::logger;
 
 #[derive(Debug, Clone, Default)]
 pub struct AuthState {
@@ -98,7 +98,11 @@ fn percent_decode(input: &str) -> String {
 /// 2. `Authorization: Basic <base64(user:token)>` (or `:token` / `token:`)
 /// 3. `X-API-Key: <token>`
 /// 4. Query parameter `?token=<token>` (used by browser EventSource / SSE and log downloads)
-pub fn is_request_authorized(headers: &HeaderMap, query: Option<&str>, expected_token: &str) -> bool {
+pub fn is_request_authorized(
+    headers: &HeaderMap,
+    query: Option<&str>,
+    expected_token: &str,
+) -> bool {
     let expected_bytes = expected_token.as_bytes();
 
     // 1 & 2. Check Authorization header (Bearer or Basic)
@@ -119,7 +123,8 @@ pub fn is_request_authorized(headers: &HeaderMap, query: Option<&str>, expected_
                             if constant_time_eq(pass.as_bytes(), expected_bytes) {
                                 return true;
                             }
-                            if pass.is_empty() && constant_time_eq(user.as_bytes(), expected_bytes) {
+                            if pass.is_empty() && constant_time_eq(user.as_bytes(), expected_bytes)
+                            {
                                 return true;
                             }
                         } else if constant_time_eq(decoded_str.as_bytes(), expected_bytes) {
@@ -201,14 +206,18 @@ pub async fn require_auth(
         return next.run(req).await;
     }
 
-    // In Kiosk / Consultation Libre mode (kiosk_mode == true), permit read-only GET requests
+    // In Kiosk (read-only) mode (kiosk_mode == true), permit read-only GET requests
     if auth_state.kiosk_mode && is_kiosk_permitted(req.method(), req.uri().path()) {
         return next.run(req).await;
     }
 
     logger::warn(
         "API",
-        &format!("Unauthorized request rejected (401): {} {}", req.method(), req.uri().path()),
+        &format!(
+            "Unauthorized request rejected (401): {} {}",
+            req.method(),
+            req.uri().path()
+        ),
     );
     (
         StatusCode::UNAUTHORIZED,
@@ -228,7 +237,10 @@ pub async fn auth_status(
 ) -> impl IntoResponse {
     match auth_state.api_token {
         None => {
-            logger::debug("API", "Auth status check: authentication disabled (open access)");
+            logger::debug(
+                "API",
+                "Auth status check: authentication disabled (open access)",
+            );
             Json(json!({
                 "auth_required": false,
                 "authenticated": true,
@@ -345,7 +357,10 @@ mod tests {
         assert!(!is_kiosk_permitted(&Method::POST, "/api/command"));
         assert!(!is_kiosk_permitted(&Method::POST, "/api/voltage"));
         assert!(!is_kiosk_permitted(&Method::POST, "/api/logs/level"));
-        assert!(!is_kiosk_permitted(&Method::POST, "/api/sessions/123/export"));
+        assert!(!is_kiosk_permitted(
+            &Method::POST,
+            "/api/sessions/123/export"
+        ));
         assert!(!is_kiosk_permitted(&Method::DELETE, "/api/sessions/123"));
     }
 }

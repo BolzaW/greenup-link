@@ -46,7 +46,7 @@ struct SyncCursor {
 pub struct AppState {
     /// Underlying low-level serial/USB driver handle.
     pub driver: SharedDriver,
-    /// Charge point side: 1 for Side 1 (Right / Droit), 2 for Side 2 (Left / Gauche).
+    /// Charge point side: 1 for Side 1 (Right), 2 for Side 2 (Left).
     pub side: AtomicU8,
     /// Passive UART listen-only mode (`true` = Sniffer mode, zero TX commands).
     pub sniffer_mode: AtomicBool,
@@ -131,19 +131,28 @@ impl AppState {
         let sniffer_mode = driver.sniffer_mode();
         let serial_tx = driver.serial_tx.clone();
 
-        let initial_lifetime_wh = crate::session::load_lifetime_energy_wh(side);
+        let initial_lifetime_wh = sessions.load_lifetime_energy_wh(side);
 
-        let mut tel = Telemetry::default();
-        tel.side = side;
-        tel.serial.sniffer_mode = sniffer_mode;
-        tel.lifetime_energy_wh = initial_lifetime_wh;
+        let tel = Telemetry {
+            side,
+            serial: SerialConnection {
+                sniffer_mode,
+                ..Default::default()
+            },
+            lifetime_energy_wh: initial_lifetime_wh,
+            ..Default::default()
+        };
 
-        let mut info = BoardInfo::default();
-        info.side = Some(side);
-        info.link_version = link_version.to_string();
+        let info = BoardInfo {
+            side: Some(side),
+            link_version: link_version.to_string(),
+            ..Default::default()
+        };
 
-        let mut cursor = SyncCursor::default();
-        cursor.last_lifetime_energy_persisted_wh = initial_lifetime_wh;
+        let cursor = SyncCursor {
+            last_lifetime_energy_persisted_wh: initial_lifetime_wh,
+            ..Default::default()
+        };
 
         Self {
             driver,
@@ -401,7 +410,9 @@ impl AppState {
                             if self.sessions.is_active_for_side(side) {
                                 let reason = match state_val.as_str() {
                                     "L" => "Cable unlocked / unlatched (State: L)".to_string(),
-                                    _ => format!("Safety / fault termination (State: {})", state_val),
+                                    _ => {
+                                        format!("Safety / fault termination (State: {})", state_val)
+                                    }
                                 };
                                 self.sessions.end_session_for_side(side, &reason, &tel);
                             }
@@ -431,7 +442,10 @@ impl AppState {
                                         .unwrap_or("L");
                                     let reason = match term_state {
                                         "L" => "Cable unlocked / unlatched (State: L)".to_string(),
-                                        _ => format!("Safety / fault termination (State: {})", term_state),
+                                        _ => format!(
+                                            "Safety / fault termination (State: {})",
+                                            term_state
+                                        ),
                                     };
                                     self.sessions.end_session_for_side(side, &reason, &tel);
                                 }
@@ -451,7 +465,8 @@ impl AppState {
                             should_reset_cc_to_max = true;
 
                             if self.sessions.is_active_for_side(side) {
-                                self.sessions.on_state_change_for_side(side, state_val, &tel);
+                                self.sessions
+                                    .on_state_change_for_side(side, state_val, &tel);
                             } else {
                                 tel.energy = 0.0;
                                 tel.charge_complete = false;
@@ -459,7 +474,8 @@ impl AppState {
                             }
                         } else if crate::session::is_connected_state(state_val) {
                             if self.sessions.is_active_for_side(side) {
-                                self.sessions.on_state_change_for_side(side, state_val, &tel);
+                                self.sessions
+                                    .on_state_change_for_side(side, state_val, &tel);
                             } else if crate::session::is_session_start_state(state_val) {
                                 self.sessions.start_session_for_side(side, state_val, &tel);
                             }
@@ -518,7 +534,7 @@ impl AppState {
                             .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60));
                     if should_flush {
                         let wh_to_save = tel.lifetime_energy_wh;
-                        if crate::session::save_lifetime_energy_wh(side, wh_to_save) {
+                        if self.sessions.save_lifetime_energy_wh(side, wh_to_save) {
                             cursor.last_lifetime_energy_persisted_wh = wh_to_save;
                             cursor.last_lifetime_energy_persisted_at =
                                 Some(std::time::Instant::now());
@@ -535,8 +551,10 @@ impl AppState {
             }
 
             if should_clear_raw_em_derogation || (should_clear_raw_fcs && raw.fcs.is_some()) {
-                let cleared_em = greenup_driver::raw_state::clear_em_derogation_bit(raw.em.as_deref());
-                let update_em = should_clear_raw_em_derogation && raw.em.as_deref() != Some(cleared_em.as_str());
+                let cleared_em =
+                    greenup_driver::raw_state::clear_em_derogation_bit(raw.em.as_deref());
+                let update_em = should_clear_raw_em_derogation
+                    && raw.em.as_deref() != Some(cleared_em.as_str());
                 let update_fcs = should_clear_raw_fcs && raw.fcs.is_some();
                 if update_em || update_fcs {
                     self.driver.update_raw(|r| {
@@ -564,7 +582,11 @@ impl AppState {
                         raw.cc.unwrap_or(0)
                     ),
                 );
-                if self.serial_tx.try_send(Command::SetDirectCurrentLimit(32)).is_ok() {
+                if self
+                    .serial_tx
+                    .try_send(Command::SetDirectCurrentLimit(32))
+                    .is_ok()
+                {
                     if let Ok(mut tel) = self.telemetry.lock() {
                         tel.desired_limit_amps = Some(32);
                     }
@@ -591,7 +613,11 @@ impl AppState {
                             raw.cc_el.unwrap_or(0)
                         ),
                     );
-                    if self.serial_tx.try_send(Command::SetCurrentLimit(32)).is_ok() {
+                    if self
+                        .serial_tx
+                        .try_send(Command::SetCurrentLimit(32))
+                        .is_ok()
+                    {
                         cursor.last_cc_el_reset_attempt = Some(std::time::Instant::now());
                     }
                 }
@@ -606,7 +632,10 @@ impl AppState {
                 && usb.status == SerialStatus::UsbConnected
                 && usb.init_completed
                 && matches!(raw.fm.as_deref(), Some("4") | Some("5") | Some("6"))
-                && !matches!(raw.state.as_deref(), Some("D") | Some("E") | Some("G") | Some("H"))
+                && !matches!(
+                    raw.state.as_deref(),
+                    Some("D") | Some("E") | Some("G") | Some("H")
+                )
             {
                 let should_retry = cursor
                     .last_fm_reset_attempt
@@ -640,10 +669,7 @@ impl AppState {
             // 4. High-level post-init checks (safe CAU? + TIC refresh/detection) after driver init completes
             if !usb.init_completed {
                 cursor.auto_tic_triggered = false;
-            } else if usb.init_completed
-                && !cursor.auto_tic_triggered
-                && !usb.sniffer_mode
-            {
+            } else if usb.init_completed && !cursor.auto_tic_triggered && !usb.sniffer_mode {
                 cursor.auto_tic_triggered = true;
                 should_run_post_init = true;
             }
@@ -777,7 +803,9 @@ impl AppState {
     /// grace period, or `None` if `disable` is allowed.
     pub fn is_disable_locked_by_local_override(&self) -> Option<i64> {
         self.sync_from_driver();
-        let lock_secs = self.local_override_disable_lock_secs.load(Ordering::Relaxed);
+        let lock_secs = self
+            .local_override_disable_lock_secs
+            .load(Ordering::Relaxed);
         if lock_secs == 0 {
             return None;
         }
@@ -843,7 +871,7 @@ pub type SharedState = Arc<AppState>;
 /// High-level check verifying whether the charging station is eligible for TIC detection:
 /// 1. The hardware reference in `HardwareCapabilities` must physically support TIC (`c.is_known && c.has_tic`).
 /// 2. The Legrand operating state must be `State:A` (Available / Free).
-pub fn check_tic_eligibility(state: & AppState) -> Result<(), TicStartError> {
+pub fn check_tic_eligibility(state: &AppState) -> Result<(), TicStartError> {
     state.sync_from_driver();
     let has_tic = match state.info.lock() {
         Ok(info) => info
@@ -968,9 +996,7 @@ pub fn run_post_init_checks(state: &AppState, force_cau_query: bool) {
                 tic.is_active = true;
                 tic.zero_count = 0;
             }
-            let _ = state
-                .driver
-                .try_send_command(Command::SetTicTestMode(true));
+            let _ = state.driver.try_send_command(Command::SetTicTestMode(true));
         }
         Err(TicStartError::NotSupported) => {
             logger::log(
@@ -1089,16 +1115,19 @@ impl ChargeAction {
         match self {
             Self::Enable => (
                 "Charge enable (FM2:0 + DOK)",
-                vec![Command::SetExternalSignal(false), Command::SetDerogation(true)],
+                vec![
+                    Command::SetExternalSignal(false),
+                    Command::SetDerogation(true),
+                ],
             ),
             Self::Disable => (
                 "Charge disable (DNOK + FM2:1)",
-                vec![Command::SetDerogation(false), Command::SetExternalSignal(true)],
+                vec![
+                    Command::SetDerogation(false),
+                    Command::SetExternalSignal(true),
+                ],
             ),
-            Self::Standalone => (
-                "Standalone charge (clear locks & overrides)",
-                vec![],
-            ),
+            Self::Standalone => ("Standalone charge (clear locks & overrides)", vec![]),
             Self::Authorize => (
                 "▶ Charge authorize (CAUOK)",
                 vec![Command::SetChargeAuthorization(true)],
@@ -1155,10 +1184,7 @@ impl ChargeAction {
                 "Disable off-peak derogation (DNOK)",
                 vec![Command::SetDerogation(false)],
             ),
-            Self::Unlock => (
-                "Unlock Type 2 cable (Unlock)",
-                vec![Command::Unlock],
-            ),
+            Self::Unlock => ("Unlock Type 2 cable (Unlock)", vec![Command::Unlock]),
             Self::Sleep => (
                 "Enter station deep sleep (SOK -> State:Y)",
                 vec![Command::SetSleep(true)],
@@ -1253,10 +1279,8 @@ pub async fn execute_charge_action(
 
             // Only issue FM:1 if trapped in Planning/Modbus/OCPP (avoids EEPROM write & CC reset in FM:1/2)
             let prev_cc = raw_atmega.cc;
-            let exited_special_fm = matches!(
-                raw_atmega.fm.as_deref(),
-                Some("4") | Some("5") | Some("6")
-            );
+            let exited_special_fm =
+                matches!(raw_atmega.fm.as_deref(), Some("4") | Some("5") | Some("6"));
             if exited_special_fm {
                 cmds.push(Command::SetFunctioningMode(FunctioningMode::DirectCharge));
             }
@@ -1312,10 +1336,7 @@ pub async fn execute_charge_action(
         _ => {}
     }
 
-    logger::log(
-        log_source,
-        &format!("Point {}: {}", point.side(), desc),
-    );
+    logger::log(log_source, &format!("Point {}: {}", point.side(), desc));
     for cmd in cmds {
         if point.serial_tx.send(cmd).await.is_err() {
             return ChargeActionOutcome::SerialError;
@@ -1458,7 +1479,10 @@ impl StationManager {
                                 station.sessions.clone(),
                             ));
                             app_state_2.set_local_override_disable_lock_secs(
-                                station.point1.local_override_disable_lock_secs.load(Ordering::Relaxed),
+                                station
+                                    .point1
+                                    .local_override_disable_lock_secs
+                                    .load(Ordering::Relaxed),
                             );
                             app_state_2.set_custom_firmware_enabled(
                                 station.point1.custom_firmware_enabled(),
@@ -1588,10 +1612,7 @@ impl StationManager {
             p2.sync_from_driver();
             let p2_info = p2.info.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let p2_tel = {
-                let mut tel = p2
-                    .telemetry
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut tel = p2.telemetry.lock().unwrap_or_else(|e| e.into_inner());
                 tel.evaluate_voltage();
                 tel.clone()
             };
@@ -1694,7 +1715,7 @@ fn crc16_modbus(data: &[u8]) -> u16 {
 }
 
 fn normalize_version_string(v: &str) -> String {
-    let clean: String = v.trim().replace(':', "").replace(' ', "");
+    let clean: String = v.trim().replace([':', ' '], "");
     if clean.is_empty() {
         return String::new();
     }
@@ -1738,11 +1759,8 @@ pub fn compute_board_code(
     }
 
     let buf = [
-        p[0], s[8], n[2], h[8], rf[1],
-        p[4], s[1], n[1], h[7], rf[3],
-        p[1], s[4], n[5], h[1], rf[4],
-        p[3], s[2], n[0], h[2], rf[5],
-        s[5], n[4], h[4], rf[2], s[7], n[3], h[5], rf[0],
+        p[0], s[8], n[2], h[8], rf[1], p[4], s[1], n[1], h[7], rf[3], p[1], s[4], n[5], h[1],
+        rf[4], p[3], s[2], n[0], h[2], rf[5], s[5], n[4], h[4], rf[2], s[7], n[3], h[5], rf[0],
     ];
 
     Some(crc16_modbus(&buf).to_string())
@@ -1779,7 +1797,10 @@ mod tests {
         assert_eq!(snap.station.model, "058001");
         assert_eq!(snap.station.serial_number, "SIM01");
         assert!(snap.station.capabilities.as_ref().unwrap().has_tic);
-        assert_eq!(snap.connectors[0].status.ocpp, OcppChargePointStatus::Available);
+        assert_eq!(
+            snap.connectors[0].status.ocpp,
+            OcppChargePointStatus::Available
+        );
         assert_eq!(snap.connectors[0].control.applied_limit_amps, 20);
         assert_eq!(snap.connectors[0].control.setpoint_amps, 32);
     }
@@ -1790,14 +1811,20 @@ mod tests {
         let state = Arc::new(AppState::new(tx));
 
         // 1. Without capabilities -> NotSupported
-        assert_eq!(check_tic_eligibility(&state), Err(TicStartError::NotSupported));
+        assert_eq!(
+            check_tic_eligibility(&state),
+            Err(TicStartError::NotSupported)
+        );
 
         // 2. Non-TIC reference (058030) -> NotSupported
         state.driver.update_raw(|raw| {
             raw.reference = Some("058030".to_string());
             raw.state = Some("A".to_string());
         });
-        assert_eq!(check_tic_eligibility(&state), Err(TicStartError::NotSupported));
+        assert_eq!(
+            check_tic_eligibility(&state),
+            Err(TicStartError::NotSupported)
+        );
 
         // 3. TIC reference (058001) in State B -> NotInStateA
         state.driver.update_raw(|raw| {
@@ -1937,7 +1964,11 @@ mod tests {
                 raw.state = Some(active_state.to_string());
             });
             state_chg.sync_from_driver();
-            assert!(rx_chg.try_recv().is_err(), "CAU? should not be queried in State:{}", active_state);
+            assert!(
+                rx_chg.try_recv().is_err(),
+                "CAU? should not be queried in State:{}",
+                active_state
+            );
         }
 
         let (tx_tic, mut rx_tic) = mpsc::channel(32);
@@ -1949,7 +1980,10 @@ mod tests {
             raw.tic_test_b = Some("9600".to_string());
         });
         state_tic.sync_from_driver();
-        assert!(rx_tic.try_recv().is_err(), "CAU? should not be queried when TIC is active");
+        assert!(
+            rx_tic.try_recv().is_err(),
+            "CAU? should not be queried when TIC is active"
+        );
 
         // 3. When init completes while idle (State:B) and cau is None, CAU? IS queried
         let (tx_idle, mut rx_idle) = mpsc::channel(32);
@@ -1960,15 +1994,24 @@ mod tests {
             raw.state = Some("B".to_string());
         });
         state_idle.sync_from_driver();
-        assert_eq!(rx_idle.recv().await.unwrap(), Command::GetChargeAuthorization);
+        assert_eq!(
+            rx_idle.recv().await.unwrap(),
+            Command::GetChargeAuthorization
+        );
 
         // 4. Legacy pause/resume are not accepted by ChargeAction
         assert_eq!(ChargeAction::from_api_str("pause"), None);
         assert_eq!(ChargeAction::from_api_str("resume"), None);
         assert_eq!(ChargeAction::from_mqtt_str("pause"), None);
         assert_eq!(ChargeAction::from_mqtt_str("resume"), None);
-        assert_eq!(ChargeAction::from_mqtt_str("ON"), Some(ChargeAction::Enable));
-        assert_eq!(ChargeAction::from_mqtt_str("OFF"), Some(ChargeAction::Disable));
+        assert_eq!(
+            ChargeAction::from_mqtt_str("ON"),
+            Some(ChargeAction::Enable)
+        );
+        assert_eq!(
+            ChargeAction::from_mqtt_str("OFF"),
+            Some(ChargeAction::Disable)
+        );
         drop(rx);
     }
 
@@ -1990,7 +2033,10 @@ mod tests {
         assert_eq!(rx.recv().await.unwrap(), Command::SetDerogation(true));
         assert_eq!(rx.recv().await.unwrap(), Command::AuthorizeType2(true));
         assert_eq!(rx.recv().await.unwrap(), Command::AuthorizeDomestic(true));
-        assert_eq!(rx.recv().await.unwrap(), Command::SetChargeAuthorization(true));
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Command::SetChargeAuthorization(true)
+        );
         assert!(rx.try_recv().is_err());
 
         // Disable unforces T2F and 2PF when active
@@ -2043,8 +2089,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_standalone_action_conditional_reset() {
-        assert_eq!(ChargeAction::from_api_str("standalone"), Some(ChargeAction::Standalone));
-        assert_eq!(ChargeAction::from_mqtt_str("standalone"), Some(ChargeAction::Standalone));
+        assert_eq!(
+            ChargeAction::from_api_str("standalone"),
+            Some(ChargeAction::Standalone)
+        );
+        assert_eq!(
+            ChargeAction::from_mqtt_str("standalone"),
+            Some(ChargeAction::Standalone)
+        );
 
         let (tx, mut rx) = mpsc::channel(32);
         let state = Arc::new(AppState::new(tx));
@@ -2092,17 +2144,29 @@ mod tests {
 
         let outcome = execute_charge_action(&state, ChargeAction::Standalone, "TEST").await;
         assert_eq!(outcome, ChargeActionOutcome::Executed);
-        assert_eq!(rx.recv().await.unwrap(), Command::SetFunctioningMode(FunctioningMode::DirectCharge));
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Command::SetFunctioningMode(FunctioningMode::DirectCharge)
+        );
         assert_eq!(rx.recv().await.unwrap(), Command::SetExternalSignal(false));
         assert_eq!(rx.recv().await.unwrap(), Command::SetDerogation(false));
         assert_eq!(rx.recv().await.unwrap(), Command::ForceType2(false));
         assert_eq!(rx.recv().await.unwrap(), Command::ForceDomestic(false));
         assert_eq!(rx.recv().await.unwrap(), Command::AuthorizeType2(true));
         assert_eq!(rx.recv().await.unwrap(), Command::AuthorizeDomestic(true));
-        assert_eq!(rx.recv().await.unwrap(), Command::SetChargeAuthorization(true));
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Command::SetChargeAuthorization(true)
+        );
         assert_eq!(rx.recv().await.unwrap(), Command::SetStartButton(true));
-        assert_eq!(rx.recv().await.unwrap(), Command::SetPlanningAuthorization(false));
-        assert_eq!(rx.recv().await.unwrap(), Command::SetPlanningAutoForceCharge(false));
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Command::SetPlanningAuthorization(false)
+        );
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Command::SetPlanningAutoForceCharge(false)
+        );
         assert_eq!(rx.recv().await.unwrap(), Command::SetDeferredStartDelay(0));
         assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(16));
         assert!(rx.try_recv().is_err());
@@ -2181,7 +2245,10 @@ mod tests {
         });
         state.sync_from_driver();
         while let Ok(cmd) = rx.try_recv() {
-            assert_ne!(cmd, Command::SetFunctioningMode(FunctioningMode::DirectCharge));
+            assert_ne!(
+                cmd,
+                Command::SetFunctioningMode(FunctioningMode::DirectCharge)
+            );
         }
 
         // 2. FM:4 during active charge (State:D) must wait (not interrupt charge)
@@ -2241,7 +2308,10 @@ mod tests {
         });
         nofm1_state.sync_from_driver();
         while let Ok(cmd) = rx_nofm1.try_recv() {
-            assert_ne!(cmd, Command::SetFunctioningMode(FunctioningMode::DirectCharge));
+            assert_ne!(
+                cmd,
+                Command::SetFunctioningMode(FunctioningMode::DirectCharge)
+            );
         }
     }
 
@@ -2290,7 +2360,11 @@ mod tests {
         let accumulated_wh = {
             let tel = state.telemetry.lock().unwrap();
             // 7590W * (36 / 3600)h = 75.9 Wh
-            assert!(tel.energy > 70.0, "session energy should be ~75.9 Wh, got {}", tel.energy);
+            assert!(
+                tel.energy > 70.0,
+                "session energy should be ~75.9 Wh, got {}",
+                tel.energy
+            );
             assert!(
                 tel.lifetime_energy_wh >= tel.energy as f64 - 0.1,
                 "lifetime energy must include session energy"

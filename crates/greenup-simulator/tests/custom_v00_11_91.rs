@@ -120,12 +120,6 @@ fn test_custom_fw_tic_modes_and_tic_info_telemetry() {
 #[test]
 fn test_custom_fw_update_auth_5_digits() {
     let mut eng = new_custom_engine("058001");
-    assert_eq!(
-        eng.handle_command("UpdateAuth:12345"),
-        vec!["UpdateCodeOK"]
-    );
-    assert_eq!(
-        eng.handle_command("UpdateAuth:123"),
-        vec!["UpdateCodeNOK"]
-    );
+    assert_eq!(eng.handle_command("UpdateAuth:12345"), vec!["UpdateCodeOK"]);
+    assert_eq!(eng.handle_command("UpdateAuth:123"), vec!["UpdateCodeNOK"]);
 }

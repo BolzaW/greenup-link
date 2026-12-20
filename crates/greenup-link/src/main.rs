@@ -1,11 +1,9 @@
-use greenup_link::{
-    api, config, custom_ext, mqtt, session, station, update,
-};
+use greenup_link::{api, config, custom_ext, mqtt, session, station, update};
 
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 use greenup_driver::SerialStatus;
 use station::{AppState, StationManager};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 fn spawn_supervised_point(
     side: u8,
@@ -55,20 +53,35 @@ async fn wait_for_station_initialization(station: &Arc<StationManager>, timeout:
         if station.is_init_completed() {
             let snap = station.snapshot();
             // Check if TIC detection is currently running
-            let tic_detecting = snap.connectors.iter().any(|c| c.grid.tic_mode == "detecting");
+            let tic_detecting = snap
+                .connectors
+                .iter()
+                .any(|c| c.grid.tic_mode == "detecting");
             if !tic_detecting {
                 let p1 = &snap.station;
-                let model = if p1.model.is_empty() { "Unknown" } else { &p1.model };
-                let serial = if p1.serial_number.is_empty() { "None" } else { &p1.serial_number };
-                let tic_summary = snap.connectors.first().map(|c| {
-                    if let Some(baud) = c.grid.tic_baud_rate {
-                        format!("TIC: {} baud", baud)
-                    } else if c.grid.tic_mode == "none" {
-                        "TIC: absent".to_string()
-                    } else {
-                        format!("TIC: {}", c.grid.tic_mode)
-                    }
-                }).unwrap_or_else(|| "TIC: none".to_string());
+                let model = if p1.model.is_empty() {
+                    "Unknown"
+                } else {
+                    &p1.model
+                };
+                let serial = if p1.serial_number.is_empty() {
+                    "None"
+                } else {
+                    &p1.serial_number
+                };
+                let tic_summary = snap
+                    .connectors
+                    .first()
+                    .map(|c| {
+                        if let Some(baud) = c.grid.tic_baud_rate {
+                            format!("TIC: {} baud", baud)
+                        } else if c.grid.tic_mode == "none" {
+                            "TIC: absent".to_string()
+                        } else {
+                            format!("TIC: {}", c.grid.tic_mode)
+                        }
+                    })
+                    .unwrap_or_else(|| "TIC: none".to_string());
 
                 greenup_driver::logger::log(
                     "SYS",
@@ -97,7 +110,10 @@ async fn wait_for_sniffer_usb_connection(station: &Arc<StationManager>, timeout:
 
     while start.elapsed() < timeout {
         let status = station.usb_status();
-        if matches!(status, SerialStatus::UsbConnecting | SerialStatus::UsbConnected) {
+        if matches!(
+            status,
+            SerialStatus::UsbConnecting | SerialStatus::UsbConnected
+        ) {
             greenup_driver::logger::log("SYS", "USB serial port connected (Sniffer mode enabled).");
             return;
         }
@@ -123,10 +139,11 @@ async fn main() {
     greenup_driver::logger::set_custom_log_dir(Some(app_config.storage.log_dir.clone()));
     greenup_driver::logger::set_log_retention_days(app_config.storage.log_retention_days);
     greenup_driver::logger::set_max_recent_logs(app_config.storage.max_console_logs);
-    session::set_custom_sessions_dir(Some(std::path::PathBuf::from(
+    let global_sessions = session::SessionStore::global();
+    global_sessions.set_custom_sessions_dir(Some(std::path::PathBuf::from(
         &app_config.storage.sessions_dir,
     )));
-    session::set_session_files_enabled(app_config.storage.max_sessions != 0);
+    global_sessions.set_session_files_enabled(app_config.storage.max_sessions != 0);
 
     // Initialize logger and print application banner
     greenup_driver::logger::init();
@@ -139,19 +156,34 @@ async fn main() {
             } else {
                 greenup_driver::logger::warn(
                     "SYS",
-                    &format!("Unknown log_level '{}' in config, keeping default INFO", lvl_str),
+                    &format!(
+                        "Unknown log_level '{}' in config, keeping default INFO",
+                        lvl_str
+                    ),
                 );
             }
         }
     }
 
-    greenup_driver::logger::info("SYS", "=======================================================");
+    greenup_driver::logger::info(
+        "SYS",
+        "=======================================================",
+    );
     greenup_driver::logger::info("SYS", "     ▄▄█▀     ");
-    greenup_driver::logger::info("SYS", &format!("   ▄██▀         GREEN'UP LINK v{}", pkg_version));
-    greenup_driver::logger::info("SYS", "  ███████▄      ---------------------------------------");
+    greenup_driver::logger::info(
+        "SYS",
+        &format!("   ▄██▀         GREEN'UP LINK v{}", pkg_version),
+    );
+    greenup_driver::logger::info(
+        "SYS",
+        "  ███████▄      ---------------------------------------",
+    );
     greenup_driver::logger::info("SYS", "     ▄██▀       Legrand Green'Up Premium Supervisor");
     greenup_driver::logger::info("SYS", "   ▄█▀        ");
-    greenup_driver::logger::info("SYS", "=======================================================");
+    greenup_driver::logger::info(
+        "SYS",
+        "=======================================================",
+    );
 
     greenup_driver::logger::log(
         "SYS",
@@ -159,16 +191,19 @@ async fn main() {
     );
 
     // Reconcile any orphan session CSVs left from previous interrupted runs
-    let recovered_sessions = session::reconcile_orphan_sessions();
+    let recovered_sessions = global_sessions.reconcile_orphan_sessions();
     if recovered_sessions > 0 {
         greenup_driver::logger::log(
             "SYS",
-            &format!("Reconciled {} orphan charging session(s) from previous run", recovered_sessions),
+            &format!(
+                "Reconciled {} orphan charging session(s) from previous run",
+                recovered_sessions
+            ),
         );
     }
 
     // Enforce max_sessions retention policy at startup and schedule daily checks (every 24h)
-    session::enforce_max_sessions(app_config.storage.max_sessions);
+    global_sessions.enforce_max_sessions(app_config.storage.max_sessions);
     session::spawn_session_cleanup_task(app_config.storage.max_sessions);
 
     let max_sessions_desc = if app_config.storage.max_sessions == 0 {
@@ -203,7 +238,10 @@ async fn main() {
         } else {
             "STANDARD (Web GUI & all REST APIs protected)"
         };
-        greenup_driver::logger::log("SYS", &format!("API authentication: ENABLED [{}]", auth_desc));
+        greenup_driver::logger::log(
+            "SYS",
+            &format!("API authentication: ENABLED [{}]", auth_desc),
+        );
     } else {
         greenup_driver::logger::warn(
             "SYS",
@@ -217,10 +255,7 @@ async fn main() {
             "Sniffer mode: ENABLED (passive monitoring — zero TX commands will be sent to ATmega)",
         );
     } else {
-        greenup_driver::logger::log(
-            "SYS",
-            "Sniffer mode: DISABLED (active supervision enabled)",
-        );
+        greenup_driver::logger::log("SYS", "Sniffer mode: DISABLED (active supervision enabled)");
     }
 
     let (port1_name, port2_candidate) = greenup_driver::discover_candidate_ports(
@@ -289,7 +324,8 @@ async fn main() {
         }
     };
 
-    station.set_local_override_disable_lock_secs(app_config.station.local_override_disable_lock_secs);
+    station
+        .set_local_override_disable_lock_secs(app_config.station.local_override_disable_lock_secs);
     station.set_custom_firmware_enabled(app_config.station.custom_firmware);
     station.set_tic_pull_interval_secs(app_config.station.tic_pull_interval_secs);
     station.set_force_fm1(app_config.station.force_fm1);
@@ -374,11 +410,10 @@ async fn main() {
         .await
         .expect("Fatal web server error");
 
-    greenup_driver::logger::log(
-        "SYS",
-        "Closing any active charging sessions before exit...",
-    );
-    station.sessions.close_all_active_sessions("Service stopped (shutdown signal)", &station);
+    greenup_driver::logger::log("SYS", "Closing any active charging sessions before exit...");
+    station
+        .sessions
+        .close_all_active_sessions("Service stopped (shutdown signal)", &station);
     greenup_driver::logger::log("SYS", "Green'up Link stopped cleanly");
 }
 

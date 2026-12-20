@@ -3,7 +3,7 @@
 pub enum TicFeedMode {
     #[default]
     Absent,
-    Historique1200,
+    Historic1200,
     Standard9600,
 }
 
@@ -39,9 +39,9 @@ impl TicOperatingMode {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TicGridInput {
     pub feed_mode: TicFeedMode,
-    /// Single-phase subscription current in A (Historique `ISOUSC`).
+    /// Single-phase subscription current in A (Historic `ISOUSC`).
     pub isousc: u16,
-    /// Instantaneous phase currents in A (Historique `IINST` / `IINST1..3`).
+    /// Instantaneous phase currents in A (Historic `IINST` / `IINST1..3`).
     pub iinst: [u16; 3],
     /// Standard mode `PREF` (kVA).
     pub pref_kva: u16,
@@ -110,7 +110,7 @@ pub struct TicRuntimeState {
     pub enabled: bool,
     pub test_mode: bool,
     pub baud_detect_pending: bool,
-    /// `0` = not detected / Historique 1200, `1` = Standard 9600.
+    /// `0` = not detected / Historic 1200, `1` = Standard 9600.
     pub detected_standard_baud: bool,
     pub frame_seen: bool,
     pub cc_tic: u8,
@@ -161,7 +161,7 @@ impl TicRuntimeState {
                 self.baud_detect_pending = false;
                 "9600"
             }
-            TicFeedMode::Historique1200 => {
+            TicFeedMode::Historic1200 => {
                 self.detected_standard_baud = false;
                 self.baud_detect_pending = false;
                 "1200"
@@ -226,7 +226,7 @@ impl TicRuntimeState {
                     self.cc_tic
                 }
             }
-            TicFeedMode::Historique1200 => {
+            TicFeedMode::Historic1200 => {
                 let isousc = self.grid.isousc as i32;
                 if isousc > 0 {
                     let base_85 = ((isousc as f32) * 0.85) as i32;
@@ -294,7 +294,9 @@ impl TicRuntimeState {
         }
         if matches!(
             mode,
-            TicOperatingMode::Disabled | TicOperatingMode::HcHpOnly | TicOperatingMode::TelemetryOnly
+            TicOperatingMode::Disabled
+                | TicOperatingMode::HcHpOnly
+                | TicOperatingMode::TelemetryOnly
         ) {
             self.cc_tic = 63;
             self.overload_125pct = false;
@@ -302,7 +304,9 @@ impl TicRuntimeState {
         }
         if matches!(
             mode,
-            TicOperatingMode::Disabled | TicOperatingMode::ShedOnly | TicOperatingMode::TelemetryOnly
+            TicOperatingMode::Disabled
+                | TicOperatingMode::ShedOnly
+                | TicOperatingMode::TelemetryOnly
         ) {
             self.tic_is_hc = true;
         }
@@ -394,7 +398,7 @@ impl TicRuntimeState {
                         self.cc_tic
                     }
                 }
-                TicFeedMode::Historique1200 => {
+                TicFeedMode::Historic1200 => {
                     let isousc = self.grid.isousc as i32;
                     if isousc > 0 {
                         if is_mono {
@@ -407,8 +411,8 @@ impl TicRuntimeState {
                             dispo.clamp(0, 63) as u8
                         } else {
                             let mut dispo = 63i32;
-                            for ph in 0..3 {
-                                let d = isousc - (self.grid.iinst[ph] as i32);
+                            for &i_ph in &self.grid.iinst {
+                                let d = isousc - (i_ph as i32);
                                 if d < dispo {
                                     dispo = d;
                                 }
@@ -472,7 +476,10 @@ impl TicRuntimeState {
                 out.push_str("STANDARD");
                 out.push_str(&format!(";URMS1:{}", self.grid.urms[0]));
                 if !is_mono {
-                    out.push_str(&format!(";URMS2:{};URMS3:{}", self.grid.urms[1], self.grid.urms[2]));
+                    out.push_str(&format!(
+                        ";URMS2:{};URMS3:{}",
+                        self.grid.urms[1], self.grid.urms[2]
+                    ));
                 }
                 let irms1 = if self.grid.irms[0] > 0 {
                     self.grid.irms[0]
@@ -481,7 +488,10 @@ impl TicRuntimeState {
                 };
                 out.push_str(&format!(";IRMS1:{}", irms1));
                 if !is_mono {
-                    out.push_str(&format!(";IRMS2:{};IRMS3:{}", self.grid.irms[1], self.grid.irms[2]));
+                    out.push_str(&format!(
+                        ";IRMS2:{};IRMS3:{}",
+                        self.grid.irms[1], self.grid.irms[2]
+                    ));
                 }
                 out.push_str(&format!(";PREF:{}", self.grid.pref_kva));
                 if is_mono {
@@ -520,11 +530,14 @@ impl TicRuntimeState {
                 });
                 out.push_str(&format!(";LTARF:{}", ltarf));
             }
-            TicFeedMode::Historique1200 => {
+            TicFeedMode::Historic1200 => {
                 out.push_str("HISTORIQUE");
                 out.push_str(&format!(";IINST:{}", self.grid.iinst[0]));
                 if !is_mono {
-                    out.push_str(&format!(";IINST2:{};IINST3:{}", self.grid.iinst[1], self.grid.iinst[2]));
+                    out.push_str(&format!(
+                        ";IINST2:{};IINST3:{}",
+                        self.grid.iinst[1], self.grid.iinst[2]
+                    ));
                 }
                 out.push_str(&format!(";ISOUSC:{}", self.grid.isousc));
                 if let Some(v) = self.grid.papp {
@@ -545,11 +558,11 @@ impl TicRuntimeState {
                 if let Some(ref v) = self.grid.demain {
                     out.push_str(&format!(";DEMAIN:{}", v));
                 }
-                let ptec = self
-                    .grid
-                    .ptec
-                    .as_deref()
-                    .unwrap_or(if self.grid.is_hc { "HC.." } else { "HP.." });
+                let ptec = self.grid.ptec.as_deref().unwrap_or(if self.grid.is_hc {
+                    "HC.."
+                } else {
+                    "HP.."
+                });
                 out.push_str(&format!(";PTEC:{}", ptec));
             }
             TicFeedMode::Absent => return "TICInfo:AUCUN".to_string(),

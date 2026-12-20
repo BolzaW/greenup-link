@@ -31,7 +31,8 @@ async fn test_pty_e2e_communication() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     // Send RaspberryPiModeOK handshake
-    port.write_all(b"RaspberryPiModeOK\r").expect("Write failed");
+    port.write_all(b"RaspberryPiModeOK\r")
+        .expect("Write failed");
     port.flush().expect("Flush failed");
 
     // Read until we get DIP1:0 (Legrand power board response to RaspberryPiModeOK)
@@ -100,7 +101,10 @@ async fn test_pty_e2e_communication() {
     assert!(got_pong, "Expected pong response to ping heartbeat");
 
     // Trigger vehicle plug-in -> State:B, wait 5s for B->C, then Charge -> State:E
-    worker.trigger(UserEvent::Plug).await.expect("Trigger plug failed");
+    worker
+        .trigger(UserEvent::Plug)
+        .await
+        .expect("Trigger plug failed");
 
     let mut got_state_b = false;
     for _ in 0..15 {
@@ -130,7 +134,10 @@ async fn test_pty_e2e_communication() {
     assert!(got_state_c, "Expected spontaneous State:C frame after 4.5s");
 
     // Trigger charge start -> State:E
-    worker.trigger(UserEvent::Charge).await.expect("Trigger charge failed");
+    worker
+        .trigger(UserEvent::Charge)
+        .await
+        .expect("Trigger charge failed");
 
     let mut got_state_e = false;
     for _ in 0..15 {
@@ -143,7 +150,10 @@ async fn test_pty_e2e_communication() {
             }
         }
     }
-    assert!(got_state_e, "Expected spontaneous State:E frame on charge authorize");
+    assert!(
+        got_state_e,
+        "Expected spontaneous State:E frame on charge authorize"
+    );
 
     // Wait a brief moment for the 1Hz telemetry tick (CCI:xx.xx)
     tokio::time::sleep(Duration::from_millis(1100)).await;
@@ -159,7 +169,10 @@ async fn test_pty_e2e_communication() {
             }
         }
     }
-    assert!(got_cci, "Expected periodic spontaneous CCI frame during charge");
+    assert!(
+        got_cci,
+        "Expected periodic spontaneous CCI frame during charge"
+    );
 
     // Clean up
     handle.abort();

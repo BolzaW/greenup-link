@@ -88,7 +88,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pty2.slave_path.display(),
                 args.port2
             );
-            let cfg2 = EngineConfig::for_reference(&args.model, 2).with_custom_firmware(args.custom_fw);
+            let cfg2 =
+                EngineConfig::for_reference(&args.model, 2).with_custom_firmware(args.custom_fw);
             let (w2, _handle2) = AtmegaWorker::spawn(pty2, cfg2)?;
             let (fw2, max2) = engine_banner_info(&w2);
             println!(

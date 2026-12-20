@@ -5,8 +5,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::{
-    atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU64, AtomicUsize, Ordering},
     Mutex, OnceLock,
+    atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU64, AtomicUsize, Ordering},
 };
 use tokio::sync::broadcast;
 
@@ -15,7 +15,7 @@ use tokio::sync::broadcast;
 pub struct LogEntry {
     pub id: u64,
     pub timestamp: String,
-    pub category: String, // "SERIAL_RX", "SERIAL_TX", "API", "IHM", "SYS", "DEBUG", "TRACE", etc.
+    pub category: String, // "SERIAL_RX", "SERIAL_TX", "API", "UI", "SYS", "DEBUG", "TRACE", etc.
     #[serde(default)]
     pub side: Option<u8>, // Some(1), Some(2), or None
     pub level: String,    // "INFO", "DEBUG", "WARN", "ERROR"
@@ -68,6 +68,13 @@ impl LogLevel {
 
 pub const DEFAULT_LOG_RETENTION_DAYS: i64 = 7;
 static LOG_RETENTION_DAYS: AtomicI64 = AtomicI64::new(DEFAULT_LOG_RETENTION_DAYS);
+/// File logging remains inactive until [`init`] is called so unit tests and
+/// library callers never create `./logs` directories unexpectedly.
+static FILE_LOGGING_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+fn is_file_logging_enabled() -> bool {
+    FILE_LOGGING_ACTIVE.load(Ordering::Relaxed) && get_log_retention_days() > 0
+}
 
 /// Returns the configured log file retention in days (`0` means file logging is disabled).
 pub fn get_log_retention_days() -> i64 {
@@ -191,7 +198,7 @@ pub fn get_log_dir() -> String {
 
 /// Returns the path of today's log file, or `None` if file logging is disabled (`log_retention_days == 0`).
 pub fn get_log_file_path() -> Option<String> {
-    if get_log_retention_days() <= 0 {
+    if !is_file_logging_enabled() {
         return None;
     }
     let today = Local::now().format("%Y-%m-%d").to_string();
@@ -204,7 +211,7 @@ pub fn get_current_log_content() -> (String, String) {
     let today = Local::now().format("%Y-%m-%d").to_string();
     let filename = format!("greenup_{}.log", today);
 
-    if get_log_retention_days() > 0 {
+    if is_file_logging_enabled() {
         let dir = get_log_dir();
         let path = format!("{}/{}", dir, filename);
 
@@ -218,11 +225,17 @@ pub fn get_current_log_content() -> (String, String) {
     let mut out = String::new();
     for entry in recent {
         let side_tag = if is_dual_station() {
-            entry.side.map(|s| format!(" [SIDE{}]", s)).unwrap_or_default()
+            entry
+                .side
+                .map(|s| format!(" [SIDE{}]", s))
+                .unwrap_or_default()
         } else {
             String::new()
         };
-        out.push_str(&format!("[{}] [{}] [{}]{} {}\n", entry.timestamp, entry.level, entry.category, side_tag, entry.message));
+        out.push_str(&format!(
+            "[{}] [{}] [{}]{} {}\n",
+            entry.timestamp, entry.level, entry.category, side_tag, entry.message
+        ));
     }
     (filename, out)
 }
@@ -236,16 +249,17 @@ fn cleanup_old_logs(log_dir: &str) {
     let cutoff = Local::now().date_naive() - Duration::days(retention_days);
     if let Ok(entries) = fs::read_dir(log_dir) {
         for entry in entries.flatten() {
-            if let Ok(file_name) = entry.file_name().into_string() {
-                if file_name.starts_with("greenup_") && file_name.ends_with(".log") {
-                    let date_part = file_name
-                        .trim_start_matches("greenup_")
-                        .trim_end_matches(".log");
-                    if let Ok(file_date) = NaiveDate::parse_from_str(date_part, "%Y-%m-%d") {
-                        if file_date < cutoff {
-                            let _ = fs::remove_file(entry.path());
-                        }
-                    }
+            if let Ok(file_name) = entry.file_name().into_string()
+                && file_name.starts_with("greenup_")
+                && file_name.ends_with(".log")
+            {
+                let date_part = file_name
+                    .trim_start_matches("greenup_")
+                    .trim_end_matches(".log");
+                if let Ok(file_date) = NaiveDate::parse_from_str(date_part, "%Y-%m-%d")
+                    && file_date < cutoff
+                {
+                    let _ = fs::remove_file(entry.path());
                 }
             }
         }
@@ -271,10 +285,14 @@ fn get_or_rotate_daily_file() -> String {
         LAST_WARNED_MB.store(0, Ordering::Relaxed);
 
         // Write daily header if newly created
-        if !Path::new(&path).exists() {
-            if let Ok(mut f) = OpenOptions::new().create(true).write(true).open(&path) {
-                let _ = writeln!(f, "=== GreenUp Log started on {} ===", today);
-            }
+        if !Path::new(&path).exists()
+            && let Ok(mut f) = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&path)
+        {
+            let _ = writeln!(f, "=== GreenUp Log started on {} ===", today);
         }
     }
 
@@ -284,52 +302,52 @@ fn get_or_rotate_daily_file() -> String {
 /// Parses a single formatted line from the daily log file into a [`LogEntry`].
 pub fn parse_log_line(line: &str, id: u64) -> LogEntry {
     let trimmed = line.trim();
-    if trimmed.starts_with('[') {
-        if let Some(first_end) = trimmed.find(']') {
-            let full_ts = &trimmed[1..first_end];
-            let time_str = if let Some(space_idx) = full_ts.find(' ') {
-                full_ts[space_idx + 1..].to_string()
-            } else {
-                full_ts.to_string()
-            };
+    if trimmed.starts_with('[')
+        && let Some(first_end) = trimmed.find(']')
+    {
+        let full_ts = &trimmed[1..first_end];
+        let time_str = if let Some(space_idx) = full_ts.find(' ') {
+            full_ts[space_idx + 1..].to_string()
+        } else {
+            full_ts.to_string()
+        };
 
-            let rest = trimmed[first_end + 1..].trim();
-            if rest.starts_with('[') {
-                if let Some(second_end) = rest.find(']') {
-                    let level_str = &rest[1..second_end];
-                    let rest2 = rest[second_end + 1..].trim();
+        let rest = trimmed[first_end + 1..].trim();
+        if rest.starts_with('[')
+            && let Some(second_end) = rest.find(']')
+        {
+            let level_str = &rest[1..second_end];
+            let rest2 = rest[second_end + 1..].trim();
 
-                    if rest2.starts_with('[') {
-                        if let Some(third_end) = rest2.find(']') {
-                            let cat_str = &rest2[1..third_end];
-                            let mut remainder = rest2[third_end + 1..].trim_end();
-                            if let Some(after_space) = remainder.strip_prefix(' ') {
-                                remainder = after_space;
-                            }
+            if rest2.starts_with('[')
+                && let Some(third_end) = rest2.find(']')
+            {
+                let cat_str = &rest2[1..third_end];
+                let mut remainder = rest2[third_end + 1..].trim_end();
+                if let Some(after_space) = remainder.strip_prefix(' ') {
+                    remainder = after_space;
+                }
 
-                            let mut side = None;
-                            if remainder.starts_with("[SIDE") {
-                                if let Some(side_end) = remainder.find(']') {
-                                    let side_str = &remainder[5..side_end];
-                                    side = side_str.parse::<u8>().ok();
-                                    remainder = remainder[side_end + 1..].trim_end();
-                                    if let Some(after_space) = remainder.strip_prefix(' ') {
-                                        remainder = after_space;
-                                    }
-                                }
-                            }
-
-                            return LogEntry {
-                                id,
-                                timestamp: time_str,
-                                category: cat_str.to_string(),
-                                side,
-                                level: level_str.to_string(),
-                                message: remainder.to_string(),
-                            };
-                        }
+                let mut side = None;
+                if remainder.starts_with("[SIDE")
+                    && let Some(side_end) = remainder.find(']')
+                {
+                    let side_str = &remainder[5..side_end];
+                    side = side_str.parse::<u8>().ok();
+                    remainder = remainder[side_end + 1..].trim_end();
+                    if let Some(after_space) = remainder.strip_prefix(' ') {
+                        remainder = after_space;
                     }
                 }
+
+                return LogEntry {
+                    id,
+                    timestamp: time_str,
+                    category: cat_str.to_string(),
+                    side,
+                    level: level_str.to_string(),
+                    message: remainder.to_string(),
+                };
             }
         }
     }
@@ -366,10 +384,8 @@ pub fn preload_recent_logs_from_file(path: &str) {
     const TAIL_BUFFER_BYTES: u64 = 128 * 1024; // 128 KB
     let seek_offset = file_len.saturating_sub(TAIL_BUFFER_BYTES);
 
-    if seek_offset > 0 {
-        if file.seek(SeekFrom::Start(seek_offset)).is_err() {
-            return;
-        }
+    if seek_offset > 0 && file.seek(SeekFrom::Start(seek_offset)).is_err() {
+        return;
     }
 
     let mut buf = Vec::new();
@@ -426,6 +442,7 @@ pub fn init() {
 
     let retention_days = get_log_retention_days();
     if retention_days <= 0 {
+        FILE_LOGGING_ACTIVE.store(false, Ordering::Relaxed);
         println!(
             "[Logger] File logging disabled (log_retention_days=0, in-memory ring buffer & stdout only, level: {})",
             get_log_level().as_str()
@@ -433,6 +450,7 @@ pub fn init() {
         return;
     }
 
+    FILE_LOGGING_ACTIVE.store(true, Ordering::Relaxed);
     let dir = get_log_dir();
     let _ = fs::create_dir_all(&dir);
 
@@ -448,17 +466,18 @@ pub fn init() {
     preload_recent_logs_from_file(&initial_path);
 
     // Check if initial log file already exceeds threshold
-    if let Ok(meta) = fs::metadata(&initial_path) {
-        if let Some((current_mb, size_mb)) = should_warn_file_size(meta.len(), LAST_WARNED_MB.load(Ordering::Relaxed)) {
-            LAST_WARNED_MB.store(current_mb, Ordering::Relaxed);
-            warn(
-                "SYS",
-                &format!(
-                    "Daily log file exceeds {} MB ({:.1} MB). Storage usage will increase while DEBUG/TRACE is active.",
-                    current_mb, size_mb
-                ),
-            );
-        }
+    if let Ok(meta) = fs::metadata(&initial_path)
+        && let Some((current_mb, size_mb)) =
+            should_warn_file_size(meta.len(), LAST_WARNED_MB.load(Ordering::Relaxed))
+    {
+        LAST_WARNED_MB.store(current_mb, Ordering::Relaxed);
+        warn(
+            "SYS",
+            &format!(
+                "Daily log file exceeds {} MB ({:.1} MB). Storage usage will increase while DEBUG/TRACE is active.",
+                current_mb, size_mb
+            ),
+        );
     }
 }
 
@@ -478,7 +497,14 @@ pub fn log_with_level_side(category: &str, side: Option<u8>, level: LogLevel, me
     } else {
         String::new()
     };
-    let entry_text = format!("[{}] [{}] [{}]{} {}", full_timestamp, level.as_str(), category, side_tag, message);
+    let entry_text = format!(
+        "[{}] [{}] [{}]{} {}",
+        full_timestamp,
+        level.as_str(),
+        category,
+        side_tag,
+        message
+    );
 
     // Console output
     println!("{}", entry_text);
@@ -486,7 +512,7 @@ pub fn log_with_level_side(category: &str, side: Option<u8>, level: LogLevel, me
     // Daily file output (skipped when log_retention_days == 0)
     let mut warning_to_emit: Option<(u64, f64)> = None;
 
-    if get_log_retention_days() > 0 {
+    if is_file_logging_enabled() {
         let _file_guard = LOG_FILE_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let path = get_or_rotate_daily_file();
         if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
@@ -494,12 +520,13 @@ pub fn log_with_level_side(category: &str, side: Option<u8>, level: LogLevel, me
             let _ = f.flush();
 
             let count = WRITE_COUNT.fetch_add(1, Ordering::Relaxed);
-            if count % 256 == 0 && !IS_CHECKING_SIZE.swap(true, Ordering::SeqCst) {
-                if let Ok(meta) = f.metadata() {
-                    if let Some((current_mb, size_mb)) = should_warn_file_size(meta.len(), LAST_WARNED_MB.load(Ordering::Relaxed)) {
-                        LAST_WARNED_MB.store(current_mb, Ordering::Relaxed);
-                        warning_to_emit = Some((current_mb, size_mb));
-                    }
+            if count.is_multiple_of(256) && !IS_CHECKING_SIZE.swap(true, Ordering::SeqCst) {
+                if let Ok(meta) = f.metadata()
+                    && let Some((current_mb, size_mb)) =
+                        should_warn_file_size(meta.len(), LAST_WARNED_MB.load(Ordering::Relaxed))
+                {
+                    LAST_WARNED_MB.store(current_mb, Ordering::Relaxed);
+                    warning_to_emit = Some((current_mb, size_mb));
                 }
                 IS_CHECKING_SIZE.store(false, Ordering::SeqCst);
             }
@@ -610,17 +637,22 @@ pub(crate) mod tests {
     impl LoggerTestGuard {
         pub(crate) fn acquire() -> Self {
             let guard = LOGGER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            FILE_LOGGING_ACTIVE.store(false, Ordering::Relaxed);
             set_log_level(LogLevel::Info);
             set_log_retention_days(DEFAULT_LOG_RETENTION_DAYS);
             set_max_recent_logs(DEFAULT_MAX_RECENT_LOGS);
             set_custom_log_dir(None);
-            RECENT_LOGS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            RECENT_LOGS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
             Self(guard)
         }
     }
 
     impl Drop for LoggerTestGuard {
         fn drop(&mut self) {
+            FILE_LOGGING_ACTIVE.store(false, Ordering::Relaxed);
             set_log_level(LogLevel::Info);
             set_log_retention_days(DEFAULT_LOG_RETENTION_DAYS);
             set_max_recent_logs(DEFAULT_MAX_RECENT_LOGS);
@@ -645,7 +677,10 @@ pub(crate) mod tests {
         assert_eq!(should_warn_file_size(19 * 1024 * 1024, 10), None);
 
         // Reaching next 10 MB step (20 MB): warning emitted
-        assert_eq!(should_warn_file_size(20 * 1024 * 1024, 10), Some((20, 20.0)));
+        assert_eq!(
+            should_warn_file_size(20 * 1024 * 1024, 10),
+            Some((20, 20.0))
+        );
     }
 
     #[test]
@@ -704,7 +739,13 @@ pub(crate) mod tests {
         let mut f = fs::File::create(&test_file).unwrap();
         writeln!(f, "=== GreenUp Log started on 2026-11-02 ===").unwrap();
         for i in 1..=600 {
-            writeln!(f, "[2026-11-02 20:00:00.{:03}] [INFO] [SERIAL_TX] Message number {}", i % 1000, i).unwrap();
+            writeln!(
+                f,
+                "[2026-11-02 20:00:00.{:03}] [INFO] [SERIAL_TX] Message number {}",
+                i % 1000,
+                i
+            )
+            .unwrap();
         }
         drop(f);
 
@@ -735,9 +776,20 @@ pub(crate) mod tests {
         info("INFO_CAT", "Test visible info log message");
 
         let logs = get_recent_logs();
-        assert!(!logs.iter().any(|l| l.message == "Test filtered trace log message"));
-        assert!(!logs.iter().any(|l| l.message == "Test filtered debug log message"));
-        assert!(logs.iter().any(|l| l.message == "Test visible info log message"));
+        assert!(
+            !logs
+                .iter()
+                .any(|l| l.message == "Test filtered trace log message")
+        );
+        assert!(
+            !logs
+                .iter()
+                .any(|l| l.message == "Test filtered debug log message")
+        );
+        assert!(
+            logs.iter()
+                .any(|l| l.message == "Test visible info log message")
+        );
     }
 
     #[test]
@@ -753,9 +805,15 @@ pub(crate) mod tests {
         assert_eq!(get_log_file_path(), None);
         info("SYS", "In-memory only log message");
 
-        assert!(!temp_dir.exists(), "Log directory should not be created when log_retention_days is 0");
+        assert!(
+            !temp_dir.exists(),
+            "Log directory should not be created when log_retention_days is 0"
+        );
         let logs = get_recent_logs();
-        assert!(logs.iter().any(|l| l.message == "In-memory only log message"));
+        assert!(
+            logs.iter()
+                .any(|l| l.message == "In-memory only log message")
+        );
 
         // Restore defaults for other tests
         set_log_retention_days(DEFAULT_LOG_RETENTION_DAYS);

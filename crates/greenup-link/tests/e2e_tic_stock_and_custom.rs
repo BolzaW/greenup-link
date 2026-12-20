@@ -35,7 +35,8 @@ async fn test_e2e_stock_tic_detection_peak_hour_shedding_and_refresh_guard() {
 
     // Plug EV & start charging in Off-Peak (HC)
     rig.trigger_p1(UserEvent::Plug).await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
 
     // Attempting manual TIC refresh while connected must return 400 Bad Request
     let refresh_err = rig.http_post_text("/api/tic/refresh", "", &[]).await;
@@ -56,11 +57,13 @@ async fn test_e2e_stock_tic_detection_peak_hour_shedding_and_refresh_guard() {
         ..Default::default()
     }))
     .await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(9)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(9))
+        .await;
 
     // Unplug -> back to State A -> manual TIC refresh succeeds (200)
     rig.trigger_p1(UserEvent::Unplug).await;
-    rig.wait_connector_state(1, "A", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "A", Duration::from_secs(4))
+        .await;
 
     let refresh_ok = rig.http_post_text("/api/tic/refresh", "", &[]).await;
     assert_eq!(refresh_ok.status, 200);
@@ -108,7 +111,10 @@ async fn test_e2e_custom_firmware_v00_11_91_about_tic_modes_and_float_modulation
         .await;
     assert_eq!(snap.station.firmware_version, "V00.11.91");
     assert_eq!(
-        snap.station.capabilities.as_ref().map(|c| c.min_current_amps),
+        snap.station
+            .capabilities
+            .as_ref()
+            .map(|c| c.min_current_amps),
         Some(6)
     );
     assert_eq!(snap.connectors[0].control.min_allowed_amps, 6);
@@ -142,10 +148,14 @@ async fn test_e2e_custom_firmware_v00_11_91_about_tic_modes_and_float_modulation
     assert_eq!(mode_res.status, 200);
 
     let tic_snap = rig
-        .wait_snapshot(Duration::from_secs(4), "operating_mode == TelemetryOnly", |s| {
-            s.connectors[0].grid.operating_mode
-                == Some(greenup_protocol::custom::TicOperatingMode::TelemetryOnly)
-        })
+        .wait_snapshot(
+            Duration::from_secs(4),
+            "operating_mode == TelemetryOnly",
+            |s| {
+                s.connectors[0].grid.operating_mode
+                    == Some(greenup_protocol::custom::TicOperatingMode::TelemetryOnly)
+            },
+        )
         .await;
     assert_eq!(
         tic_snap.connectors[0].grid.operating_mode,
@@ -170,7 +180,8 @@ async fn test_e2e_custom_firmware_v00_11_91_about_tic_modes_and_float_modulation
 
     // 4. Plug & charge EVEN DURING PEAK HOURS (`is_hc == false`) because mode is `telemetry_only`!
     rig.trigger_p1(UserEvent::Plug).await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
     rig.trigger_p1(UserEvent::Charge).await;
     rig.wait_connector_charging(1, Duration::from_secs(8)).await;
 
@@ -188,14 +199,18 @@ async fn test_e2e_custom_firmware_v00_11_91_about_tic_modes_and_float_modulation
     let res_73 = rig.http_post_text("/api/current/7.3", "", &[]).await;
     assert_eq!(res_73.status, 200);
     let s73 = rig
-        .wait_snapshot(Duration::from_secs(6), "setpoint_amps_f ~7.3 & CCI ~7.3", |s| {
-            s.connectors[0]
-                .control
-                .setpoint_amps_f
-                .map(|v| (v - 7.3).abs() < 0.05)
-                .unwrap_or(false)
-                && (s.connectors[0].meter.current_a - 7.3).abs() < 0.7
-        })
+        .wait_snapshot(
+            Duration::from_secs(6),
+            "setpoint_amps_f ~7.3 & CCI ~7.3",
+            |s| {
+                s.connectors[0]
+                    .control
+                    .setpoint_amps_f
+                    .map(|v| (v - 7.3).abs() < 0.05)
+                    .unwrap_or(false)
+                    && (s.connectors[0].meter.current_a - 7.3).abs() < 0.7
+            },
+        )
         .await;
     assert!((s73.connectors[0].control.setpoint_amps_f.unwrap() - 7.3).abs() < 0.05);
 
@@ -248,14 +263,18 @@ async fn test_e2e_custom_tic_refresh_honors_configurable_interval() {
     assert_eq!(fresh_json["message"], "TICInfo? query sent");
 
     let snap = rig
-        .wait_snapshot(Duration::from_secs(4), "TICInfo SINSTS updated to 2400", |s| {
-            s.connectors[0]
-                .grid
-                .telemetry
-                .as_ref()
-                .and_then(|t| t.fields.get("SINSTS"))
-                == Some(&greenup_protocol::custom::TicValue::Int(2400))
-        })
+        .wait_snapshot(
+            Duration::from_secs(4),
+            "TICInfo SINSTS updated to 2400",
+            |s| {
+                s.connectors[0]
+                    .grid
+                    .telemetry
+                    .as_ref()
+                    .and_then(|t| t.fields.get("SINSTS"))
+                    == Some(&greenup_protocol::custom::TicValue::Int(2400))
+            },
+        )
         .await;
     assert_eq!(
         snap.connectors[0]
@@ -298,14 +317,18 @@ async fn test_e2e_custom_auto_pull_tic_uses_configured_interval() {
 
     // Periodic poller configured at 2s must automatically pull TICInfo?
     let snap = rig
-        .wait_snapshot(Duration::from_secs(5), "auto_pull_tic updated SINSTS=3456", |s| {
-            s.connectors[0]
-                .grid
-                .telemetry
-                .as_ref()
-                .and_then(|t| t.fields.get("SINSTS"))
-                == Some(&greenup_protocol::custom::TicValue::Int(3456))
-        })
+        .wait_snapshot(
+            Duration::from_secs(5),
+            "auto_pull_tic updated SINSTS=3456",
+            |s| {
+                s.connectors[0]
+                    .grid
+                    .telemetry
+                    .as_ref()
+                    .and_then(|t| t.fields.get("SINSTS"))
+                    == Some(&greenup_protocol::custom::TicValue::Int(3456))
+            },
+        )
         .await;
     assert_eq!(
         snap.connectors[0]

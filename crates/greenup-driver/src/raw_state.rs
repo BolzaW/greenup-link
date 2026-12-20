@@ -3,8 +3,8 @@
 //! - [`UsbLinkState`]: Physical USB/UART serial link health and counters managed by the driver.
 //! - [`DriverSnapshot`]: Combined snapshot broadcast via `tokio::sync::watch` on every state change.
 
-use greenup_protocol::custom::{CustomEvent, TicInfoData, TicOperatingMode};
 use greenup_protocol::ProtocolEvent;
+use greenup_protocol::custom::{CustomEvent, TicInfoData, TicOperatingMode};
 use serde::{Deserialize, Serialize};
 
 /// Physical and logical state of the USB serial connection to the ATmega board.
@@ -275,7 +275,10 @@ impl AtmegaRawState {
     /// Returns `true` if any register or counter was updated.
     pub fn apply_event(&mut self, event: &ProtocolEvent) -> bool {
         match event {
-            ProtocolEvent::Ping | ProtocolEvent::Pong | ProtocolEvent::Start | ProtocolEvent::Unknown(_) => false,
+            ProtocolEvent::Ping
+            | ProtocolEvent::Pong
+            | ProtocolEvent::Start
+            | ProtocolEvent::Unknown(_) => false,
 
             // 1. Identity & Boot Handshake
             ProtocolEvent::KitCom(v) => {
@@ -330,11 +333,20 @@ impl AtmegaRawState {
                     self.cci_l2 = None;
                     self.cci_l3 = None;
                 }
-                if s == "A" || matches!(s.as_str(), "L" | "R" | "ST" | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z") {
+                if s == "A"
+                    || matches!(
+                        s.as_str(),
+                        "L" | "R" | "ST" | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z"
+                    )
+                {
                     self.fcs = Some(false);
                 }
-                if matches!(s.as_str(), "L" | "R" | "S" | "T" | "U" | "V" | "X" | "Y" | "Z") {
-                    self.immediate_termination_count = self.immediate_termination_count.wrapping_add(1);
+                if matches!(
+                    s.as_str(),
+                    "L" | "R" | "S" | "T" | "U" | "V" | "X" | "Y" | "Z"
+                ) {
+                    self.immediate_termination_count =
+                        self.immediate_termination_count.wrapping_add(1);
                     self.last_immediate_termination_state = Some(s.clone());
                 }
                 self.state = Some(s.clone());
@@ -678,7 +690,10 @@ mod tests {
         assert!(raw.apply_event(&parse_line("CC:08.7")));
 
         assert_eq!(raw.cc, Some(9));
-        let custom = raw.custom.as_ref().expect("custom state should be populated");
+        let custom = raw
+            .custom
+            .as_ref()
+            .expect("custom state should be populated");
         assert_eq!(custom.about.as_deref(), Some("Custom FW patch V00.11.90"));
         assert_eq!(custom.tic_mode, Some(TicOperatingMode::TelemetryOnly));
         assert_eq!(custom.cc_f, Some(8.7));

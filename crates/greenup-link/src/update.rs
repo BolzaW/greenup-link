@@ -8,8 +8,7 @@ use tokio::process::Command;
 
 pub const GITHUB_RELEASES_API_URL: &str =
     "https://api.github.com/repos/BolzaW/greenup-link/releases/latest";
-pub const GITHUB_RELEASES_PAGE_URL: &str =
-    "https://github.com/BolzaW/greenup-link/releases";
+pub const GITHUB_RELEASES_PAGE_URL: &str = "https://github.com/BolzaW/greenup-link/releases";
 
 const MANUAL_CHECK_COOLDOWN_SECS: u64 = 30;
 const RELEASE_NOTES_MAX_CHARS: usize = 1500;
@@ -182,7 +181,10 @@ fn truncate_notes(raw: Option<String>) -> Option<String> {
 }
 
 /// Parses a GitHub Releases API JSON response into [`UpdateInfo`].
-pub fn parse_github_release_json(json_str: &str, current_version: &str) -> Result<UpdateInfo, String> {
+pub fn parse_github_release_json(
+    json_str: &str,
+    current_version: &str,
+) -> Result<UpdateInfo, String> {
     let payload: GitHubReleasePayload =
         serde_json::from_str(json_str).map_err(|e| format!("Invalid GitHub JSON: {}", e))?;
 
@@ -317,10 +319,7 @@ impl UpdateManager {
     }
 
     pub fn snapshot(&self) -> UpdateInfo {
-        self.info
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.info.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub async fn check_manual(&self) -> ManualCheckResult {
@@ -459,12 +458,30 @@ mod tests {
     fn test_compare_versions_semver() {
         assert_eq!(compare_versions("1.1.0", "1.1.0"), UpdateStatus::UpToDate);
         assert_eq!(compare_versions("1.1.0", "1.0.0"), UpdateStatus::UpToDate);
-        assert_eq!(compare_versions("1.1.0-dev", "1.0.0"), UpdateStatus::UpToDate);
-        assert_eq!(compare_versions("1.1.0-dev", "1.1.0"), UpdateStatus::MinorAvailable);
-        assert_eq!(compare_versions("1.1.0", "1.1.1"), UpdateStatus::MinorAvailable);
-        assert_eq!(compare_versions("1.1.0", "1.2.0"), UpdateStatus::MinorAvailable);
-        assert_eq!(compare_versions("1.1.0", "2.0.0"), UpdateStatus::MajorAvailable);
-        assert_eq!(compare_versions("1.9.5-dev", "2.0.0"), UpdateStatus::MajorAvailable);
+        assert_eq!(
+            compare_versions("1.1.0-dev", "1.0.0"),
+            UpdateStatus::UpToDate
+        );
+        assert_eq!(
+            compare_versions("1.1.0-dev", "1.1.0"),
+            UpdateStatus::MinorAvailable
+        );
+        assert_eq!(
+            compare_versions("1.1.0", "1.1.1"),
+            UpdateStatus::MinorAvailable
+        );
+        assert_eq!(
+            compare_versions("1.1.0", "1.2.0"),
+            UpdateStatus::MinorAvailable
+        );
+        assert_eq!(
+            compare_versions("1.1.0", "2.0.0"),
+            UpdateStatus::MajorAvailable
+        );
+        assert_eq!(
+            compare_versions("1.9.5-dev", "2.0.0"),
+            UpdateStatus::MajorAvailable
+        );
         assert_eq!(compare_versions("bad", "1.0.0"), UpdateStatus::Unknown);
     }
 
