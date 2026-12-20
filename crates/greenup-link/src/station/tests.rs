@@ -632,3 +632,55 @@ async fn test_three_phase_currents_and_lifetime_energy_survive_session_reset() {
         "lifetime_energy_wh must survive session reset"
     );
 }
+
+#[test]
+fn test_set_lifetime_energy_validation_monotonic_and_force() {
+    let (tx, _rx) = tokio::sync::mpsc::channel(16);
+    let state = AppState::new(tx);
+
+    // Initial set works even without disk persistence (OverlayFS mode returns persisted=false)
+    let u1 = state.set_lifetime_energy_wh(125_000.0, false).unwrap();
+    assert_eq!(u1.previous_wh, 0.0);
+    assert_eq!(u1.new_wh, 125_000.0);
+    assert!(!u1.persisted);
+
+    // Higher value succeeds
+    let u2 = state.set_lifetime_energy_wh(150_500.0, false).unwrap();
+    assert_eq!(u2.previous_wh, 125_000.0);
+    assert_eq!(u2.new_wh, 150_500.0);
+
+    // Lower value rejected without force
+    let err = state.set_lifetime_energy_wh(100_000.0, false).unwrap_err();
+    assert_eq!(
+        err,
+        LifetimeEnergyError::DecreaseRejected {
+            current_wh: 150_500.0,
+            requested_wh: 100_000.0
+        }
+    );
+    assert_eq!(
+        state.telemetry.lock().unwrap().lifetime_energy_wh,
+        150_500.0
+    );
+
+    // Lower value allowed with force=true
+    let u3 = state.set_lifetime_energy_wh(42_000.0, true).unwrap();
+    assert_eq!(u3.previous_wh, 150_500.0);
+    assert_eq!(u3.new_wh, 42_000.0);
+
+    // Out-of-bounds / NaN / negative rejected
+    assert_eq!(
+        state.set_lifetime_energy_wh(-1.0, true).unwrap_err(),
+        LifetimeEnergyError::InvalidValue
+    );
+    assert_eq!(
+        state.set_lifetime_energy_wh(f64::NAN, true).unwrap_err(),
+        LifetimeEnergyError::InvalidValue
+    );
+    assert_eq!(
+        state
+            .set_lifetime_energy_wh(MAX_LIFETIME_ENERGY_WH + 1.0, true)
+            .unwrap_err(),
+        LifetimeEnergyError::InvalidValue
+    );
+}

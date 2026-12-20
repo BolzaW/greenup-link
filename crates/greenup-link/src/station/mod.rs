@@ -26,4 +26,6 @@ pub use init::{
     check_tic_eligibility, run_post_init_checks, start_tic_detection, trigger_init_sequence,
 };
 pub use manager::{compute_board_code, SharedStation, StationManager};
-pub use state::{AppState, SharedState};
+pub use state::{
+    AppState, LifetimeEnergyError, LifetimeEnergyUpdate, SharedState, MAX_LIFETIME_ENERGY_WH,
+};

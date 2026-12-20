@@ -240,6 +240,29 @@ Allows injecting live voltage measured by an external device (e.g. Enedis Linky 
   ```
 - **Fallback**: If no external voltage update is received before the TTL expires, the station automatically reverts to `230.0V` default.
 
+### 4.5 Lifetime Energy Restoration / Calibration
+
+Allows restoring or initializing the cumulative lifetime energy counter without manually editing `lifetime_energy.json` (useful for Raspberry Pi migrations, reinstalls, or OverlayFS setups where disk persistence is disabled with `max_sessions = 0`).
+
+- **Topics**:
+  - `<base>/connector/<id>/meter/lifetime_energy_kwh/set`
+  - `<base>/connector/<id>/meter/lifetime_energy_wh/set`
+- **Scalar Payload** (`force = false`, safe against stale retained messages):
+  - Numeric string between `0` and `10000000` (kWh) or `10000000000` (Wh), e.g. `142.85` or `142850.0`.
+- **JSON Payload (optional `force: true` to allow decreases or resets to `0`)**:
+  ```json
+  {"energy_kwh": 142.85, "force": true}
+  ```
+  ```json
+  {"energy_wh": 50000.0, "force": true}
+  ```
+  *(A generic `"value"` key is also accepted instead of `"energy_kwh"`/`"energy_wh"`, provided the other unit key is absent.)*
+- **Safety Guarantees**:
+  - Decreases are **ignored** (logged as `WARN`) unless `force: true` is explicitly passed in JSON.
+  - Never publish with `retain: true` on these `.../set` topics.
+  - Allowed in Sniffer mode and while USB is disconnected (no serial TX).
+  - Intentionally **not** exposed as an editable Home Assistant `number` entity to prevent accidental clicks from corrupting Energy Dashboard history.
+
 ---
 
 ## 5. Home Assistant Auto-Discovery

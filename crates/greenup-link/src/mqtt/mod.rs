@@ -44,6 +44,11 @@ pub enum MqttCommand {
     PullTicInfo {
         side: u8,
     },
+    SetLifetimeEnergy {
+        side: u8,
+        energy_wh: f64,
+        force: bool,
+    },
 }
 
 /// Parses a broker string (e.g. `"127.0.0.1:1883"` or `"homeassistant.local"`) into host and port.

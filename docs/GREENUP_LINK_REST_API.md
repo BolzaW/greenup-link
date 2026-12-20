@@ -476,6 +476,40 @@ Three standard authentication methods are supported simultaneously against the s
 
 ---
 
+### 9b. Set or restore cumulative lifetime energy
+- **URL**: `/api/meter/lifetime-energy`
+- **Method**: `POST`
+- **Query Parameter**: `side` (optional: `1` or `2`, defaults to `1`; returns `404` if `side=2` on a single-point station, `400` if outside `{1, 2}`)
+- **Body (JSON)**: Provide **either** `energy_kwh` **or** `energy_wh` (mutually exclusive), plus optional `force` (defaults to `false`):
+  ```json
+  { "energy_kwh": 142.85 }
+  ```
+  ```json
+  { "energy_wh": 142850.0, "force": true }
+  ```
+- **Description**: Sets or restores the cumulative lifetime energy counter in RAM and persists it atomically to `lifetime_energy.json` (useful after reinstalling, upgrading a Raspberry Pi, or running with OverlayFS / `max_sessions = 0`). Purely software-side (no serial TX): allowed in Sniffer mode and while USB is disconnected, while remaining protected by `api_token` (disallowed in Kiosk read-only mode).
+- **Validation & Safety**:
+  - Accepts finite values between `0` and `10 000 000 kWh` (`10 000 000 000 Wh`).
+  - **Monotonic guard**: decreases are rejected with **`409 Conflict`** unless `force: true` is explicitly passed, protecting Home Assistant / EVCC `total_increasing` meters from accidental spikes.
+- **Typical Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "side": 1,
+    "previous_energy_kwh": 0.0,
+    "lifetime_energy_kwh": 142.85,
+    "lifetime_energy_wh": 142850.0,
+    "persisted": true
+  }
+  ```
+  *(Note: `persisted` is `false` when disk recording is disabled via `max_sessions = 0`, while the RAM counter is still updated.)*
+- **Error Responses**:
+  - `400 Bad Request`: missing/both units, invalid `side`, or out-of-range value.
+  - `404 Not Found`: `side=2` requested on a single-point station.
+  - `409 Conflict`: requested value is lower than current value without `force: true` (includes `current_energy_kwh`).
+
+---
+
 ### 10. Relaunch initialization sequence
 - **URL**: `/api/init`
 - **Method**: `POST`

@@ -1007,3 +1007,72 @@ fn test_mqtt_rest_full_mirror_parity_and_ha_discovery() {
             .contains(&format!("greenup/connector/1/meter/current_{}_amps", phase)));
     }
 }
+
+#[test]
+fn test_parse_lifetime_energy_command_topics() {
+    assert_eq!(
+        parse_command_topic(
+            "greenup",
+            "greenup/connector/1/meter/lifetime_energy_kwh/set",
+            "142.85"
+        ),
+        Some(MqttCommand::SetLifetimeEnergy {
+            side: 1,
+            energy_wh: 142850.0,
+            force: false
+        })
+    );
+    assert_eq!(
+        parse_command_topic(
+            "greenup",
+            "greenup/connector/2/meter/lifetime_energy_wh/set",
+            "50000"
+        ),
+        Some(MqttCommand::SetLifetimeEnergy {
+            side: 2,
+            energy_wh: 50000.0,
+            force: false
+        })
+    );
+    assert_eq!(
+        parse_command_topic(
+            "greenup",
+            "greenup/connector/1/meter/lifetime_energy_kwh/set",
+            r#"{"energy_kwh": 12.5, "force": true}"#
+        ),
+        Some(MqttCommand::SetLifetimeEnergy {
+            side: 1,
+            energy_wh: 12500.0,
+            force: true
+        })
+    );
+    assert_eq!(
+        parse_command_topic(
+            "greenup",
+            "greenup/connector/1/meter/lifetime_energy_wh/set",
+            r#"{"value": 750.5, "force": true}"#
+        ),
+        Some(MqttCommand::SetLifetimeEnergy {
+            side: 1,
+            energy_wh: 750.5,
+            force: true
+        })
+    );
+    // Mismatched unit field inside JSON must be rejected
+    assert_eq!(
+        parse_command_topic(
+            "greenup",
+            "greenup/connector/1/meter/lifetime_energy_kwh/set",
+            r#"{"energy_wh": 5000}"#
+        ),
+        None
+    );
+    assert_eq!(
+        parse_command_topic(
+            "greenup",
+            "greenup/connector/1/meter/lifetime_energy_kwh/set",
+            "NaN"
+        ),
+        None
+    );
+}

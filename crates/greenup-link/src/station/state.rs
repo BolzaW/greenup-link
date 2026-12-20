@@ -838,6 +838,45 @@ impl AppState {
             .unwrap_or(false)
     }
 
+    /// Updates (or restores) the cumulative lifetime energy counter (in Wh) in RAM and on disk.
+    ///
+    /// Locks `self.cursor` before `self.telemetry` to match `apply_driver_snapshot` lock ordering.
+    /// Rejects decreases unless `force` is `true` so accidental rollbacks or stale retained MQTT
+    /// messages cannot corrupt `total_increasing` counters in Home Assistant or EVCC.
+    pub fn set_lifetime_energy_wh(
+        &self,
+        new_wh: f64,
+        force: bool,
+    ) -> Result<LifetimeEnergyUpdate, LifetimeEnergyError> {
+        if !new_wh.is_finite() || !(0.0..=MAX_LIFETIME_ENERGY_WH).contains(&new_wh) {
+            return Err(LifetimeEnergyError::InvalidValue);
+        }
+
+        let mut cursor = self.cursor.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tel = self.telemetry.lock().unwrap_or_else(|e| e.into_inner());
+
+        let previous_wh = tel.lifetime_energy_wh;
+        if new_wh < previous_wh && !force {
+            return Err(LifetimeEnergyError::DecreaseRejected {
+                current_wh: previous_wh,
+                requested_wh: new_wh,
+            });
+        }
+
+        tel.lifetime_energy_wh = new_wh;
+        let persisted = self
+            .sessions
+            .set_lifetime_energy_wh(self.side(), new_wh, force);
+        cursor.last_lifetime_energy_persisted_wh = new_wh;
+        cursor.last_lifetime_energy_persisted_at = Some(std::time::Instant::now());
+
+        Ok(LifetimeEnergyUpdate {
+            previous_wh,
+            new_wh,
+            persisted,
+        })
+    }
+
     /// Converts the current charge point state into a standardized ConnectorData representation.
     pub fn to_connector_data(&self) -> ConnectorData {
         self.sync_from_driver();
@@ -849,6 +888,24 @@ impl AppState {
         };
         tel.to_connector_data(&info)
     }
+}
+
+/// Upper safety bound for manual lifetime energy restoration/calibration (10,000,000 kWh).
+pub const MAX_LIFETIME_ENERGY_WH: f64 = 10_000_000_000.0;
+
+/// Result of a successful [`AppState::set_lifetime_energy_wh`] update.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LifetimeEnergyUpdate {
+    pub previous_wh: f64,
+    pub new_wh: f64,
+    pub persisted: bool,
+}
+
+/// Validation or monotonicity error returned by [`AppState::set_lifetime_energy_wh`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LifetimeEnergyError {
+    InvalidValue,
+    DecreaseRejected { current_wh: f64, requested_wh: f64 },
 }
 
 pub type SharedState = Arc<AppState>;

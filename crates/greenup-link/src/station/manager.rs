@@ -219,6 +219,27 @@ impl StationManager {
         }
     }
 
+    /// Resolves an existing charge point strictly without falling back to Point 1 when
+    /// `requested_side` is `Some(2)` on a single-point station or outside `{1, 2}`.
+    pub fn resolve_existing_point(
+        &self,
+        requested_side: Option<u8>,
+    ) -> Result<(u8, SharedState), &'static str> {
+        let target = requested_side.unwrap_or(1);
+        match target {
+            1 => Ok((1, self.point1.clone())),
+            2 => {
+                let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
+                if let Some(ref p2) = *guard {
+                    Ok((2, p2.clone()))
+                } else {
+                    Err("not_found")
+                }
+            }
+            _ => Err("invalid_side"),
+        }
+    }
+
     /// Returns whether the low-level hardware initialization sequence has completed on Point 1.
     pub fn is_init_completed(&self) -> bool {
         self.point1.driver.get_snapshot().usb.init_completed

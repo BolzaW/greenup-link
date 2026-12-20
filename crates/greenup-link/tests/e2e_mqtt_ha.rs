@@ -73,6 +73,43 @@ async fn test_e2e_mqtt_discovery_telemetry_inbound_commands_and_reconnect() {
     })
     .await;
 
+    // 3b. Inbound MQTT lifetime energy restore + monotonic guard
+    broker.send_publish(
+        "greenup_e2e/connector/1/meter/lifetime_energy_kwh/set",
+        "123.45",
+    );
+    let lifetime_pub = broker
+        .wait_for_topic_value(
+            "greenup_e2e/connector/1/meter/lifetime_energy_kwh",
+            "123.450",
+            Duration::from_secs(5),
+        )
+        .await;
+    assert_eq!(lifetime_pub.payload, "123.450");
+
+    // Non-forced decrease must be ignored
+    broker.send_publish(
+        "greenup_e2e/connector/1/meter/lifetime_energy_kwh/set",
+        "10.0",
+    );
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let snap_after = rig.snapshot();
+    assert!((snap_after.connectors[0].meter.lifetime_energy_kwh - 123.45).abs() < 0.01);
+
+    // Forced decrease via JSON payload succeeds
+    broker.send_publish(
+        "greenup_e2e/connector/1/meter/lifetime_energy_wh/set",
+        r#"{"energy_wh": 50000.0, "force": true}"#,
+    );
+    let forced_pub = broker
+        .wait_for_topic_value(
+            "greenup_e2e/connector/1/meter/lifetime_energy_kwh",
+            "50.000",
+            Duration::from_secs(5),
+        )
+        .await;
+    assert_eq!(forced_pub.payload, "50.000");
+
     // 4. Inbound MQTT TIC operating mode switch (`telemetry_only`)
     broker.send_publish(
         "greenup_e2e/connector/1/grid/operating_mode/set",

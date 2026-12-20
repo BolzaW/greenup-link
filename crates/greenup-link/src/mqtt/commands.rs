@@ -57,6 +57,24 @@ pub fn parse_command_topic(
             let side = id_str.parse::<u8>().ok()?;
             Some(MqttCommand::PullTicInfo { side })
         }
+        ["connector", id_str, "meter", "lifetime_energy_kwh", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            let (energy_wh, force) = parse_lifetime_energy_payload(payload, true)?;
+            Some(MqttCommand::SetLifetimeEnergy {
+                side,
+                energy_wh,
+                force,
+            })
+        }
+        ["connector", id_str, "meter", "lifetime_energy_wh", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            let (energy_wh, force) = parse_lifetime_energy_payload(payload, false)?;
+            Some(MqttCommand::SetLifetimeEnergy {
+                side,
+                energy_wh,
+                force,
+            })
+        }
         _ => None,
     }
 }
@@ -80,6 +98,46 @@ fn parse_voltage_payload(raw: &str) -> Option<(f32, Option<u64>)> {
     }
 
     None
+}
+
+/// Parses either a raw numeric string (`force = false`) or a JSON payload:
+/// - for kWh topic: `{"energy_kwh": 142.85, "force": true}` or `{"value": 142.85, "force": true}`
+/// - for Wh topic: `{"energy_wh": 142850.0, "force": true}` or `{"value": 142850.0, "force": true}`
+fn parse_lifetime_energy_payload(raw: &str, is_kwh: bool) -> Option<(f64, bool)> {
+    let raw = raw.trim();
+    if raw.starts_with('{') {
+        #[derive(serde::Deserialize)]
+        struct LifetimeEnergyJson {
+            energy_kwh: Option<f64>,
+            energy_wh: Option<f64>,
+            value: Option<f64>,
+            #[serde(default)]
+            force: bool,
+        }
+        let parsed = serde_json::from_str::<LifetimeEnergyJson>(raw).ok()?;
+        let val = if is_kwh {
+            if parsed.energy_wh.is_some() {
+                return None;
+            }
+            parsed.energy_kwh.or(parsed.value)? * 1000.0
+        } else {
+            if parsed.energy_kwh.is_some() {
+                return None;
+            }
+            parsed.energy_wh.or(parsed.value)?
+        };
+        if !val.is_finite() {
+            return None;
+        }
+        return Some((val, parsed.force));
+    }
+
+    let num = raw.parse::<f64>().ok()?;
+    let wh = if is_kwh { num * 1000.0 } else { num };
+    if !wh.is_finite() {
+        return None;
+    }
+    Some((wh, false))
 }
 
 /// Executes an incoming MQTT command on the appropriate charge point or station.
@@ -236,6 +294,63 @@ pub(super) async fn handle_mqtt_command(station: &SharedStation, command: MqttCo
                     if let Ok(mut tel) = p2.telemetry.lock() {
                         tel.set_external_voltage(voltage, ttl);
                     }
+                }
+            }
+        }
+        MqttCommand::SetLifetimeEnergy {
+            side,
+            energy_wh,
+            force,
+        } => {
+            let (resolved_side, point) = match station.resolve_existing_point(Some(side)) {
+                Ok(res) => res,
+                Err(_) => {
+                    logger::warn(
+                        "MQTT",
+                        &format!(
+                            "Rejecting lifetime energy update via MQTT: charge point {} not available",
+                            side
+                        ),
+                    );
+                    return;
+                }
+            };
+            match point.set_lifetime_energy_wh(energy_wh, force) {
+                Ok(update) => {
+                    logger::info(
+                        "MQTT",
+                        &format!(
+                            "Side {}: Lifetime energy updated via MQTT {:.3} kWh -> {:.3} kWh (force={}, persisted={})",
+                            resolved_side,
+                            update.previous_wh / 1000.0,
+                            update.new_wh / 1000.0,
+                            force,
+                            update.persisted
+                        ),
+                    );
+                }
+                Err(crate::station::LifetimeEnergyError::InvalidValue) => {
+                    logger::warn(
+                        "MQTT",
+                        &format!(
+                            "Side {}: Rejecting out of bounds lifetime energy via MQTT: {} Wh",
+                            resolved_side, energy_wh
+                        ),
+                    );
+                }
+                Err(crate::station::LifetimeEnergyError::DecreaseRejected {
+                    current_wh,
+                    requested_wh,
+                }) => {
+                    logger::warn(
+                        "MQTT",
+                        &format!(
+                            "Side {}: Ignoring lifetime energy decrease via MQTT ({:.3} kWh < {:.3} kWh; pass JSON with force=true to override)",
+                            resolved_side,
+                            requested_wh / 1000.0,
+                            current_wh / 1000.0
+                        ),
+                    );
                 }
             }
         }

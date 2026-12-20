@@ -383,6 +383,127 @@ pub(super) async fn set_voltage(
     )
 }
 
+#[derive(serde::Deserialize)]
+pub struct SetLifetimeEnergyPayload {
+    pub energy_kwh: Option<f64>,
+    pub energy_wh: Option<f64>,
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// POST /api/meter/lifetime-energy
+/// Sets or restores the cumulative persisted lifetime energy counter for a charge point.
+/// Purely software-side (no serial TX): allowed in Sniffer mode and while USB is disconnected,
+/// but remains protected by `api_token` (and disallowed in Kiosk read-only mode).
+pub(super) async fn set_lifetime_energy(
+    State(station): State<SharedStation>,
+    Query(query): Query<SideQuery>,
+    Json(payload): Json<SetLifetimeEnergyPayload>,
+) -> impl IntoResponse {
+    let (side, point) = match station.resolve_existing_point(query.side) {
+        Ok(res) => res,
+        Err("not_found") => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({
+                    "status": "error",
+                    "error": format!("Charge point {} not found on this station", query.side.unwrap_or(2))
+                })),
+            );
+        }
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "status": "error",
+                    "error": "Invalid side parameter (expected 1 or 2)"
+                })),
+            );
+        }
+    };
+
+    let energy_wh = match (payload.energy_kwh, payload.energy_wh) {
+        (Some(kwh), None) => kwh * 1000.0,
+        (None, Some(wh)) => wh,
+        (Some(_), Some(_)) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "status": "error",
+                    "error": "Provide either 'energy_kwh' or 'energy_wh', not both"
+                })),
+            );
+        }
+        (None, None) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "status": "error",
+                    "error": "Missing required field: provide 'energy_kwh' or 'energy_wh'"
+                })),
+            );
+        }
+    };
+
+    match point.set_lifetime_energy_wh(energy_wh, payload.force) {
+        Ok(update) => {
+            let prev_kwh = (update.previous_wh / 1000.0 * 1000.0).round() / 1000.0;
+            let new_kwh = (update.new_wh / 1000.0 * 1000.0).round() / 1000.0;
+            let new_wh = (update.new_wh * 10.0).round() / 10.0;
+            logger::info(
+                "API",
+                &format!(
+                    "Side {}: Lifetime energy updated {:.3} kWh -> {:.3} kWh (force={}, persisted={})",
+                    side, prev_kwh, new_kwh, payload.force, update.persisted
+                ),
+            );
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "status": "success",
+                    "side": side,
+                    "previous_energy_kwh": prev_kwh,
+                    "lifetime_energy_kwh": new_kwh,
+                    "lifetime_energy_wh": new_wh,
+                    "persisted": update.persisted
+                })),
+            )
+        }
+        Err(crate::station::LifetimeEnergyError::InvalidValue) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "status": "error",
+                "error": "Lifetime energy must be a finite number between 0 and 10000000 kWh (10000000000 Wh)"
+            })),
+        ),
+        Err(crate::station::LifetimeEnergyError::DecreaseRejected {
+            current_wh,
+            requested_wh,
+        }) => {
+            let current_kwh = (current_wh / 1000.0 * 1000.0).round() / 1000.0;
+            let requested_kwh = (requested_wh / 1000.0 * 1000.0).round() / 1000.0;
+            logger::warn(
+                "API",
+                &format!(
+                    "Side {}: Rejected lifetime energy decrease ({:.3} kWh < {:.3} kWh) without force=true",
+                    side, requested_kwh, current_kwh
+                ),
+            );
+            (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "status": "error",
+                    "error": format!(
+                        "Requested lifetime energy ({:.3} kWh) is lower than current value ({:.3} kWh). Pass force=true to decrease or reset.",
+                        requested_kwh, current_kwh
+                    ),
+                    "current_energy_kwh": current_kwh
+                })),
+            )
+        }
+    }
+}
+
 /// POST /api/bluetooth
 pub(super) async fn set_bluetooth(
     State(station): State<SharedStation>,
