@@ -36,6 +36,10 @@ broker = "192.168.1.100:1883"
 # Optional MQTT username (defaults to "greenup-link" if empty)
 username = "homeassistant"
 
+# Optional MQTT password.
+# If omitted, falls back to http.api_token (when set).
+password = ""
+
 # Base MQTT topic prefix
 base_topic = "greenup"
 
@@ -103,11 +107,12 @@ graph TD
   - `ON`: Authorizes charging (`FM2:0` + `DOK`).
   - `OFF`: Shuts down contactor cleanly and disables charging (`DNOK` + `FM2:1`).
   - Note: Advanced actions (`suspend`, `authorize`, `stop_session`, `start_session`, `enable_type2`, `disable_type2`, `unlock`, `sleep`, etc.) can also be published to `<base>/connector/<id>/control/charge/set`.
-- **`Current Setpoint`** (`number.legrand_greenup_current_setpoint`): Interactive slider allowing real-time current regulation from **7A to 32A** (1A steps). Dynamically modifies the internal Legrand `CCEl` register.
+- **`Current Setpoint`** (`number.legrand_greenup_current_setpoint`): Interactive slider allowing real-time current regulation (`7A–32A` single-phase / `13A–32A` three-phase in `1A` steps on stock firmware; `6.0A–32.0A` in `0.1A` steps on custom firmware). Dynamically modifies the volatile Legrand `CC` register in RAM to avoid ATmega EEPROM wear (`CCEl` remains locked at `32A`).
 
 ### 3.2 Electrical Telemetry Sensors
 - **`Power`** (`sensor.legrand_greenup_power`): Real-time active charging power in Watts (**W**). Uses `device_class: power`.
-- **`Total Energy`** (`sensor.legrand_greenup_total_energy`): Cumulative lifetime energy delivered in kilowatt-hours (**kWh**). Configured with `state_class: total_increasing` and `device_class: energy`, making it instantly compatible with the **Home Assistant Energy Dashboard**.
+- **`Total Energy`** (`sensor.legrand_greenup_total_energy`): Current session energy delivered in kilowatt-hours (**kWh**).
+- **`Lifetime Energy`** (`sensor.legrand_greenup_lifetime_energy`): Cumulative lifetime energy persisted across sessions and restarts in kilowatt-hours (**kWh**). Configured with `state_class: total_increasing` and `device_class: energy`, making it the recommended sensor for the **Home Assistant Energy Dashboard**.
 - **`Current`** (`sensor.legrand_greenup_current`): Actual measured current delivered to the electric vehicle in Amperes (**A**).
 - **`Voltage`** (`sensor.legrand_greenup_voltage`): Grid voltage in Volts (**V**). Reflects nominal 230.0V or dynamically injected external voltage.
 
@@ -141,7 +146,7 @@ To add your Legrand Green'up wallbox to your Energy dashboard:
 1. In Home Assistant, go to **Settings** > **Dashboards** > **Energy**.
 2. Scroll down to the **Individual devices** section.
 3. Click **Add Device**.
-4. In the dropdown, select **`Legrand Green'up Total Energy`** (`sensor.legrand_greenup_total_energy`).
+4. In the dropdown, select **`Legrand Green'up Lifetime Energy`** (`sensor.legrand_greenup_lifetime_energy`).
 5. Click **Save**.
 
 Your EV charging consumption will now be tracked alongside your solar generation, home grid consumption, and battery storage.
@@ -256,9 +261,9 @@ Once saved, verify that the automation is actively publishing:
    - Open `http://<station_ip>:8080`.
    - The **Voltage** card on the dashboard displays the injected value with the subtitle: `external source (TTL 60s)`.
 4. **Check Green'up Link Logs**:
-   - In the Web GUI debug console (or `/var/log/greenup-link/greenup_YYYY-MM-DD.log`), observe the confirmation:
+   - In the Web GUI debug console (set to `TRACE` level) or `/opt/greenup-link/logs/greenup_YYYY-MM-DD.log`, observe the confirmation:
      ```text
-     [INFO] [API] ⚡ External voltage injected: 234.6V (TTL: 60s)
+     [TRACE] [API] External grid voltage updated → 234.6V (TTL: 60s)
      ```
 
 ---
@@ -348,9 +353,9 @@ action:
   sudo systemctl status greenup-link
   ```
 
-### 3. Current setpoint changes are not accepted below 7A
-- The Legrand Green'up ATmega power board enforces an absolute hardware threshold of **7 Amperes** minimum.
-- Any setpoint lower than 7A is automatically rejected by the driver to preserve hardware safety and communication integrity. To pause charging, toggle the **`Pause`** switch or disable the **`Charge`** switch rather than reducing current to zero.
+### 3. Current setpoint changes are not accepted below the minimum limit
+- On **stock firmware**, the Legrand Green'up ATmega power board enforces a hardware minimum of **7 A** (single-phase) or **13 A** (three-phase). On **custom firmware** (`custom_firmware = true`), the minimum is **6.0 A** (both single- and three-phase).
+- Any setpoint below the applicable floor is rejected to preserve hardware safety. To stop/suspend charging, toggle the **`Charge`** switch `OFF` (or publish `suspend` / `stop_session` to `.../control/charge/set`) rather than setting current to zero.
 
 ### 4. Commands are ignored in Sniffer Mode
 - If `sniffer_mode = true` is active in `greenup.toml`, Green'up Link operates as a passive listener only. All control topics (`.../set`) are intentionally ignored to avoid sending TX frames to the ATmega.

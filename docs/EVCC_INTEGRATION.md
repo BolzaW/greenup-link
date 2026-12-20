@@ -71,17 +71,16 @@ chargers:
       # headers:
       #   - Authorization: Bearer <YOUR_API_TOKEN>
       
-    # 3. Session Energy (kWh)
+    # 3. Cumulative Lifetime Energy (kWh)
     energy:
       source: http
       uri: http://<GREENUP_IP>:8080/api/meter
-      jq: .energy_kwh
+      jq: .lifetime_energy_kwh
       timeout: 10s
       # headers:
       #   - Authorization: Bearer <YOUR_API_TOKEN>
       
     # 4. Charger Enable State
-    # Combines charge_authorized and !charge_paused directly in the API
     enabled:
       source: http
       uri: http://<GREENUP_IP>:8080/api/connectors/1
@@ -103,7 +102,7 @@ chargers:
       timeout: 10s
       
     # 6. Current Limiting Action (Amps)
-    # EVCC replaces {{.maxcurrent}} dynamically with the integer target (6 to 32A)
+    # EVCC replaces {{.maxcurrent}} dynamically (stock: 7–32A 1-ph / 13–32A 3-ph; custom FW: 6.0–32.0A)
     maxcurrent:
       source: http
       uri: http://<GREENUP_IP>:8080/api/current/{{.maxcurrent}}
@@ -119,7 +118,7 @@ If your charging station is a dual-point model (e.g. Legrand references 058011, 
 
 ```yaml
 chargers:
-  # Charge Point 1 (Right / Côté Droit)
+  # Charge Point 1 (Right)
   - name: greenup_point1
     type: custom
     status:
@@ -139,7 +138,7 @@ chargers:
     energy:
       source: http
       uri: http://<GREENUP_IP>:8080/api/connectors/1/meter
-      jq: .energy_kwh
+      jq: .lifetime_energy_kwh
       timeout: 10s
       # headers:
       #   - Authorization: Bearer <YOUR_API_TOKEN>
@@ -167,7 +166,7 @@ chargers:
       # headers:
       #   - Authorization: Bearer <YOUR_API_TOKEN>
 
-  # Charge Point 2 (Left / Côté Gauche)
+  # Charge Point 2 (Left)
   - name: greenup_point2
     type: custom
     status:
@@ -187,7 +186,7 @@ chargers:
     energy:
       source: http
       uri: http://<GREENUP_IP>:8080/api/connectors/2/meter
-      jq: .energy_kwh
+      jq: .lifetime_energy_kwh
       timeout: 10s
       # headers:
       #   - Authorization: Bearer <YOUR_API_TOKEN>
@@ -229,7 +228,7 @@ loadpoints:
     maxcurrent: 32
 ```
 
-### 3.4 Off-Peak / Peak Tariffs Configuration (Optional)
+### 3.3 Off-Peak / Peak Tariffs Configuration (Optional)
 
 If your electricity contract includes Off-Peak / Peak hours (Heures Creuses / Heures Pleines), you can define a time-of-use grid tariff under `tariffs`.
 
@@ -287,7 +286,7 @@ chargers:
     energy:
       source: http
       uri: http://<GREENUP_IP>:8080/api/meter
-      jq: .energy_kwh
+      jq: .lifetime_energy_kwh
       timeout: 10s
     enabled:
       source: http
@@ -364,10 +363,10 @@ chargers:
       source: mqtt
       topic: greenup/connector/1/meter/active_power_w
 
-    # 3. Cumulative Total Energy (kWh)
+    # 3. Cumulative Lifetime Energy (kWh)
     energy:
       source: mqtt
-      topic: greenup/connector/1/meter/energy_total_kwh
+      topic: greenup/connector/1/meter/lifetime_energy_kwh
 
     # 4. Charger Enable State
     enabled:
@@ -404,7 +403,7 @@ chargers:
       topic: greenup/connector/1/meter/active_power_w
     energy:
       source: mqtt
-      topic: greenup/connector/1/meter/energy_total_kwh
+      topic: greenup/connector/1/meter/lifetime_energy_kwh
     enabled:
       source: mqtt
       topic: greenup/connector/1/control/charge
@@ -428,7 +427,7 @@ chargers:
       topic: greenup/connector/2/meter/active_power_w
     energy:
       source: mqtt
-      topic: greenup/connector/2/meter/energy_total_kwh
+      topic: greenup/connector/2/meter/lifetime_energy_kwh
     enabled:
       source: mqtt
       topic: greenup/connector/2/control/charge
@@ -482,7 +481,7 @@ chargers:
       topic: greenup/connector/1/meter/active_power_w
     energy:
       source: mqtt
-      topic: greenup/connector/1/meter/energy_total_kwh
+      topic: greenup/connector/1/meter/lifetime_energy_kwh
     enabled:
       source: mqtt
       topic: greenup/connector/1/control/charge
