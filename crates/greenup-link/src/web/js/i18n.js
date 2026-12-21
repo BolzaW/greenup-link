@@ -39,6 +39,8 @@ async function setLanguage(lang) {
         if (typeof updateLogoutButton === 'function') updateLogoutButton();
         if (typeof updateSessionsDropdown === 'function') updateSessionsDropdown(false);
         if (typeof renderEnergyCard === 'function') renderEnergyCard(window.lastConnector || null);
+        if (typeof renderVoltageCard === 'function') renderVoltageCard(window.lastStation || null, window.lastConnector || null);
+        if (typeof renderCurrentCard === 'function') renderCurrentCard(window.lastStation || null, window.lastConnector || null);
     } catch(err) { console.error('Failed to load translations', err); }
 }
 

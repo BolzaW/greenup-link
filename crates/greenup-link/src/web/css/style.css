@@ -2445,3 +2445,107 @@ input[type=range]:disabled::-moz-range-thumb {
     color: #38bdf8;
     font-weight: 800;
 }
+
+/* --- Three-Phase Compact Telemetry Rows (Voltage & Current Cards) --- */
+.telemetry-card-tri {
+    padding-top: 0.9rem;
+    padding-bottom: 0.9rem;
+}
+
+.telemetry-card-tri .telemetry-card-header {
+    margin-bottom: 0.35rem;
+}
+
+.telemetry-tri-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+}
+
+.telemetry-tri-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+}
+
+.telemetry-tri-label {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #64748b;
+    letter-spacing: 0.04em;
+    user-select: none;
+}
+
+.telemetry-tri-value-wrap {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+}
+
+.telemetry-tri-val {
+    font-size: 0.9rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    transition: color 0.2s ease;
+}
+
+.telemetry-tri-unit {
+    font-size: 0.65rem;
+    font-weight: 600;
+    transition: color 0.2s ease;
+}
+
+.telemetry-tri-val.is-default {
+    color: #ffffff;
+}
+
+.telemetry-tri-unit.is-default {
+    color: #64748b;
+}
+
+.telemetry-tri-val.is-external {
+    color: #38bdf8;
+}
+
+.telemetry-tri-unit.is-external {
+    color: #0284c7;
+}
+
+.telemetry-tri-val.is-tic {
+    color: #34d399;
+}
+
+.telemetry-tri-unit.is-tic {
+    color: #059669;
+}
+
+.telemetry-tri-val.is-active {
+    color: #34d399;
+    text-shadow: 0 0 10px rgba(52, 211, 153, 0.5);
+}
+
+.telemetry-tri-unit.is-active {
+    color: #059669;
+}
+
+.telemetry-tri-val.is-idle {
+    color: #64748b;
+}
+
+.telemetry-tri-unit.is-idle {
+    color: #475569;
+}
+
+@media (max-width: 420px) {
+    .telemetry-tri-val {
+        font-size: 0.8rem;
+    }
+    .telemetry-tri-label,
+    .telemetry-tri-unit {
+        font-size: 0.6rem;
+    }
+}
