@@ -459,19 +459,38 @@ Three standard authentication methods are supported simultaneously against the s
 
 ---
 
-### 9. Inject external grid voltage
+### 9. Inject external grid voltage (single- or three-phase)
 - **URL**: `/api/voltage`
 - **Method**: `POST`
 - **Body (JSON)**:
-  ```json
-  { "voltage": 234.5, "ttl_seconds": 60 }
-  ```
-  *(Note: `ttl_seconds` is optional and defaults to `60`; setting `0` resets back to `"default"` nominal 230.0 V.)*
-- **Description**: Injects a measured grid voltage from an external smart meter (Shelly, Enedis Linky, Home Assistant, etc.) globally across all charge points. When injected, Green'Up Link uses this exact voltage to compute active power ($P = U \times I$) instead of the default nominal 230 V. External voltage automatically expires after the TTL (default `60` seconds) if not refreshed.
-- **Validation**: Accepts voltage values between `100.0` and `300.0` V. Allowed even in Sniffer mode (`sniffer_mode = true`).
+  - **Scalar (backward compatible — applies to all phases)**:
+    ```json
+    { "voltage": 234.5, "ttl_seconds": 60 }
+    ```
+  - **Three-phase array**:
+    ```json
+    { "voltages": [231.2, 229.8, 232.1], "ttl_seconds": 60 }
+    ```
+  - **Partial per-phase update (unspecified phases remain untouched)**:
+    ```json
+    { "voltage_l1": 231.2, "voltage_l2": 229.8, "ttl_seconds": 60 }
+    ```
+  *(Note: `ttl_seconds` is optional and defaults to `60`. Setting `ttl_seconds: 0` clears the targeted external override(s) — or all phases when no voltage field is provided — falling back to fresh Linky TIC `URMS1..3` if enabled, otherwise nominal `230.0 V`.)*
+- **Description & Source Priority**: Injects measured grid voltage(s) from an external meter (Shelly 3EM, Home Assistant, etc.) globally across all charge points. Green'Up Link computes active power per phase ($P = U_1 I_1 + U_2 I_2 + U_3 I_3$). Per-phase source priority is strictly deterministic:
+  1. `"external"` (REST `POST /api/voltage` or MQTT `.../set`) while fresh
+  2. `"tic"` (Linky TIC `URMS1..3` when `[station] auto_voltage_from_tic = true` and fresh, TTL = `max(60s, 3 × tic_pull_interval_secs)`, remapped via `[station] tic_phase_order`, default `[1, 2, 3]` — e.g. `[2]` for a single-phase station wired on house L2 or `[2, 3, 1]` for rotated three-phase wiring)
+  3. `"default"` (`230.0 V`, or `0.0 V` if USB disconnected)
+  *(If `"external"` and `"tic"` are both fresh on the same active phase and diverge by `> 15 V`, a throttled `WARN` log is emitted.)*
+- **Validation**: Accepts finite values between `100.0` and `300.0` V. Rejects mixing `voltage` with `voltages`/`voltage_l1..3`. Allowed even in Sniffer mode (`sniffer_mode = true`).
 - **Typical Response**:
   ```json
-  { "status": "success", "voltage": 234.5, "source": "external", "ttl_seconds": 60 }
+  {
+    "status": "success",
+    "voltage": 231.0,
+    "voltages": [231.2, 229.8, 232.1],
+    "source": "external",
+    "ttl_seconds": 60
+  }
   ```
 
 ---

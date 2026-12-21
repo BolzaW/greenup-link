@@ -310,6 +310,38 @@ pub fn generate_ha_discovery_payloads(
         });
         configs.push((t, p.to_string()));
 
+        // Per-phase Voltage Sensors (L1, L2, L3) — read-only on three-phase stations
+        if snapshot
+            .station
+            .capabilities
+            .as_ref()
+            .is_some_and(|c| c.phases == 3)
+        {
+            for (phase_idx, topic_suffix) in [
+                (1, "voltage_l1_v"),
+                (2, "voltage_l2_v"),
+                (3, "voltage_l3_v"),
+            ] {
+                let t = format!(
+                    "homeassistant/sensor/greenup_{}/point_{}_voltage_l{}/config",
+                    clean_serial, id, phase_idx
+                );
+                let p = serde_json::json!({
+                    "name": format!("{} Voltage L{}", point_label, phase_idx),
+                    "unique_id": format!("{}_point_{}_voltage_l{}", clean_serial, id, phase_idx),
+                    "state_topic": format!("{}/meter/{}", prefix, topic_suffix),
+                    "unit_of_measurement": "V",
+                    "device_class": "voltage",
+                    "state_class": "measurement",
+                    "availability_topic": availability_topic,
+                    "payload_available": "online",
+                    "payload_not_available": "offline",
+                    "device": device_obj,
+                });
+                configs.push((t, p.to_string()));
+            }
+        }
+
         // IEC State Sensor
         let t = format!(
             "homeassistant/sensor/greenup_{}/point_{}_state/config",

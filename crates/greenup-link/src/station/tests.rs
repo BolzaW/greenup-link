@@ -633,6 +633,43 @@ async fn test_three_phase_currents_and_lifetime_energy_survive_session_reset() {
     );
 }
 
+#[tokio::test]
+async fn test_three_phase_asymmetric_voltage_power_calculation() {
+    let (tx, _rx) = tokio::sync::mpsc::channel(16);
+    let state = Arc::new(AppState::new(tx));
+    state.driver.update_usb(|u| {
+        u.status = SerialStatus::UsbConnected;
+        u.init_completed = true;
+    });
+    state.driver.update_raw(|raw| {
+        raw.apply_event(&greenup_protocol::parse_line("Reference:058002")); // 3-phase
+        raw.state = Some("D".to_string());
+    });
+    state.sync_from_driver();
+
+    {
+        let mut tel = state.telemetry.lock().unwrap();
+        tel.set_external_phase_voltages([Some(235.0), Some(225.0), Some(230.0)], 60);
+    }
+
+    state.driver.update_raw(|raw| {
+        raw.cci = Some(10.0);
+        raw.cci_l2 = Some(12.0);
+        raw.cci_l3 = Some(8.0);
+        raw.cci_updates_count = 1;
+    });
+    state.sync_from_driver();
+
+    let conn = state.to_connector_data();
+    assert_eq!(conn.meter.voltages_v, [235.0, 225.0, 230.0]);
+    assert_eq!(
+        conn.meter.voltage_sources,
+        ["external", "external", "external"]
+    );
+    // P = 235*10 + 225*12 + 230*8 = 2350 + 2700 + 1840 = 6890 W
+    assert!((conn.meter.power_w - 6890.0).abs() < 0.1);
+}
+
 #[test]
 fn test_set_lifetime_energy_validation_monotonic_and_force() {
     let (tx, _rx) = tokio::sync::mpsc::channel(16);

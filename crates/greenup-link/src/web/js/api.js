@@ -772,6 +772,11 @@ async function fetchTelemetry() {
                 if (valVoltageUnit) valVoltageUnit.className = 'text-sky-600 font-semibold transition-colors duration-200';
                 const remaining = conn.meter.voltage_ttl_remaining_s != null ? ` (${conn.meter.voltage_ttl_remaining_s}s)` : '';
                 valVoltage.title = (window.t ? t('telemetry.voltage_external_tooltip') : 'Grid voltage measured by external source') + remaining;
+            } else if (conn.meter.voltage_source === 'tic') {
+                valVoltage.className = 'text-3xl font-extrabold text-emerald-400 font-mono tracking-tight transition-colors duration-200';
+                if (valVoltageUnit) valVoltageUnit.className = 'text-emerald-600 font-semibold transition-colors duration-200';
+                const remaining = conn.meter.voltage_ttl_remaining_s != null ? ` (${conn.meter.voltage_ttl_remaining_s}s)` : '';
+                valVoltage.title = (window.t ? t('telemetry.voltage_tic_tooltip') : 'Grid voltage measured by Linky TIC (URMS)') + remaining;
             } else {
                 valVoltage.className = 'text-3xl font-extrabold text-white font-mono tracking-tight transition-colors duration-200';
                 if (valVoltageUnit) valVoltageUnit.className = 'text-slate-500 font-semibold transition-colors duration-200';

@@ -138,8 +138,11 @@ All published telemetry topics have `retain: true` enabled.
 | `<base>/connector/<id>/meter/energy_total_wh` | Wh | `12345.0` | Current session energy delivered in Wh (kept for backwards compatibility) |
 | `<base>/connector/<id>/meter/lifetime_energy_kwh` | kWh | `987.654` | Cumulative lifetime energy persisted across sessions/restarts |
 | `<base>/connector/<id>/meter/lifetime_energy_wh` | Wh | `987654.0` | Cumulative lifetime energy in Wh persisted across sessions/restarts |
-| `<base>/connector/<id>/meter/voltage_v` | V | `231.8` | Real-time voltage |
-| `<base>/connector/<id>/meter/voltage_source` | - | `default` / `external` | Voltage source (`default` or `external`) |
+| `<base>/connector/<id>/meter/voltage_v` | V | `231.8` | Real-time aggregate voltage (`L1` on 1-phase, average on 3-phase) |
+| `<base>/connector/<id>/meter/voltage_l1_v` | V | `231.2` | Phase L1 voltage |
+| `<base>/connector/<id>/meter/voltage_l2_v` | V | `229.8` | Phase L2 voltage (`0.0` on single-phase stations) |
+| `<base>/connector/<id>/meter/voltage_l3_v` | V | `232.1` | Phase L3 voltage (`0.0` on single-phase stations) |
+| `<base>/connector/<id>/meter/voltage_source` | - | `default` / `tic` / `external` | Active voltage source (`external > tic > default`) |
 | `<base>/connector/<id>/meter/voltage_ttl_remaining_s` | s | `42` | Remaining TTL in seconds for external voltage *(when active)* |
 | `<base>/connector/<id>/meter/current_amps` | A | `31.85` | Real-time aggregate/L1 current delivered to the EV |
 | `<base>/connector/<id>/meter/current_l1_amps` | A | `16.10` | Phase L1 current |
@@ -226,19 +229,30 @@ These topics are ignored unless `[station] custom_firmware = true` and a `V00.X.
 - **Pull TIC Telemetry**: `<base>/connector/<id>/grid/tic/pull/set`
   - **Payload**: any non-empty payload (e.g. `1`) — triggers an immediate `TICInfo?` query and republishes `<base>/connector/<id>/grid/tic/...`.
 
-### 4.4 External Grid Voltage Injection
+### 4.4 External Grid Voltage Injection (Single- & Three-Phase)
 
-Allows injecting live voltage measured by an external device (e.g. Enedis Linky TIC, Shelly EM, solar inverter) into Green'up Link to obtain exact power and energy calculations instead of using the default 230.0V.
+Allows injecting live voltage measured by an external device (e.g. Enedis Linky TIC, Shelly 3EM, solar inverter) into Green'up Link to obtain exact per-phase power and energy calculations ($P = U_1 I_1 + U_2 I_2 + U_3 I_3$).
 
-**Global Topic**: `<base>/station/voltage/set`  
-**Per-Point Topic**: `<base>/connector/<id>/meter/voltage_v/set`
+**Global Topics**:
+- `<base>/station/voltage/set` (scalar, `{"voltage": ...}`, `{"voltages": [v1, v2, v3]}`, or `{"voltage_l1": ...}`)
+- `<base>/station/voltage_l1/set`, `<base>/station/voltage_l2/set`, `<base>/station/voltage_l3/set`
+
+**Per-Point Topics**:
+- `<base>/connector/<id>/meter/voltage_v/set`
+- `<base>/connector/<id>/meter/voltage_l1_v/set`, `<base>/connector/<id>/meter/voltage_l2_v/set`, `<base>/connector/<id>/meter/voltage_l3_v/set`
 
 - **Simple Payload**: floating point string between `100.0` and `300.0` (e.g. `236.4`). Automatically applies a 60-second TTL.
-- **JSON Payload with Custom TTL**:
+- **JSON Payloads with Custom TTL**:
   ```json
   {"voltage": 236.4, "ttl_seconds": 120}
   ```
-- **Fallback**: If no external voltage update is received before the TTL expires, the station automatically reverts to `230.0V` default.
+  ```json
+  {"voltages": [231.2, 229.8, 232.1], "ttl_seconds": 60}
+  ```
+  ```json
+  {"voltage_l2": 229.8, "ttl_seconds": 60}
+  ```
+- **Priority & Fallback**: Per phase independently, `"external"` takes priority over `"tic"` (fresh Linky TIC `URMS1..3` when `[station] auto_voltage_from_tic = true`, TTL `max(60s, 3 × tic_pull_interval_secs)`, remapped via `[station] tic_phase_order`, default `[1, 2, 3]`), which takes priority over `"default"` (`230.0 V`).
 
 ### 4.5 Lifetime Energy Restoration / Calibration
 
@@ -286,6 +300,7 @@ The device is automatically grouped under **Settings > Devices & Services > MQTT
    - `Current` (A, device_class: `current`, state_class: `measurement`)
    - `Current L1` / `Current L2` / `Current L3` (A, per-phase currents, device_class: `current`, state_class: `measurement`)
    - `Voltage` (V, device_class: `voltage`, state_class: `measurement`)
+   - `Voltage L1` / `Voltage L2` / `Voltage L3` *(three-phase stations only, read-only sensors)* (V, device_class: `voltage`, state_class: `measurement`)
    - `IEC State` (State A, B, C, E, F)
    - `OCPP Status` (Available, Preparing, Charging, Faulted...)
    - `Applied Limit` (A, effective current applied by ATmega)

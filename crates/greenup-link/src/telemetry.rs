@@ -32,11 +32,50 @@ fn default_voltage_source() -> String {
     String::from("default")
 }
 
+fn default_voltages() -> [f32; 3] {
+    [230.0, 230.0, 230.0]
+}
+
+fn default_voltage_sources() -> [String; 3] {
+    [
+        default_voltage_source(),
+        default_voltage_source(),
+        default_voltage_source(),
+    ]
+}
+
+pub const MIN_VALID_VOLTAGE_V: f32 = 100.0;
+pub const MAX_VALID_VOLTAGE_V: f32 = 300.0;
+pub const VOLTAGE_DIVERGENCE_WARN_THRESHOLD_V: f32 = 15.0;
+pub const VOLTAGE_DIVERGENCE_WARN_COOLDOWN_SECS: u64 = 300;
+
 #[derive(Clone, Debug, PartialEq)]
-pub struct ExternalVoltage {
+pub struct TimedVoltage {
     pub voltage: f32,
     pub received_at: std::time::Instant,
     pub ttl_secs: u64,
+}
+
+impl TimedVoltage {
+    fn remaining_ttl_secs(&self) -> Option<u64> {
+        let elapsed = self.received_at.elapsed();
+        let ttl = std::time::Duration::from_secs(self.ttl_secs);
+        if elapsed <= ttl {
+            Some((ttl - elapsed).as_secs())
+        } else {
+            None
+        }
+    }
+}
+
+pub type ExternalVoltage = TimedVoltage;
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_tic_phase_order() -> [u8; 3] {
+    [1, 2, 3]
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -45,12 +84,26 @@ pub struct Telemetry {
     pub side: u8,
     pub serial: SerialConnection,
     pub voltage: f32,
+    #[serde(default = "default_voltages")]
+    pub voltages: [f32; 3],
     #[serde(default = "default_voltage_source")]
-    pub voltage_source: String, // "default" or "external"
+    pub voltage_source: String, // "default", "tic", or "external"
+    #[serde(default = "default_voltage_sources")]
+    pub voltage_sources: [String; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voltage_ttl_remaining_s: Option<u64>,
     #[serde(skip)]
-    pub external_voltage: Option<ExternalVoltage>,
+    pub external_voltages: [Option<TimedVoltage>; 3],
+    #[serde(skip)]
+    pub tic_voltages: [Option<TimedVoltage>; 3],
+    #[serde(skip, default = "default_true")]
+    pub auto_voltage_from_tic: bool,
+    #[serde(skip, default = "default_tic_phase_order")]
+    pub tic_phase_order: [u8; 3],
+    #[serde(skip)]
+    pub is_three_phase: bool,
+    #[serde(skip)]
+    pub last_voltage_divergence_warn_at: Option<std::time::Instant>,
     pub current: f32,
     #[serde(default)]
     pub current_l1: f32,
@@ -118,9 +171,16 @@ impl Default for Telemetry {
             side: 1,
             serial: SerialConnection::default(),
             voltage: 230.0,
+            voltages: default_voltages(),
             voltage_source: default_voltage_source(),
+            voltage_sources: default_voltage_sources(),
             voltage_ttl_remaining_s: None,
-            external_voltage: None,
+            external_voltages: [None, None, None],
+            tic_voltages: [None, None, None],
+            auto_voltage_from_tic: true,
+            tic_phase_order: default_tic_phase_order(),
+            is_three_phase: false,
+            last_voltage_divergence_warn_at: None,
             current: 0.0,
             current_l1: 0.0,
             current_l2: 0.0,
@@ -162,52 +222,206 @@ impl Default for Telemetry {
 }
 
 impl Telemetry {
-    /// Re-evaluates effective voltage, source, and remaining TTL based on external voltage expiration.
-    /// If an external voltage was set and hasn't expired, it takes priority over 230V.
-    /// If expired (or none set), falls back to 230V (or 0.0V if USB disconnected).
+    /// Re-evaluates effective per-phase and aggregate voltage, source, and remaining TTL.
+    /// Per-phase priority (independent for L1, L2, L3):
+    ///   1. `"external"` (REST `POST /api/voltage` or MQTT `.../set`), if fresh
+    ///   2. `"tic"` (`URMS1..3`), if `auto_voltage_from_tic` is enabled and fresh
+    ///   3. `"default"` (`230.0 V`, or `0.0 V` if USB disconnected)
+    ///
+    /// Also logs a throttled `WARN` if `"external"` and `"tic"` are both fresh on the same
+    /// active phase and diverge by more than `VOLTAGE_DIVERGENCE_WARN_THRESHOLD_V` (15 V).
     pub fn evaluate_voltage(&mut self) -> f32 {
-        if let Some(ref ext) = self.external_voltage {
-            let elapsed = ext.received_at.elapsed();
-            let ttl = std::time::Duration::from_secs(ext.ttl_secs);
-            if elapsed <= ttl {
-                self.voltage = ext.voltage;
-                self.voltage_source = "external".to_string();
-                self.voltage_ttl_remaining_s = Some((ttl - elapsed).as_secs());
-                return self.voltage;
+        let fallback_v = if self.serial.status == SerialStatus::UsbDisconnected {
+            0.0
+        } else {
+            230.0
+        };
+        let active_phases = if self.is_three_phase { 3 } else { 1 };
+        let mut remaining_ttls: [Option<u64>; 3] = [None, None, None];
+        let mut divergence_msg: Option<String> = None;
+
+        for i in 0..3 {
+            let ext_fresh = self.external_voltages[i]
+                .as_ref()
+                .and_then(|tv| tv.remaining_ttl_secs().map(|rem| (tv.voltage, rem)));
+            let tic_fresh = if self.auto_voltage_from_tic {
+                self.tic_voltages[i]
+                    .as_ref()
+                    .and_then(|tv| tv.remaining_ttl_secs().map(|rem| (tv.voltage, rem)))
+            } else {
+                None
+            };
+
+            if i < active_phases {
+                if let (Some((ext_v, _)), Some((tic_v, _))) = (ext_fresh, tic_fresh) {
+                    if (ext_v - tic_v).abs() > VOLTAGE_DIVERGENCE_WARN_THRESHOLD_V
+                        && divergence_msg.is_none()
+                    {
+                        divergence_msg = Some(format!(
+                            "Phase L{}: external voltage ({:.1} V) diverges from TIC URMS{} ({:.1} V) by {:.1} V",
+                            i + 1,
+                            ext_v,
+                            self.tic_phase_order[i],
+                            tic_v,
+                            (ext_v - tic_v).abs()
+                        ));
+                    }
+                }
+            }
+
+            if let Some((v, rem)) = ext_fresh {
+                self.voltages[i] = v;
+                self.voltage_sources[i] = "external".to_string();
+                remaining_ttls[i] = Some(rem);
+            } else if let Some((v, rem)) = tic_fresh {
+                self.voltages[i] = v;
+                self.voltage_sources[i] = "tic".to_string();
+                remaining_ttls[i] = Some(rem);
+            } else {
+                self.voltages[i] = fallback_v;
+                self.voltage_sources[i] = "default".to_string();
+                remaining_ttls[i] = None;
             }
         }
-        // Fallback to default or 0.0 if USB disconnected
-        if self.serial.status == SerialStatus::UsbDisconnected {
-            self.voltage = 0.0;
-        } else {
-            self.voltage = 230.0;
+
+        if let Some(msg) = divergence_msg {
+            let should_warn = self.last_voltage_divergence_warn_at.is_none_or(|t| {
+                t.elapsed() >= std::time::Duration::from_secs(VOLTAGE_DIVERGENCE_WARN_COOLDOWN_SECS)
+            });
+            if should_warn {
+                self.last_voltage_divergence_warn_at = Some(std::time::Instant::now());
+                greenup_driver::logger::warn("TELEM", &msg);
+            }
         }
-        self.voltage_source = "default".to_string();
-        self.voltage_ttl_remaining_s = None;
+
+        if self.is_three_phase {
+            let (v0, v1, v2) = (self.voltages[0], self.voltages[1], self.voltages[2]);
+            self.voltage = if (v0 - v1).abs() < 0.001 && (v1 - v2).abs() < 0.001 {
+                v0
+            } else {
+                ((v0 + v1 + v2) / 3.0 * 10.0).round() / 10.0
+            };
+
+            let any_external = self.voltage_sources.iter().any(|s| s == "external");
+            let any_tic = self.voltage_sources.iter().any(|s| s == "tic");
+            if any_external {
+                self.voltage_source = "external".to_string();
+                self.voltage_ttl_remaining_s = (0..3)
+                    .filter(|&i| self.voltage_sources[i] == "external")
+                    .filter_map(|i| remaining_ttls[i])
+                    .min();
+            } else if any_tic {
+                self.voltage_source = "tic".to_string();
+                self.voltage_ttl_remaining_s = (0..3)
+                    .filter(|&i| self.voltage_sources[i] == "tic")
+                    .filter_map(|i| remaining_ttls[i])
+                    .min();
+            } else {
+                self.voltage_source = "default".to_string();
+                self.voltage_ttl_remaining_s = None;
+            }
+        } else {
+            self.voltage = self.voltages[0];
+            self.voltage_source = self.voltage_sources[0].clone();
+            self.voltage_ttl_remaining_s = remaining_ttls[0];
+        }
+
         self.voltage
     }
 
-    /// Sets or updates the external voltage with a TTL in seconds.
-    /// A ttl_secs of 0 immediately clears the external voltage and falls back to default 230V.
-    pub fn set_external_voltage(&mut self, voltage: f32, ttl_secs: u64) {
-        if ttl_secs == 0 {
-            self.external_voltage = None;
-        } else {
-            self.external_voltage = Some(ExternalVoltage {
-                voltage,
-                received_at: std::time::Instant::now(),
-                ttl_secs,
-            });
-        }
-        self.evaluate_voltage();
+    /// Recomputes instantaneous active power using per-phase voltages when charging.
+    pub fn recalculate_charging_power(&mut self) {
         if matches!(self.greenup_state.as_str(), "D" | "E" | "G" | "H") {
             let phase_sum = self.current_l1 + self.current_l2 + self.current_l3;
-            let total_current = if phase_sum > 0.0 {
-                phase_sum
+            if phase_sum > 0.0 {
+                self.power = self.voltages[0] * self.current_l1
+                    + self.voltages[1] * self.current_l2
+                    + self.voltages[2] * self.current_l3;
             } else {
-                self.current
+                self.power = self.voltages[0] * self.current;
+            }
+        }
+    }
+
+    /// Sets or updates the external voltage globally across all 3 phases with a TTL in seconds.
+    /// A `ttl_secs` of 0 immediately clears all external voltages and falls back to TIC or default.
+    pub fn set_external_voltage(&mut self, voltage: f32, ttl_secs: u64) {
+        let now = std::time::Instant::now();
+        if ttl_secs == 0 {
+            self.external_voltages = [None, None, None];
+        } else {
+            let tv = TimedVoltage {
+                voltage,
+                received_at: now,
+                ttl_secs,
             };
-            self.power = self.voltage * total_current;
+            self.external_voltages = [Some(tv.clone()), Some(tv.clone()), Some(tv)];
+        }
+        self.evaluate_voltage();
+        self.recalculate_charging_power();
+    }
+
+    /// Updates or clears a subset of per-phase external voltages without overwriting unspecified phases.
+    /// Passing `ttl_secs == 0` clears each phase marked `Some(_)` (or all phases if all are `None`).
+    pub fn set_external_phase_voltages(&mut self, phases: [Option<f32>; 3], ttl_secs: u64) {
+        let now = std::time::Instant::now();
+        let any_specified = phases.iter().any(Option::is_some);
+        if ttl_secs == 0 {
+            if any_specified {
+                for (i, phase_v) in phases.iter().enumerate() {
+                    if phase_v.is_some() {
+                        self.external_voltages[i] = None;
+                    }
+                }
+            } else {
+                self.external_voltages = [None, None, None];
+            }
+        } else {
+            for (i, phase_v) in phases.iter().enumerate() {
+                if let Some(v) = *phase_v {
+                    self.external_voltages[i] = Some(TimedVoltage {
+                        voltage: v,
+                        received_at: now,
+                        ttl_secs,
+                    });
+                }
+            }
+        }
+        self.evaluate_voltage();
+        self.recalculate_charging_power();
+    }
+
+    /// Updates per-phase voltages sourced from Linky TIC `URMS1..3` with a freshness TTL.
+    /// Missing (`None`) phases are cleared so stale values are never retained silently.
+    pub fn set_tic_voltages(&mut self, phases: [Option<f32>; 3], ttl_secs: u64) {
+        let now = std::time::Instant::now();
+        for (i, phase_v) in phases.iter().enumerate() {
+            self.tic_voltages[i] = if ttl_secs == 0 {
+                None
+            } else {
+                phase_v.and_then(|v| {
+                    if v.is_finite() && (MIN_VALID_VOLTAGE_V..=MAX_VALID_VOLTAGE_V).contains(&v) {
+                        Some(TimedVoltage {
+                            voltage: v,
+                            received_at: now,
+                            ttl_secs,
+                        })
+                    } else {
+                        None
+                    }
+                })
+            };
+        }
+        self.evaluate_voltage();
+        self.recalculate_charging_power();
+    }
+
+    /// Clears all Linky TIC-sourced voltages and re-evaluates effective voltages.
+    pub fn clear_tic_voltages(&mut self) {
+        if self.tic_voltages.iter().any(Option::is_some) {
+            self.tic_voltages = [None, None, None];
+            self.evaluate_voltage();
+            self.recalculate_charging_power();
         }
     }
 
@@ -374,7 +588,11 @@ pub struct ConnectorMeter {
     pub current_a: f32,
     pub currents_a: [f32; 3],
     pub voltage_v: f32,
+    #[serde(default)]
+    pub voltages_v: [f32; 3],
     pub voltage_source: String,
+    #[serde(default = "default_voltage_sources")]
+    pub voltage_sources: [String; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voltage_ttl_remaining_s: Option<u64>,
     pub frequency_hz: f32,
@@ -574,6 +792,23 @@ impl Telemetry {
             pilot_voltage: self.cp_voltage,
         };
 
+        let is_tri =
+            info.capabilities.as_ref().is_some_and(|c| c.phases == 3) || self.is_three_phase;
+        let voltages_v = if is_tri {
+            self.voltages
+        } else {
+            [self.voltages[0], 0.0, 0.0]
+        };
+        let voltage_sources = if is_tri {
+            self.voltage_sources.clone()
+        } else {
+            [
+                self.voltage_sources[0].clone(),
+                "default".to_string(),
+                "default".to_string(),
+            ]
+        };
+
         let meter = ConnectorMeter {
             power_w: self.power,
             energy_kwh: (self.energy / 1000.0 * 1000.0).round() / 1000.0,
@@ -583,7 +818,9 @@ impl Telemetry {
             current_a: self.current,
             currents_a: [self.current_l1, self.current_l2, self.current_l3],
             voltage_v: self.voltage,
+            voltages_v,
             voltage_source: self.voltage_source.clone(),
+            voltage_sources,
             voltage_ttl_remaining_s: self.voltage_ttl_remaining_s,
             frequency_hz: self.frequency,
         };
@@ -658,13 +895,109 @@ mod tests {
         tel.serial.status = SerialStatus::UsbConnected;
 
         // Set with expired timestamp (1s TTL, timestamp 2s in the past)
-        tel.external_voltage = Some(ExternalVoltage {
+        let expired = TimedVoltage {
             voltage: 245.0,
             received_at: std::time::Instant::now() - std::time::Duration::from_secs(2),
             ttl_secs: 1,
-        });
+        };
+        tel.external_voltages = [Some(expired.clone()), Some(expired.clone()), Some(expired)];
 
         assert_eq!(tel.evaluate_voltage(), 230.0);
+        assert_eq!(tel.voltage_source, "default");
+        assert_eq!(tel.voltage_ttl_remaining_s, None);
+    }
+
+    #[test]
+    fn test_three_phase_voltage_partial_updates_and_asymmetric_power() {
+        let mut tel = Telemetry::default();
+        tel.serial.status = SerialStatus::UsbConnected;
+        tel.is_three_phase = true;
+        tel.greenup_state = "D".to_string();
+        tel.current_l1 = 10.0;
+        tel.current_l2 = 12.0;
+        tel.current_l3 = 8.0;
+
+        // Update only L1 and L3; L2 stays default 230.0V
+        tel.set_external_phase_voltages([Some(235.0), None, Some(225.0)], 60);
+        assert_eq!(tel.voltages, [235.0, 230.0, 225.0]);
+        assert_eq!(tel.voltage_sources, ["external", "default", "external"]);
+        assert_eq!(tel.voltage, 230.0);
+        assert_eq!(tel.voltage_source, "external");
+        // P = 235*10 + 230*12 + 225*8 = 2350 + 2760 + 1800 = 6910 W
+        assert!((tel.power - 6910.0).abs() < 0.1);
+
+        // Update only L2 without overwriting L1 or L3
+        tel.set_external_phase_voltages([None, Some(240.0), None], 60);
+        assert_eq!(tel.voltages, [235.0, 240.0, 225.0]);
+        assert_eq!(tel.voltage_sources, ["external", "external", "external"]);
+        // P = 235*10 + 240*12 + 225*8 = 2350 + 2880 + 1800 = 7030 W
+        assert!((tel.power - 7030.0).abs() < 0.1);
+
+        // Expire only L2 -> L1 and L3 stay external, L2 falls back to default 230.0V
+        tel.external_voltages[1] = Some(TimedVoltage {
+            voltage: 240.0,
+            received_at: std::time::Instant::now() - std::time::Duration::from_secs(2),
+            ttl_secs: 1,
+        });
+        tel.evaluate_voltage();
+        assert_eq!(tel.voltages, [235.0, 230.0, 225.0]);
+        assert_eq!(tel.voltage_sources, ["external", "default", "external"]);
+
+        // Clear only L1
+        tel.set_external_phase_voltages([Some(0.0), None, None], 0);
+        assert_eq!(tel.voltages, [230.0, 230.0, 225.0]);
+        assert_eq!(tel.voltage_sources, ["default", "default", "external"]);
+    }
+
+    #[test]
+    fn test_tic_voltage_priority_fallback_and_config_toggle() {
+        let mut tel = Telemetry::default();
+        tel.serial.status = SerialStatus::UsbConnected;
+        tel.is_three_phase = true;
+        tel.greenup_state = "D".to_string();
+        tel.current_l1 = 10.0;
+        tel.current_l2 = 10.0;
+        tel.current_l3 = 10.0;
+
+        // 1. Fresh TIC URMS1 + URMS3 (URMS2 absent) -> independent phases (L2 stays default 230.0V)
+        tel.set_tic_voltages([Some(232.0), None, Some(228.0)], 60);
+        assert_eq!(tel.voltages, [232.0, 230.0, 228.0]);
+        assert_eq!(tel.voltage_sources, ["tic", "default", "tic"]);
+        assert_eq!(tel.voltage_source, "tic");
+        assert!(tel.voltage_ttl_remaining_s.is_some());
+        assert!((tel.power - (232.0 + 230.0 + 228.0) * 10.0).abs() < 0.1);
+
+        // 2. External voltage takes priority over TIC without erasing TIC
+        tel.set_external_phase_voltages([Some(236.0), None, None], 60);
+        assert_eq!(tel.voltages, [236.0, 230.0, 228.0]);
+        assert_eq!(tel.voltage_sources, ["external", "default", "tic"]);
+        assert_eq!(tel.voltage_source, "external");
+
+        // 3. Clearing external L1 immediately falls back to fresh TIC L1 (232.0V)
+        tel.set_external_phase_voltages([Some(0.0), None, None], 0);
+        assert_eq!(tel.voltages, [232.0, 230.0, 228.0]);
+        assert_eq!(tel.voltage_sources, ["tic", "default", "tic"]);
+        assert_eq!(tel.voltage_source, "tic");
+
+        // 4. Disabling auto_voltage_from_tic immediately reverts to default 230.0V
+        tel.auto_voltage_from_tic = false;
+        tel.evaluate_voltage();
+        assert_eq!(tel.voltages, [230.0, 230.0, 230.0]);
+        assert_eq!(tel.voltage_sources, ["default", "default", "default"]);
+        assert_eq!(tel.voltage_source, "default");
+
+        // 5. Re-enabling restores TIC; expiring TIC reverts to default
+        tel.auto_voltage_from_tic = true;
+        tel.evaluate_voltage();
+        assert_eq!(tel.voltages[0], 232.0);
+        tel.tic_voltages[0] = Some(TimedVoltage {
+            voltage: 232.0,
+            received_at: std::time::Instant::now() - std::time::Duration::from_secs(2),
+            ttl_secs: 1,
+        });
+        tel.tic_voltages[2] = None;
+        tel.evaluate_voltage();
+        assert_eq!(tel.voltages, [230.0, 230.0, 230.0]);
         assert_eq!(tel.voltage_source, "default");
         assert_eq!(tel.voltage_ttl_remaining_s, None);
     }

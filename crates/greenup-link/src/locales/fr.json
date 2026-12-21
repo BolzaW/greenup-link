@@ -62,6 +62,7 @@
   "telemetry": {
     "voltage": "Tension",
     "voltage_external_tooltip": "Tension réseau mesurée par source externe (Home Assistant, Linky, etc.)",
+    "voltage_tic_tooltip": "Tension réseau mesurée par la TIC Linky (URMS)",
     "voltage_default_tooltip": "Tension réseau théorique par défaut (230 V)",
     "current": "Courant",
     "current_tooltip": "Courant mesuré par la borne (port série)",

@@ -321,54 +321,142 @@ pub(super) async fn pull_tic_info_handler(
     }
 }
 
-#[derive(serde::Deserialize, Debug, Clone)]
+#[derive(serde::Deserialize, Debug, Clone, Default)]
 pub struct SetVoltagePayload {
-    pub voltage: f32,
+    pub voltage: Option<f32>,
+    pub voltages: Option<[f32; 3]>,
+    pub voltage_l1: Option<f32>,
+    pub voltage_l2: Option<f32>,
+    pub voltage_l3: Option<f32>,
     pub ttl_seconds: Option<u64>,
 }
 
+fn validate_voltage_value(v: f32) -> bool {
+    v.is_finite()
+        && (crate::telemetry::MIN_VALID_VOLTAGE_V..=crate::telemetry::MAX_VALID_VOLTAGE_V)
+            .contains(&v)
+}
+
 /// POST /api/voltage
-/// Injects an externally measured grid voltage (e.g. from Home Assistant, Linky TIC, Shelly).
+/// Injects externally measured grid voltage(s) (e.g. from Home Assistant, Shelly 3EM, Linky TIC).
+/// Supports backward-compatible scalar (`{"voltage": 234.5}`), 3-phase array
+/// (`{"voltages": [231.0, 229.5, 232.0]}`), or partial per-phase keys
+/// (`{"voltage_l1": 231.0, "voltage_l2": 229.5}`).
 /// Applies globally to the station (all active charge points).
 pub(super) async fn set_voltage(
     State(station): State<SharedStation>,
     Json(payload): Json<SetVoltagePayload>,
 ) -> impl IntoResponse {
-    if payload.voltage < 100.0 || payload.voltage > 300.0 {
-        logger::log(
-            "API",
-            &format!(
-                "Rejecting out of bounds external voltage: {:.1}V",
-                payload.voltage
-            ),
-        );
+    let ttl = payload.ttl_seconds.unwrap_or(60);
+    let has_array = payload.voltages.is_some();
+    let has_per_phase = payload.voltage_l1.is_some()
+        || payload.voltage_l2.is_some()
+        || payload.voltage_l3.is_some();
+
+    if payload.voltage.is_some() && (has_array || has_per_phase) {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
                 "status": "error",
-                "error": "Voltage must be between 100.0 and 300.0 V"
+                "error": "Provide either 'voltage' (scalar) or per-phase fields ('voltages' / 'voltage_l1..3'), not both"
+            })),
+        );
+    }
+    if has_array && has_per_phase {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "status": "error",
+                "error": "Provide either 'voltages' array or 'voltage_l1..3', not both"
             })),
         );
     }
 
-    let ttl = payload.ttl_seconds.unwrap_or(60);
+    let phase_updates: [Option<f32>; 3] = if let Some(v) = payload.voltage {
+        if !validate_voltage_value(v) {
+            logger::log(
+                "API",
+                &format!("Rejecting out of bounds external voltage: {:.1}V", v),
+            );
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "status": "error",
+                    "error": "Voltage must be between 100.0 and 300.0 V"
+                })),
+            );
+        }
+        [Some(v), Some(v), Some(v)]
+    } else if let Some(vs) = payload.voltages {
+        if vs.iter().any(|&v| !validate_voltage_value(v)) {
+            logger::log(
+                "API",
+                &format!("Rejecting out of bounds external voltages: {:?}", vs),
+            );
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "status": "error",
+                    "error": "All phase voltages must be between 100.0 and 300.0 V"
+                })),
+            );
+        }
+        [Some(vs[0]), Some(vs[1]), Some(vs[2])]
+    } else if has_per_phase {
+        let arr = [payload.voltage_l1, payload.voltage_l2, payload.voltage_l3];
+        if arr.iter().flatten().any(|&v| !validate_voltage_value(v)) {
+            logger::log(
+                "API",
+                &format!(
+                    "Rejecting out of bounds per-phase external voltage: {:?}",
+                    arr
+                ),
+            );
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "status": "error",
+                    "error": "All phase voltages must be between 100.0 and 300.0 V"
+                })),
+            );
+        }
+        arr
+    } else if ttl == 0 {
+        // Explicit global reset: {"ttl_seconds": 0}
+        [None, None, None]
+    } else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "status": "error",
+                "error": "Missing required field: provide 'voltage', 'voltages', or 'voltage_l1..3'"
+            })),
+        );
+    };
+
     logger::trace(
         "API",
         &format!(
-            "External grid voltage updated → {:.1}V (TTL: {}s)",
-            payload.voltage, ttl
+            "External grid voltage updated → {:?} (TTL: {}s)",
+            phase_updates, ttl
         ),
     );
 
     // Apply to Point 1
-    if let Ok(mut tel) = station.point1.telemetry.lock() {
-        tel.set_external_voltage(payload.voltage, ttl);
-    }
+    let (eff_voltage, eff_voltages, eff_source) = {
+        let mut tel = station
+            .point1
+            .telemetry
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        tel.set_external_phase_voltages(phase_updates, ttl);
+        (tel.voltage, tel.voltages, tel.voltage_source.clone())
+    };
 
     // Apply to Point 2 if dual-point station
     if let Some(ref p2) = *station.point2.read().unwrap_or_else(|e| e.into_inner()) {
         if let Ok(mut tel) = p2.telemetry.lock() {
-            tel.set_external_voltage(payload.voltage, ttl);
+            tel.set_external_phase_voltages(phase_updates, ttl);
         }
     }
 
@@ -376,8 +464,9 @@ pub(super) async fn set_voltage(
         StatusCode::OK,
         Json(json!({
             "status": "success",
-            "voltage": payload.voltage,
-            "source": if ttl == 0 { "default" } else { "external" },
+            "voltage": eff_voltage,
+            "voltages": eff_voltages,
+            "source": eff_source,
             "ttl_seconds": ttl
         })),
     )

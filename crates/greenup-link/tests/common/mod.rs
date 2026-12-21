@@ -57,6 +57,8 @@ pub struct TestRigOptions {
     pub auto_pull_tic: bool,
     pub tic_pull_interval_secs: u64,
     pub force_fm1: bool,
+    pub auto_voltage_from_tic: bool,
+    pub tic_phase_order: [u8; 3],
     pub dual_port: bool,
     pub auto_dual_port: bool,
     pub sniffer_mode: bool,
@@ -82,6 +84,8 @@ impl Default for TestRigOptions {
             auto_pull_tic: false,
             tic_pull_interval_secs: greenup_link::config::DEFAULT_TIC_PULL_INTERVAL_SECS,
             force_fm1: true,
+            auto_voltage_from_tic: true,
+            tic_phase_order: greenup_link::config::DEFAULT_TIC_PHASE_ORDER,
             dual_port: false,
             auto_dual_port: false,
             sniffer_mode: false,
@@ -180,6 +184,8 @@ impl TestRig {
         p1.set_custom_firmware_enabled(link_custom_fw);
         p1.set_tic_pull_interval_secs(opts.tic_pull_interval_secs);
         p1.set_force_fm1(opts.force_fm1);
+        p1.set_auto_voltage_from_tic(opts.auto_voltage_from_tic);
+        p1.set_tic_phase_order(opts.tic_phase_order);
         p1.start_driver_watcher();
 
         let mut worker_handles = vec![worker1_handle];
@@ -218,6 +224,8 @@ impl TestRig {
                 p2.set_custom_firmware_enabled(link_custom_fw);
                 p2.set_tic_pull_interval_secs(opts.tic_pull_interval_secs);
                 p2.set_force_fm1(opts.force_fm1);
+                p2.set_auto_voltage_from_tic(opts.auto_voltage_from_tic);
+                p2.set_tic_phase_order(opts.tic_phase_order);
                 p2.start_driver_watcher();
                 driver2 = Some(d2);
                 p2_state = Some(p2);
@@ -238,6 +246,8 @@ impl TestRig {
         let mut handles = Vec::new();
         station.set_tic_pull_interval_secs(opts.tic_pull_interval_secs);
         station.set_force_fm1(opts.force_fm1);
+        station.set_auto_voltage_from_tic(opts.auto_voltage_from_tic);
+        station.set_tic_phase_order(opts.tic_phase_order);
         if link_custom_fw && opts.auto_pull_tic {
             greenup_link::custom_ext::spawn_tic_info_poller(station.clone());
         }

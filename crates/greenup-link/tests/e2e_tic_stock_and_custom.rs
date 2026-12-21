@@ -341,3 +341,150 @@ async fn test_e2e_custom_auto_pull_tic_uses_configured_interval() {
 
     rig.shutdown();
 }
+
+#[tokio::test]
+async fn test_e2e_three_phase_tic_auto_voltage_and_external_override() {
+    let mut opts = TestRigOptions::custom("058002"); // 3-phase 22kW
+    opts.auto_pull_tic = true;
+    opts.tic_pull_interval_secs = 2;
+    opts.auto_voltage_from_tic = true;
+
+    let mut rig = TestRig::start(opts).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    // 1. Inject asymmetric Standard 3-phase Linky TIC voltages
+    rig.trigger_p1(UserEvent::TicGrid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        is_hc: true,
+        pref_kva: 18,
+        urms: [231, 232, 229],
+        irms: [6, 4, 2],
+        irms1: 6,
+        sinsts: [1386, 928, 458],
+        ..Default::default()
+    }))
+    .await;
+
+    // 2. auto_pull_tic populates URMS1..3 -> voltage_source becomes "tic"
+    let snap = rig
+        .wait_snapshot(
+            Duration::from_secs(6),
+            "TIC auto-voltage [231, 232, 229] active",
+            |s| {
+                let m = &s.connectors[0].meter;
+                m.voltage_source == "tic" && m.voltages_v == [231.0, 232.0, 229.0]
+            },
+        )
+        .await;
+    assert_eq!(
+        snap.connectors[0].meter.voltage_sources,
+        ["tic", "tic", "tic"]
+    );
+
+    // 3. Start 3-phase charging and verify active power matches U1*I1 + U2*I2 + U3*I3
+    rig.trigger_p1(UserEvent::Plug).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
+    rig.trigger_p1(UserEvent::Charge).await;
+    rig.wait_connector_charging(1, Duration::from_secs(8)).await;
+
+    let charging = rig
+        .wait_snapshot(Duration::from_secs(6), "3-phase currents active", |s| {
+            let c = &s.connectors[0].meter.currents_a;
+            c[0] > 1.0 && c[1] > 1.0 && c[2] > 1.0
+        })
+        .await;
+    let m = &charging.connectors[0].meter;
+    let expected_w = 231.0 * m.currents_a[0] + 232.0 * m.currents_a[1] + 229.0 * m.currents_a[2];
+    assert!(
+        (m.power_w - expected_w).abs() < 2.0,
+        "Expected P ≈ {:.1} W (U1*I1+U2*I2+U3*I3), got {:.1} W",
+        expected_w,
+        m.power_w
+    );
+
+    // 4. REST external override on L1 takes priority over TIC while L2/L3 remain "tic"
+    let ov_res = rig
+        .http_post_json(
+            "/api/voltage",
+            r#"{"voltage_l1": 240.0, "ttl_seconds": 60}"#,
+            &[],
+        )
+        .await;
+    assert_eq!(ov_res.status, 200);
+    let ov_snap = rig.snapshot();
+    assert_eq!(
+        ov_snap.connectors[0].meter.voltages_v,
+        [240.0, 232.0, 229.0]
+    );
+    assert_eq!(
+        ov_snap.connectors[0].meter.voltage_sources,
+        ["external", "tic", "tic"]
+    );
+    assert_eq!(ov_snap.connectors[0].meter.voltage_source, "external");
+
+    // 5. Clearing external L1 (ttl_seconds: 0) falls back immediately to fresh TIC URMS1 (231.0V)
+    let clr_res = rig
+        .http_post_json(
+            "/api/voltage",
+            r#"{"voltage_l1": 230.0, "ttl_seconds": 0}"#,
+            &[],
+        )
+        .await;
+    assert_eq!(clr_res.status, 200);
+    let clr_snap = rig.snapshot();
+    assert_eq!(
+        clr_snap.connectors[0].meter.voltages_v,
+        [231.0, 232.0, 229.0]
+    );
+    assert_eq!(
+        clr_snap.connectors[0].meter.voltage_sources,
+        ["tic", "tic", "tic"]
+    );
+    assert_eq!(clr_snap.connectors[0].meter.voltage_source, "tic");
+
+    rig.trigger_p1(UserEvent::Unplug).await;
+    rig.shutdown();
+}
+
+#[tokio::test]
+async fn test_e2e_three_phase_tic_phase_order_remapping() {
+    let mut opts_tri = TestRigOptions::custom("058002");
+    opts_tri.auto_pull_tic = true;
+    opts_tri.tic_pull_interval_secs = 2;
+    opts_tri.auto_voltage_from_tic = true;
+    opts_tri.tic_phase_order = [2, 3, 1]; // station L1->URMS2, L2->URMS3, L3->URMS1
+
+    let mut rig_tri = TestRig::start(opts_tri).await;
+    rig_tri.wait_ready(Duration::from_secs(10)).await;
+
+    rig_tri
+        .trigger_p1(UserEvent::TicGrid(TicGridInput {
+            feed_mode: TicFeedMode::Standard9600,
+            is_hc: true,
+            pref_kva: 18,
+            urms: [226, 238, 231],
+            irms: [6, 4, 2],
+            irms1: 6,
+            sinsts: [1356, 952, 462],
+            ..Default::default()
+        }))
+        .await;
+
+    let snap = rig_tri
+        .wait_snapshot(
+            Duration::from_secs(6),
+            "remapped TIC voltages [238, 231, 226]",
+            |s| {
+                let m = &s.connectors[0].meter;
+                m.voltage_source == "tic" && m.voltages_v == [238.0, 231.0, 226.0]
+            },
+        )
+        .await;
+    assert_eq!(
+        snap.connectors[0].meter.voltage_sources,
+        ["tic", "tic", "tic"]
+    );
+
+    rig_tri.shutdown();
+}

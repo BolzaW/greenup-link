@@ -62,6 +62,7 @@
   "telemetry": {
     "voltage": "Voltage",
     "voltage_external_tooltip": "Grid voltage measured by external source (Home Assistant, smart meter, etc.)",
+    "voltage_tic_tooltip": "Grid voltage measured by Linky TIC (URMS)",
     "voltage_default_tooltip": "Default theoretical grid voltage (230 V)",
     "current": "Current",
     "current_tooltip": "Current measured by the charging station (serial port)",

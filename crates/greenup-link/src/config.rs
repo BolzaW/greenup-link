@@ -90,6 +90,49 @@ impl Default for SerialConfig {
 }
 
 pub const DEFAULT_TIC_PULL_INTERVAL_SECS: u64 = 10;
+pub const DEFAULT_TIC_PHASE_ORDER: [u8; 3] = [1, 2, 3];
+
+/// Parses `[station] tic_phase_order` from TOML.
+/// Accepts either:
+/// - a 3-element permutation of `[1, 2, 3]` (e.g. `[2, 3, 1]`: station L1->URMS2, L2->URMS3, L3->URMS1)
+/// - a 1-element array `[p]` with `p` in `1..=3` (convenient for single-phase stations wired on L2 or L3;
+///   remaining phases are filled in ascending order).
+pub fn parse_tic_phase_order(raw: &str) -> Option<[u8; 3]> {
+    let trimmed = raw.trim();
+    let inner = trimmed.strip_prefix('[')?.strip_suffix(']')?.trim();
+    if inner.is_empty() {
+        return None;
+    }
+    let parts: Vec<u8> = inner
+        .split(',')
+        .map(|s| s.trim().parse::<u8>().ok())
+        .collect::<Option<Vec<u8>>>()?;
+
+    match parts.as_slice() {
+        [p1] if (1..=3).contains(p1) => {
+            let mut order = [*p1, 0, 0];
+            let mut idx = 1;
+            for candidate in 1..=3 {
+                if candidate != *p1 {
+                    order[idx] = candidate;
+                    idx += 1;
+                }
+            }
+            Some(order)
+        }
+        [p1, p2, p3]
+            if (1..=3).contains(p1)
+                && (1..=3).contains(p2)
+                && (1..=3).contains(p3)
+                && p1 != p2
+                && p1 != p3
+                && p2 != p3 =>
+        {
+            Some([*p1, *p2, *p3])
+        }
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct StationConfig {
@@ -100,6 +143,8 @@ pub struct StationConfig {
     pub auto_pull_tic: bool,
     pub tic_pull_interval_secs: u64,
     pub force_fm1: bool,
+    pub auto_voltage_from_tic: bool,
+    pub tic_phase_order: [u8; 3],
 }
 
 impl Default for StationConfig {
@@ -112,6 +157,8 @@ impl Default for StationConfig {
             auto_pull_tic: false,
             tic_pull_interval_secs: DEFAULT_TIC_PULL_INTERVAL_SECS,
             force_fm1: true,
+            auto_voltage_from_tic: true,
+            tic_phase_order: DEFAULT_TIC_PHASE_ORDER,
         }
     }
 }
@@ -375,6 +422,21 @@ impl AppConfig {
                             "false" | "0" | "no" => config.station.force_fm1 = false,
                             _ => {}
                         },
+                        "auto_voltage_from_tic" => match val.trim().to_lowercase().as_str() {
+                            "true" | "1" | "yes" => config.station.auto_voltage_from_tic = true,
+                            "false" | "0" | "no" => config.station.auto_voltage_from_tic = false,
+                            _ => {}
+                        },
+                        "tic_phase_order" => match parse_tic_phase_order(&val) {
+                            Some(order) => config.station.tic_phase_order = order,
+                            None => logger::warn(
+                                "CONFIG",
+                                &format!(
+                                    "Invalid tic_phase_order '{}' (expected permutation of [1, 2, 3] or single [p] in 1..=3); keeping default [1, 2, 3]",
+                                    val
+                                ),
+                            ),
+                        },
                         _ => logger::warn(
                             "CONFIG",
                             &format!("Unknown key '{}' in section [station]", key),
@@ -498,6 +560,11 @@ mod tests {
             DEFAULT_TIC_PULL_INTERVAL_SECS
         );
         assert!(cfg.station.force_fm1, "Default force_fm1 should be true");
+        assert!(
+            cfg.station.auto_voltage_from_tic,
+            "Default auto_voltage_from_tic should be true"
+        );
+        assert_eq!(cfg.station.tic_phase_order, DEFAULT_TIC_PHASE_ORDER);
         assert_eq!(cfg.storage.log_dir, "logs");
         assert_eq!(cfg.storage.sessions_dir, "sessions");
         assert_eq!(cfg.storage.max_sessions, DEFAULT_MAX_SESSIONS);
@@ -509,6 +576,53 @@ mod tests {
             cfg.mqtt.ha_discovery,
             "Default mqtt.ha_discovery should be true"
         );
+    }
+
+    #[test]
+    fn test_tic_phase_order_parsing() {
+        assert_eq!(
+            AppConfig::parse_toml(
+                r#"
+                [station]
+                tic_phase_order = [2, 3, 1]
+                "#
+            )
+            .station
+            .tic_phase_order,
+            [2, 3, 1]
+        );
+        assert_eq!(
+            AppConfig::parse_toml(
+                r#"
+                [station]
+                tic_phase_order = [2]
+                "#
+            )
+            .station
+            .tic_phase_order,
+            [2, 1, 3]
+        );
+        assert_eq!(
+            AppConfig::parse_toml(
+                r#"
+                [station]
+                tic_phase_order = [3]
+                "#
+            )
+            .station
+            .tic_phase_order,
+            [3, 1, 2]
+        );
+        // Invalid values fall back to default [1, 2, 3]
+        for bad in ["[1, 1, 2]", "[1, 4, 3]", "[1, 2]", "[]", "invalid"] {
+            let cfg = AppConfig::parse_toml(&format!("[station]\ntic_phase_order = {}", bad));
+            assert_eq!(
+                cfg.station.tic_phase_order,
+                [1, 2, 3],
+                "invalid '{}' should fall back to default",
+                bad
+            );
+        }
     }
 
     #[test]

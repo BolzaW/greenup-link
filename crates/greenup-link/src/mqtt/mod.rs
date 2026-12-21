@@ -34,7 +34,7 @@ pub enum MqttCommand {
     },
     SetVoltage {
         side: Option<u8>,
-        voltage: f32,
+        phases: [Option<f32>; 3],
         ttl_seconds: Option<u64>,
     },
     SetTicMode {

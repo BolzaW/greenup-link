@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use greenup_driver::{logger, AtmegaRawState};
-use greenup_protocol::custom::{CustomCommand, CustomFirmwareSpec, TicFrameMode, TicOperatingMode};
+use greenup_protocol::custom::{
+    CustomCommand, CustomFirmwareSpec, TicFrameMode, TicInfoData, TicOperatingMode, TicValue,
+};
 use greenup_protocol::{Command, MAX_CURRENT_AMPS};
 
 use crate::station::{AppState, StationManager};
@@ -89,6 +91,36 @@ pub fn queue_custom_init_queries(state: &AppState) -> bool {
     true
 }
 
+/// Extracts valid `URMS1`, `URMS2`, `URMS3` phase voltages (100..=300 V) from a `TICInfo` frame.
+pub fn extract_urms_voltages(tic_info: &TicInfoData) -> [Option<f32>; 3] {
+    let parse_key = |key: &str| -> Option<f32> {
+        let v = match tic_info.fields.get(key)? {
+            TicValue::Int(i) => *i as f32,
+            TicValue::Float(f) => *f as f32,
+            TicValue::Text(_) => return None,
+        };
+        if v.is_finite()
+            && (crate::telemetry::MIN_VALID_VOLTAGE_V..=crate::telemetry::MAX_VALID_VOLTAGE_V)
+                .contains(&v)
+        {
+            Some(v)
+        } else {
+            None
+        }
+    };
+    [parse_key("URMS1"), parse_key("URMS2"), parse_key("URMS3")]
+}
+
+/// Remaps raw Linky TIC voltages `[URMS1, URMS2, URMS3]` onto station phases `[L1, L2, L3]`
+/// according to `order` (1-based values in `1..=3`, default `[1, 2, 3]`).
+pub fn map_tic_voltages_with_order(raw_urms: [Option<f32>; 3], order: [u8; 3]) -> [Option<f32>; 3] {
+    [
+        raw_urms[(order[0].clamp(1, 3) - 1) as usize],
+        raw_urms[(order[1].clamp(1, 3) - 1) as usize],
+        raw_urms[(order[2].clamp(1, 3) - 1) as usize],
+    ]
+}
+
 /// Synchronizes `CustomRawState` fields into `BoardInfo` and `Telemetry`
 /// only when custom firmware support is active.
 pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
@@ -105,12 +137,17 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
         }
     }
 
+    let tic_voltage_ttl_secs = state.tic_pull_interval_secs().saturating_mul(3).max(60);
+    let tic_phase_order = state.tic_phase_order();
+
     if let Ok(mut tel) = state.telemetry.lock() {
+        tel.tic_phase_order = tic_phase_order;
         if let Some(mode) = custom.tic_mode {
             tel.custom_tic_mode = Some(mode);
         }
         if let Some(ref tic_info) = custom.tic_info {
-            if custom.tic_info_updates_count != tel.last_tic_info_seq {
+            let is_new_tic_info = custom.tic_info_updates_count != tel.last_tic_info_seq;
+            if is_new_tic_info {
                 tel.last_tic_info_seq = custom.tic_info_updates_count;
                 tel.last_tic_info_at = Some(std::time::Instant::now());
             }
@@ -118,18 +155,32 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
                 TicFrameMode::Standard => {
                     tel.tic_mode = "9600".to_string();
                     tel.tic_active = true;
+                    if is_new_tic_info {
+                        let raw_urms = extract_urms_voltages(tic_info);
+                        let mapped_urms = map_tic_voltages_with_order(raw_urms, tic_phase_order);
+                        tel.set_tic_voltages(mapped_urms, tic_voltage_ttl_secs);
+                    }
                 }
                 TicFrameMode::Historic => {
                     tel.tic_mode = "1200".to_string();
                     tel.tic_active = true;
+                    if is_new_tic_info {
+                        tel.clear_tic_voltages();
+                    }
                 }
                 TicFrameMode::None => {
                     tel.tic_mode = "0".to_string();
                     tel.tic_active = false;
+                    if is_new_tic_info {
+                        tel.clear_tic_voltages();
+                    }
                 }
                 TicFrameMode::Other(_) => {
                     tel.tic_mode = "0".to_string();
                     tel.tic_active = false;
+                    if is_new_tic_info {
+                        tel.clear_tic_voltages();
+                    }
                 }
             }
             tel.custom_tic_info = Some(tic_info.clone());
@@ -624,5 +675,104 @@ mod tests {
             rx.try_recv().unwrap(),
             Command::Custom(CustomCommand::GetTicInfo)
         );
+    }
+
+    #[tokio::test]
+    async fn test_sync_tic_info_populates_and_clears_urms_voltages() {
+        let (tx, _rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+        state.driver.update_usb(|u| {
+            u.status = SerialStatus::UsbConnected;
+        });
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("Reference:058002")); // 3-phase
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&parse_line(
+                "TICInfo:STANDARD;URMS1:231;URMS2:229;URMS3:233;PREF:12",
+            ));
+        });
+        state.sync_from_driver();
+
+        {
+            let tel = state.telemetry.lock().unwrap();
+            assert!(tel.is_three_phase);
+            assert_eq!(tel.voltages, [231.0, 229.0, 233.0]);
+            assert_eq!(tel.voltage_sources, ["tic", "tic", "tic"]);
+            assert_eq!(tel.voltage_source, "tic");
+            assert!(tel.voltage_ttl_remaining_s.is_some());
+        }
+
+        // Duplicate sync without a new TICInfo frame must NOT refresh TTL
+        let old_ts = std::time::Instant::now() - Duration::from_secs(10);
+        {
+            let mut tel = state.telemetry.lock().unwrap();
+            tel.tic_voltages[0].as_mut().unwrap().received_at = old_ts;
+        }
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("State:A"));
+        });
+        state.sync_from_driver();
+        {
+            let tel = state.telemetry.lock().unwrap();
+            assert!(
+                tel.tic_voltages[0].as_ref().unwrap().received_at.elapsed()
+                    >= Duration::from_secs(10)
+            );
+        }
+
+        // Switching to Historic or AUCUN clears TIC voltages back to default 230.0V
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("TICInfo:AUCUN"));
+        });
+        state.sync_from_driver();
+        {
+            let tel = state.telemetry.lock().unwrap();
+            assert_eq!(tel.voltages, [230.0, 230.0, 230.0]);
+            assert_eq!(tel.voltage_source, "default");
+            assert_eq!(tel.voltage_ttl_remaining_s, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_tic_phase_order_remapping_mono_and_tri() {
+        // 1. Single-phase station wired on house L2 (tic_phase_order = [2] -> [2, 1, 3])
+        let (tx, _rx) = tokio::sync::mpsc::channel(16);
+        let mono = Arc::new(AppState::new(tx));
+        mono.set_custom_firmware_enabled(true);
+        mono.set_tic_phase_order([2, 1, 3]);
+        mono.driver
+            .update_usb(|u| u.status = SerialStatus::UsbConnected);
+        mono.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("Reference:058001")); // 1-phase
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&parse_line(
+                "TICInfo:STANDARD;URMS1:226;URMS2:238;URMS3:231;PREF:12",
+            ));
+        });
+        mono.sync_from_driver();
+        let conn_mono = mono.to_connector_data();
+        assert_eq!(conn_mono.meter.voltage_v, 238.0);
+        assert_eq!(conn_mono.meter.voltages_v, [238.0, 0.0, 0.0]);
+        assert_eq!(conn_mono.meter.voltage_source, "tic");
+
+        // 2. Three-phase station with rotated phases [2, 3, 1]
+        let (tx2, _rx2) = tokio::sync::mpsc::channel(16);
+        let tri = Arc::new(AppState::new(tx2));
+        tri.set_custom_firmware_enabled(true);
+        tri.set_tic_phase_order([2, 3, 1]);
+        tri.driver
+            .update_usb(|u| u.status = SerialStatus::UsbConnected);
+        tri.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("Reference:058002")); // 3-phase
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.90"));
+            raw.apply_event(&parse_line(
+                "TICInfo:STANDARD;URMS1:226;URMS2:238;URMS3:231;PREF:18",
+            ));
+        });
+        tri.sync_from_driver();
+        let conn_tri = tri.to_connector_data();
+        assert_eq!(conn_tri.meter.voltages_v, [238.0, 231.0, 226.0]);
+        assert_eq!(conn_tri.meter.voltage_sources, ["tic", "tic", "tic"]);
     }
 }

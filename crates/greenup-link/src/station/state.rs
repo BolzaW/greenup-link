@@ -1,5 +1,5 @@
 use std::sync::{
-    atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering},
     Arc, Mutex,
 };
 use tokio::sync::mpsc;
@@ -28,6 +28,23 @@ pub(super) struct SyncCursor {
     last_lifetime_energy_persisted_at: Option<std::time::Instant>,
 }
 
+fn pack_phase_order(order: [u8; 3]) -> u32 {
+    (order[0] as u32) | ((order[1] as u32) << 8) | ((order[2] as u32) << 16)
+}
+
+fn unpack_phase_order(packed: u32) -> [u8; 3] {
+    let o = [
+        (packed & 0xFF) as u8,
+        ((packed >> 8) & 0xFF) as u8,
+        ((packed >> 16) & 0xFF) as u8,
+    ];
+    if (1..=3).contains(&o[0]) && (1..=3).contains(&o[1]) && (1..=3).contains(&o[2]) {
+        o
+    } else {
+        crate::config::DEFAULT_TIC_PHASE_ORDER
+    }
+}
+
 /// High-level supervisor state for a single charge point (Side 1 or Side 2).
 /// Wraps a low-level [`SharedDriver`] and maintains the interpreted domain model.
 pub struct AppState {
@@ -48,6 +65,12 @@ pub struct AppState {
     /// Configuration flag from `[station] force_fm1` (default `true`).
     /// When `false`, disables automatic `FM:1` enforcement on `FM:4/5/6` for debugging.
     pub force_fm1: AtomicBool,
+    /// Configuration flag from `[station] auto_voltage_from_tic` (default `true`).
+    /// When `true`, fresh Linky TIC `URMS1..3` voltages are used automatically whenever
+    /// no external voltage override is active.
+    pub auto_voltage_from_tic: AtomicBool,
+    /// Packed phase mapping `[L1, L2, L3] -> URMS{1..3}` from `[station] tic_phase_order`.
+    tic_phase_order: AtomicU32,
     /// High-level interpreted telemetry (power, energy, IEC/OCPP state, external voltage).
     pub telemetry: Mutex<Telemetry>,
     /// High-level board metadata and hardware capabilities deduced from `Reference:`.
@@ -149,6 +172,10 @@ impl AppState {
             custom_firmware_enabled: AtomicBool::new(false),
             tic_pull_interval_secs: AtomicU64::new(crate::config::DEFAULT_TIC_PULL_INTERVAL_SECS),
             force_fm1: AtomicBool::new(true),
+            auto_voltage_from_tic: AtomicBool::new(true),
+            tic_phase_order: AtomicU32::new(pack_phase_order(
+                crate::config::DEFAULT_TIC_PHASE_ORDER,
+            )),
             telemetry: Mutex::new(tel),
             info: Mutex::new(info),
             serial_tx,
@@ -202,7 +229,7 @@ impl AppState {
             let side = self.side();
 
             // 2. Update BoardInfo & HardwareCapabilities from Reference
-            {
+            let is_three_phase = {
                 let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
                 info.side = Some(side);
                 if let Some(ref v) = raw.software_version {
@@ -248,7 +275,8 @@ impl AppState {
                     &info.hardware_version,
                     &info.reference,
                 );
-            }
+                info.capabilities.as_ref().is_some_and(|c| c.phases == 3)
+            };
             if let Some(ref v) = raw.software_version {
                 crate::custom_ext::handle_software_version(self, v);
             }
@@ -260,6 +288,9 @@ impl AppState {
             {
                 let mut tel = self.telemetry.lock().unwrap_or_else(|e| e.into_inner());
                 tel.side = side;
+                tel.is_three_phase = is_three_phase;
+                tel.auto_voltage_from_tic = self.auto_voltage_from_tic();
+                tel.tic_phase_order = self.tic_phase_order();
                 tel.serial.sniffer_mode = usb.sniffer_mode;
                 self.sniffer_mode.store(usb.sniffer_mode, Ordering::Relaxed);
 
@@ -273,7 +304,7 @@ impl AppState {
                     && usb.status == SerialStatus::UsbConnected
                     && tel.voltage == 0.0
                 {
-                    tel.voltage = 230.0;
+                    tel.evaluate_voltage();
                 }
 
                 // Check 60s State:A grace period timeout
@@ -378,6 +409,7 @@ impl AppState {
                             }
                             tel.iec_state = None;
                             tel.voltage = 0.0;
+                            tel.voltages = [0.0, 0.0, 0.0];
                             tel.current = 0.0;
                             tel.current_l1 = 0.0;
                             tel.current_l2 = 0.0;
@@ -486,7 +518,8 @@ impl AppState {
                         tel.current_l1 = l1;
                         tel.current_l2 = l2;
                         tel.current_l3 = l3;
-                        tel.power = tel.voltage * (l1 + l2 + l3);
+                        tel.power =
+                            tel.voltages[0] * l1 + tel.voltages[1] * l2 + tel.voltages[2] * l3;
                         let now = std::time::Instant::now();
                         if let Some(last_time) = tel.last_power_update {
                             let elapsed_hours = last_time.elapsed().as_secs_f32() / 3600.0;
@@ -759,6 +792,35 @@ impl AppState {
     /// Returns `true` if automatic `FM:1` enforcement is enabled (default `true`).
     pub fn force_fm1(&self) -> bool {
         self.force_fm1.load(Ordering::Relaxed)
+    }
+
+    /// Configures automatic voltage updates from fresh Linky TIC `URMS1..3` telemetry.
+    pub fn set_auto_voltage_from_tic(&self, enabled: bool) {
+        self.auto_voltage_from_tic.store(enabled, Ordering::Relaxed);
+        if let Ok(mut tel) = self.telemetry.lock() {
+            tel.auto_voltage_from_tic = enabled;
+            tel.evaluate_voltage();
+            tel.recalculate_charging_power();
+        }
+    }
+
+    /// Returns `true` if automatic TIC `URMS1..3` voltage usage is enabled (default `true`).
+    pub fn auto_voltage_from_tic(&self) -> bool {
+        self.auto_voltage_from_tic.load(Ordering::Relaxed)
+    }
+
+    /// Configures the mapping from station phases `[L1, L2, L3]` to Linky TIC phases `URMS1..3`.
+    pub fn set_tic_phase_order(&self, order: [u8; 3]) {
+        self.tic_phase_order
+            .store(pack_phase_order(order), Ordering::Relaxed);
+        if let Ok(mut tel) = self.telemetry.lock() {
+            tel.tic_phase_order = order;
+        }
+    }
+
+    /// Returns the configured mapping from station phases `[L1, L2, L3]` to Linky TIC phases `URMS1..3`.
+    pub fn tic_phase_order(&self) -> [u8; 3] {
+        unpack_phase_order(self.tic_phase_order.load(Ordering::Relaxed))
     }
 
     /// Returns `true` if an active TIC interface has been detected (baudrate `"1200"` or `"9600"`).
