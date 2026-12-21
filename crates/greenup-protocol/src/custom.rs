@@ -108,8 +108,8 @@ impl fmt::Display for TicOperatingMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TicFrameMode {
-    Aucun,
-    Historique,
+    None,
+    Historic,
     Standard,
     Other(String),
 }
@@ -124,7 +124,7 @@ pub enum TicValue {
 }
 
 /// Adaptable high-level representation of `TICInfo:` telemetry, compatible with
-/// single-phase / three-phase and Historique / Standard Linky modes without `null` bloat.
+/// single-phase / three-phase and Historic / Standard Linky modes without `null` bloat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TicInfoData {
     pub mode: TicFrameMode,
@@ -147,8 +147,8 @@ impl TicInfoData {
         let mut parts = trimmed.split(';');
         let mode_raw = parts.next()?.trim();
         let mode = match mode_raw.to_ascii_uppercase().as_str() {
-            "AUCUN" => TicFrameMode::Aucun,
-            "HISTORIQUE" => TicFrameMode::Historique,
+            "AUCUN" => TicFrameMode::None,
+            "HISTORIQUE" => TicFrameMode::Historic,
             "STANDARD" => TicFrameMode::Standard,
             other => TicFrameMode::Other(other.to_string()),
         };
@@ -224,7 +224,9 @@ impl CustomCommand {
             return Err(CustomCommandError::FloatCurrentOutOfRange(amps));
         }
         let tenths_f = (amps * 10.0).round();
-        if tenths_f < (MIN_CURRENT_AMPS as f32 * 10.0) || tenths_f > (MAX_CURRENT_AMPS as f32 * 10.0) {
+        if tenths_f < (MIN_CURRENT_AMPS as f32 * 10.0)
+            || tenths_f > (MAX_CURRENT_AMPS as f32 * 10.0)
+        {
             return Err(CustomCommandError::FloatCurrentOutOfRange(amps));
         }
         Ok(Self::SetFloatCurrentLimit(tenths_f as u16))
@@ -292,10 +294,10 @@ pub fn parse_custom_line(trimmed: &str) -> Option<CustomEvent> {
         if v.eq_ignore_ascii_case("NOK") {
             return Some(CustomEvent::TicModeError);
         }
-        if let Ok(code) = v.parse::<u8>() {
-            if let Some(mode) = TicOperatingMode::from_code(code) {
-                return Some(CustomEvent::TicMode(mode));
-            }
+        if let Ok(code) = v.parse::<u8>()
+            && let Some(mode) = TicOperatingMode::from_code(code)
+        {
+            return Some(CustomEvent::TicMode(mode));
         }
         return None;
     }
@@ -306,10 +308,10 @@ pub fn parse_custom_line(trimmed: &str) -> Option<CustomEvent> {
         let v = val.trim();
         if v.contains('.') || v.contains(',') {
             let normalized = v.replace(',', ".");
-            if let Ok(amps) = normalized.parse::<f32>() {
-                if amps.is_finite() {
-                    return Some(CustomEvent::FloatLimitAmps(amps));
-                }
+            if let Ok(amps) = normalized.parse::<f32>()
+                && amps.is_finite()
+            {
+                return Some(CustomEvent::FloatLimitAmps(amps));
             }
         }
     }
@@ -322,7 +324,8 @@ mod tests {
 
     #[test]
     fn detects_custom_firmware_versions_only() {
-        let spec = CustomFirmwareSpec::from_version("V00.11.90").expect("V00.11.90 should be custom");
+        let spec =
+            CustomFirmwareSpec::from_version("V00.11.90").expect("V00.11.90 should be custom");
         assert_eq!(spec.version, "V00.11.90");
         assert!(spec.has_16bit_pwm_6a);
         assert!(spec.has_tic_control);
@@ -340,7 +343,10 @@ mod tests {
             let mode = TicOperatingMode::from_code(code).unwrap();
             assert_eq!(mode.code(), code);
             assert_eq!(TicOperatingMode::from_str_loose(mode.as_str()), Some(mode));
-            assert_eq!(TicOperatingMode::from_str_loose(&code.to_string()), Some(mode));
+            assert_eq!(
+                TicOperatingMode::from_str_loose(&code.to_string()),
+                Some(mode)
+            );
         }
         assert!(TicOperatingMode::from_code(5).is_none());
         assert!(TicOperatingMode::from_str_loose("invalid").is_none());
@@ -356,15 +362,21 @@ mod tests {
         );
         assert_eq!(CustomCommand::GetTicInfo.as_frame(), "TICInfo?");
         assert_eq!(
-            CustomCommand::set_float_current_limit(8.7).unwrap().as_frame(),
+            CustomCommand::set_float_current_limit(8.7)
+                .unwrap()
+                .as_frame(),
             "CC:08.7"
         );
         assert_eq!(
-            CustomCommand::set_float_current_limit(25.6).unwrap().as_frame(),
+            CustomCommand::set_float_current_limit(25.6)
+                .unwrap()
+                .as_frame(),
             "CC:25.6"
         );
         assert_eq!(
-            CustomCommand::set_float_current_limit(6.0).unwrap().as_frame(),
+            CustomCommand::set_float_current_limit(6.0)
+                .unwrap()
+                .as_frame(),
             "CC:06"
         );
         assert!(CustomCommand::set_float_current_limit(5.9).is_err());
@@ -375,7 +387,9 @@ mod tests {
     fn parses_custom_events_and_tic_info_variants() {
         assert_eq!(
             parse_custom_line("About:Custom FW patch V00.11.90 | BolzaW"),
-            Some(CustomEvent::About("Custom FW patch V00.11.90 | BolzaW".to_string()))
+            Some(CustomEvent::About(
+                "Custom FW patch V00.11.90 | BolzaW".to_string()
+            ))
         );
         assert_eq!(
             parse_custom_line("TICMode:4"),
@@ -396,7 +410,7 @@ mod tests {
             Some(CustomEvent::TicInfo(d)) => d,
             other => panic!("unexpected: {:?}", other),
         };
-        assert_eq!(aucun.mode, TicFrameMode::Aucun);
+        assert_eq!(aucun.mode, TicFrameMode::None);
         assert!(aucun.fields.is_empty());
 
         // STANDARD mono
@@ -424,7 +438,7 @@ mod tests {
             Some(CustomEvent::TicInfo(d)) => d,
             other => panic!("unexpected: {:?}", other),
         };
-        assert_eq!(hist_tri.mode, TicFrameMode::Historique);
+        assert_eq!(hist_tri.mode, TicFrameMode::Historic);
         assert_eq!(hist_tri.fields.get("IINST2"), Some(&TicValue::Int(3)));
         assert_eq!(
             hist_tri.fields.get("PTEC"),

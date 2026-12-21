@@ -136,7 +136,7 @@ function updateVisuals(greenup_state, isChargeComplete, iec_state, error_code, s
     }
     // 4. Legrand State B (Type 2) or F (Schuko / Domestic): Vehicle connected, waiting for station authorization
     else if (greenup_state === 'B' || greenup_state === 'F') {
-        stateLabel = (t('state.connected_waiting_station') || (t('state.connected') + " — Waiting for station")) + " (" + greenup_state + ")";
+        stateLabel = t('state.connected_waiting_station', t('state.connected') + " — Waiting for station") + " (" + greenup_state + ")";
 
         // Solid blue cable (connected)
         if (animWire1) { animWire1.classList.remove('opacity-0'); animWire1.classList.remove('anim-flow'); animWire1.setAttribute('stroke', '#38bdf8'); }
@@ -155,7 +155,7 @@ function updateVisuals(greenup_state, isChargeComplete, iec_state, error_code, s
     }
     // 5. Legrand State C: Station authorized and ready, waiting for EV to request charge
     else if (greenup_state === 'C') {
-        stateLabel = (t('state.connected_waiting_car') || (t('state.connected') + " — Waiting for vehicle")) + " (C)";
+        stateLabel = t('state.connected_waiting_car', t('state.connected') + " — Waiting for vehicle") + " (C)";
 
         // Solid blue cable (connected)
         if (animWire1) { animWire1.classList.remove('opacity-0'); animWire1.classList.remove('anim-flow'); animWire1.setAttribute('stroke', '#38bdf8'); }

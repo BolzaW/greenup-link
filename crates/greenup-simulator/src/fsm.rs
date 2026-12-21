@@ -340,10 +340,13 @@ impl BoardState {
             if self.tic.enabled && self.tic.frame_seen && !self.tic.tic_is_hc && !self.aux_relay {
                 return false;
             }
-            return self.sb && (self.now_ms.saturating_sub(self.deferred_ref_ms) >= 4500 || self.state != 'B');
+            return self.sb
+                && (self.now_ms.saturating_sub(self.deferred_ref_ms) >= 4500 || self.state != 'B');
         }
         if self.charge_authorized_fm2 && !self.onoff_contact_mode {
-            return (self.physics.dry_contact_hc || self.aux_relay || (self.tic.enabled && self.tic.frame_seen && self.tic.tic_is_hc))
+            return (self.physics.dry_contact_hc
+                || self.aux_relay
+                || (self.tic.enabled && self.tic.frame_seen && self.tic.tic_is_hc))
                 && self.dom_charge_auth;
         }
         if !self.charge_authorized_fm2 && self.onoff_contact_mode {
@@ -594,11 +597,9 @@ impl BoardState {
         }
 
         // Deferred start countdown (in FM:1)
-        if self.dec_ms > 0 {
-            if self.now_ms.saturating_sub(self.deferred_ref_ms) >= self.dec_ms {
-                self.dec_ms = 0;
-                out.push("Dec:0".to_string());
-            }
+        if self.dec_ms > 0 && self.now_ms.saturating_sub(self.deferred_ref_ms) >= self.dec_ms {
+            self.dec_ms = 0;
+            out.push("Dec:0".to_string());
         }
 
         // Active charging: CPh, CCI, HP/HC counters, overcurrent 8s protection
@@ -612,7 +613,7 @@ impl BoardState {
                 out.push(cph.to_string());
                 self.cph_logged = true;
             }
-            if self.sec_counter % 60 == 0 {
+            if self.sec_counter.is_multiple_of(60) {
                 self.cph_logged = false;
             }
 
@@ -834,7 +835,9 @@ impl BoardState {
                         out.push("E:0000".to_string());
                         out.push("State:A".to_string());
                     }
-                } else if self.fault_latched && self.now_ms.saturating_sub(self.fault_time_ms) >= 5000 {
+                } else if self.fault_latched
+                    && self.now_ms.saturating_sub(self.fault_time_ms) >= 5000
+                {
                     out.push("State:X".to_string());
                     let mut boot = self.soft_reboot();
                     out.append(&mut boot);
@@ -1327,7 +1330,11 @@ impl BoardState {
             return;
         }
 
-        if !self.physics.dom_plug_present || !self.sb || !self.dom_2pc || !self.is_charge_allowed_dom() {
+        if !self.physics.dom_plug_present
+            || !self.sb
+            || !self.dom_2pc
+            || !self.is_charge_allowed_dom()
+        {
             self.physics.contactor2_closed = false;
             self.physics.measured_currents = [0.0; 3];
             self.dom_charge_cumul_ms += self.now_ms.saturating_sub(self.dom_charge_start_ms);

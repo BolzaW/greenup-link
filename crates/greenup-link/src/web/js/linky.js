@@ -51,7 +51,7 @@ function applyTicCapabilities(hasTic) {
     }
 }
 
-// Linky (TIC) widget rendering. Two animation speeds: Standard (9600) and Historique (1200).
+// Linky (TIC) widget rendering. Two animation speeds: Standard (9600) and Historic (1200).
 
 function updateLinky(ticMode) {
     lastReportedTicMode = ticMode;

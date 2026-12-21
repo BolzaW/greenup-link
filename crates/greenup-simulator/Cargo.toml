@@ -9,8 +9,6 @@ description = "High-fidelity hardware simulator for Legrand Green'Up Premium cha
 [dependencies]
 tokio = { version = "1", features = ["full"] }
 clap = { version = "4", features = ["derive"] }
-greenup-protocol = { path = "../greenup-protocol" }
-chrono = "0.4"
 rand = "0.10"
 
 [target.'cfg(unix)'.dependencies]

@@ -49,10 +49,12 @@ async fn test_e2e_mqtt_discovery_telemetry_inbound_commands_and_reconnect() {
         .await;
     assert!(ha_msg.payload.contains("greenup_e2e"));
 
-    let model_val = broker
-        .wait_for_topic("greenup_e2e/station/model", Duration::from_secs(5))
+    let model_msg = broker
+        .wait_for_publish(Duration::from_secs(5), |m| {
+            m.topic == "greenup_e2e/station/model" && m.payload == "058001"
+        })
         .await;
-    assert_eq!(model_val, "058001");
+    assert_eq!(model_msg.payload, "058001");
 
     // 3. Inbound MQTT commands over TCP: set current 14.5A (custom float) + external voltage 238.5V
     broker.send_publish("greenup_e2e/connector/1/control/setpoint_amps/set", "14.5");

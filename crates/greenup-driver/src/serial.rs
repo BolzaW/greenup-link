@@ -13,13 +13,13 @@ use crate::logger;
 use crate::raw_state::{AtmegaRawState, SerialStatus};
 use crate::state::{DriverHandle, SerialLogFilters, SharedDriver};
 use greenup_protocol::{
-    commands::FunctioningMode,
-    parser::{parse_line, ProtocolEvent},
     Command,
+    commands::FunctioningMode,
+    parser::{ProtocolEvent, parse_line},
 };
 use std::io::{BufRead, BufReader, Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Fixed hardware UART baud rate of the Legrand ATmega2560 power board (115200 bps, 8N1).
@@ -282,11 +282,7 @@ pub fn send_command_sync(
                 } else {
                     logger::warn(
                         "SERIAL",
-                        &format!(
-                            "Command {} timeout, retry: {}",
-                            cmd.as_frame(),
-                            retries
-                        ),
+                        &format!("Command {} timeout, retry: {}", cmd.as_frame(), retries),
                     );
                 }
                 retries -= 1;
@@ -419,8 +415,7 @@ pub fn run_serial_loop_with_options(
             usb.status = SerialStatus::UsbConnecting;
             usb.port = port_name.clone();
             usb.baud_rate = baud_rate;
-            usb.message =
-                "USB port connected, waiting for response from station board".to_string();
+            usb.message = "USB port connected, waiting for response from station board".to_string();
             usb.last_rx_secs_ago = None;
             usb.init_completed = false;
         });
@@ -468,7 +463,10 @@ pub fn run_serial_loop_with_options(
                 }
 
                 let remaining = (MAX_SERIAL_LINE_LEN - byte_buf.len()) as u64;
-                match (&mut reader).take(remaining).read_until(b'\n', &mut byte_buf) {
+                match (&mut reader)
+                    .take(remaining)
+                    .read_until(b'\n', &mut byte_buf)
+                {
                     Ok(n) if n > 0 => {
                         if byte_buf.ends_with(b"\n") {
                             let clean_str = String::from_utf8_lossy(&byte_buf);
@@ -479,14 +477,12 @@ pub fn run_serial_loop_with_options(
                                 }
 
                                 {
-                                    let mut usb = driver_rx
-                                        .usb
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner());
+                                    let mut usb =
+                                        driver_rx.usb.lock().unwrap_or_else(|e| e.into_inner());
                                     if usb.status != SerialStatus::UsbConnected {
                                         usb.status = SerialStatus::UsbConnected;
-                                        usb.message =
-                                            "USB serial link active - Station connected".to_string();
+                                        usb.message = "USB serial link active - Station connected"
+                                            .to_string();
                                         logger::info(
                                             "SERIAL",
                                             &format!(
@@ -611,8 +607,7 @@ pub fn run_serial_loop_with_options(
                 Duration::from_secs(options.watchdog_timeout_secs.saturating_sub(15).max(5));
 
             if elapsed_since_rx >= probe_threshold && elapsed_since_rx < watchdog_timeout {
-                if !driver.sniffer_mode()
-                    && last_watchdog_probe.elapsed() >= Duration::from_secs(7)
+                if !driver.sniffer_mode() && last_watchdog_probe.elapsed() >= Duration::from_secs(7)
                 {
                     last_watchdog_probe = Instant::now();
                     send_command_sync(&mut port, &driver, &internal_rx, &is_running, Command::Ping);
@@ -684,7 +679,10 @@ pub fn run_serial_loop_with_options(
         let _ = reader_thread.join();
         drop(port);
 
-        logger::warn("SERIAL", "Serial session ended. Resuming USB search in 2s...");
+        logger::warn(
+            "SERIAL",
+            "Serial session ended. Resuming USB search in 2s...",
+        );
         if driver.is_shutdown() {
             driver.mark_shutdown_complete();
             break;
@@ -779,7 +777,10 @@ pub fn determine_rx_log_category(line: &str) -> &'static str {
     let mut filters = SerialLogFilters {
         last_cci: *LAST_LOGGED_CCI.lock().unwrap_or_else(|e| e.into_inner()),
         last_cc: *LAST_LOGGED_CC.lock().unwrap_or_else(|e| e.into_inner()),
-        last_cph: LAST_LOGGED_CPH.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        last_cph: LAST_LOGGED_CPH
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone(),
     };
     let cat = determine_rx_log_category_with_filters(line, &mut filters);
     *LAST_LOGGED_CCI.lock().unwrap_or_else(|e| e.into_inner()) = filters.last_cci;
@@ -808,7 +809,10 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
     match &event {
         ProtocolEvent::Ping => {
             if !driver.sniffer_mode() {
-                logger::log("SERIAL", "Hardware ping detected, sending RaspberryPiModeOK");
+                logger::log(
+                    "SERIAL",
+                    "Hardware ping detected, sending RaspberryPiModeOK",
+                );
                 let _ = driver.serial_tx.try_send(Command::RaspberryPiModeOk);
             } else {
                 logger::log(
@@ -898,10 +902,7 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
             logger::debug("SERIAL", &format!("SBF (Front Stop Button) = {}", v));
         }
         ProtocolEvent::EnergyManagementMask(mask) => {
-            logger::debug(
-                "SERIAL",
-                &format!("EM (Energy Management Mask) = {}", mask),
-            );
+            logger::debug("SERIAL", &format!("EM (Energy Management Mask) = {}", mask));
             if !driver.sniffer_mode() {
                 let bytes = mask.as_bytes();
                 let contact_changed = bytes.first().is_some_and(|&b| b == b'0' || b == b'1')
@@ -924,17 +925,17 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
         }
         ProtocolEvent::TicTestBaud(val) => {
             let mut should_stop_test = false;
-            if let Ok(mut tic) = driver.tic_detection.lock() {
-                if tic.is_active {
-                    if val != "0" {
+            if let Ok(mut tic) = driver.tic_detection.lock()
+                && tic.is_active
+            {
+                if val != "0" {
+                    should_stop_test = true;
+                    tic.is_active = false;
+                } else {
+                    tic.zero_count += 1;
+                    if tic.zero_count >= TICTM_MAX_ZEROS {
                         should_stop_test = true;
                         tic.is_active = false;
-                    } else {
-                        tic.zero_count += 1;
-                        if tic.zero_count >= TICTM_MAX_ZEROS {
-                            should_stop_test = true;
-                            tic.is_active = false;
-                        }
                     }
                 }
             }
@@ -972,16 +973,16 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
 
     if !applied {
         match &event {
-            ProtocolEvent::Ping | ProtocolEvent::Pong | ProtocolEvent::Start | ProtocolEvent::TicTestInit => {}
+            ProtocolEvent::Ping
+            | ProtocolEvent::Pong
+            | ProtocolEvent::Start
+            | ProtocolEvent::TicTestInit => {}
             ProtocolEvent::CommandNotUnderstood(cmd) => {
                 logger::log_with_level_side(
                     "SERIAL",
                     Some(side),
                     logger::LogLevel::Warn,
-                    &format!(
-                        "Command rejected by charging station (Default): '{}'",
-                        cmd
-                    ),
+                    &format!("Command rejected by charging station (Default): '{}'", cmd),
                 );
             }
             ProtocolEvent::Custom(greenup_protocol::custom::CustomEvent::TicModeError) => {
@@ -1156,9 +1157,11 @@ mod tests {
         // 5. TICTestC:XXX must be silently ignored (no warning emitted)
         parse_incoming_line("TICTestC:1200", &driver);
         let recent = logger::get_recent_logs();
-        assert!(!recent.iter().any(|entry| {
-            entry.level == "WARN" && entry.message.contains("TICTestC:1200")
-        }));
+        assert!(
+            !recent
+                .iter()
+                .any(|entry| { entry.level == "WARN" && entry.message.contains("TICTestC:1200") })
+        );
 
         // 6. FM2F and SBF update FM2 and SB in raw state without warning
         parse_incoming_line("FM2F:1", &driver);

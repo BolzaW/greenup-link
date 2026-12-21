@@ -2,8 +2,8 @@
 //! and broadcasting [`DriverSnapshot`] updates over a `tokio::sync::watch` channel.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
     Arc, Mutex,
+    atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
 };
 use tokio::sync::{mpsc, watch};
 
@@ -79,11 +79,15 @@ impl DriverHandle {
         sniffer_mode: bool,
         serial_tx: mpsc::Sender<greenup_protocol::Command>,
     ) -> Self {
-        let mut raw = AtmegaRawState::default();
-        raw.side = Some(side);
+        let raw = AtmegaRawState {
+            side: Some(side),
+            ..Default::default()
+        };
 
-        let mut usb = UsbLinkState::default();
-        usb.sniffer_mode = sniffer_mode;
+        let usb = UsbLinkState {
+            sniffer_mode,
+            ..Default::default()
+        };
 
         let initial_snap = DriverSnapshot {
             seq: 0,

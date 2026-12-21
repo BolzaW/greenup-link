@@ -48,13 +48,15 @@ async fn test_e2e_fault_injection_clear_and_log_level_runtime_control() {
         .http_post_json("/api/charge", r#"{"action":"sleep"}"#, &[])
         .await;
     assert_eq!(sleep_res.status, 200);
-    rig.wait_connector_state(1, "Y", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "Y", Duration::from_secs(4))
+        .await;
 
     let wake_res = rig
         .http_post_json("/api/charge", r#"{"action":"wake"}"#, &[])
         .await;
     assert_eq!(wake_res.status, 200);
-    rig.wait_connector_state(1, "A", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "A", Duration::from_secs(4))
+        .await;
 
     // 4. Runtime log level switch & export check
     let lvl_res = rig

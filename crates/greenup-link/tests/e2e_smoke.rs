@@ -26,7 +26,8 @@ async fn test_rig_smoke_boot_rest_plug_charge_unplug() {
 
     // Plug T2S EV (State B) & start charging (State E with FM2=0)
     rig.trigger_p1(UserEvent::Plug).await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
 
     rig.trigger_p1(UserEvent::Charge).await;
     rig.wait_connector_charging(1, Duration::from_secs(8)).await;
@@ -41,11 +42,15 @@ async fn test_rig_smoke_boot_rest_plug_charge_unplug() {
 
     // Wait for at least one SSE log event from the serial/station layer
     let ev = sse.next_event(Duration::from_secs(3)).await;
-    assert!(ev.is_some(), "Expected live SSE event from /api/logs/stream");
+    assert!(
+        ev.is_some(),
+        "Expected live SSE event from /api/logs/stream"
+    );
 
     // Unplug EV -> session ticket L + back to A
     rig.trigger_p1(UserEvent::Unplug).await;
-    rig.wait_connector_state(1, "A", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "A", Duration::from_secs(4))
+        .await;
 
     rig.shutdown();
 }

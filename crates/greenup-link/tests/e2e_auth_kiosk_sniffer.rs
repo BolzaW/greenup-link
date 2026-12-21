@@ -51,9 +51,13 @@ async fn test_e2e_auth_methods_and_kiosk_mode() {
         200
     );
     assert_eq!(
-        rig.http_post_text("/api/current/14", "", &[("X-API-Key", "super-secret-e2e-token")])
-            .await
-            .status,
+        rig.http_post_text(
+            "/api/current/14",
+            "",
+            &[("X-API-Key", "super-secret-e2e-token")]
+        )
+        .await
+        .status,
         200
     );
     // Basic base64("evcc:super-secret-e2e-token") = "ZXZjYzpzdXBlci1zZWNyZXQtZTJlLXRva2Vu"
@@ -61,7 +65,10 @@ async fn test_e2e_auth_methods_and_kiosk_mode() {
         rig.http_post_json(
             "/api/voltage",
             r#"{"voltage":232.0}"#,
-            &[("Authorization", "Basic ZXZjYzpzdXBlci1zZWNyZXQtZTJlLXRva2Vu")]
+            &[(
+                "Authorization",
+                "Basic ZXZjYzpzdXBlci1zZWNyZXQtZTJlLXRva2Vu"
+            )]
         )
         .await
         .status,
@@ -95,12 +102,17 @@ async fn test_e2e_sniffer_mode_is_strictly_passive_over_pty() {
 
     // Wait for USB serial link open & spontaneous boot frame `State:A` (no init_completed TX handshake occurs!)
     let snap = rig
-        .wait_snapshot(Duration::from_secs(6), "sniffer sees State:A from boot", |s| {
-            s.station.serial_connection.sniffer_mode
-                && s.station.serial_connection.status == greenup_driver::SerialStatus::UsbConnected
-                && !s.connectors.is_empty()
-                && s.connectors[0].status.raw_code == "A"
-        })
+        .wait_snapshot(
+            Duration::from_secs(6),
+            "sniffer sees State:A from boot",
+            |s| {
+                s.station.serial_connection.sniffer_mode
+                    && s.station.serial_connection.status
+                        == greenup_driver::SerialStatus::UsbConnected
+                    && !s.connectors.is_empty()
+                    && s.connectors[0].status.raw_code == "A"
+            },
+        )
         .await;
     assert_eq!(snap.connectors[0].status.raw_code, "A");
 
@@ -112,7 +124,8 @@ async fn test_e2e_sniffer_mode_is_strictly_passive_over_pty() {
 
     // Passive RX telemetry still updates HTTP API when vehicle plugs and charges
     rig.trigger_p1(UserEvent::Plug).await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(6)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(6))
+        .await;
     rig.trigger_p1(UserEvent::Charge).await;
     rig.wait_connector_charging(1, Duration::from_secs(8)).await;
 

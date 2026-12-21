@@ -40,11 +40,11 @@ enabled = true
 # Default: "127.0.0.1:1883"
 broker = "192.168.1.100:1883"
 
-# Optional MQTT username.
-# When api_token is set under [http], greenup-link authenticates
-# using `username` (defaults to "greenup-link" if empty) and `http.api_token` as password.
-# Leave empty for anonymous connection if your broker requires no credentials.
+# Optional MQTT credentials.
+# If password is omitted, it falls back to http.api_token (when set).
+# Leave both empty for anonymous connection if your broker requires no credentials.
 username = "homeassistant"
+password = ""
 
 # Base MQTT topic prefix.
 # Default: "greenup"
@@ -139,7 +139,7 @@ All published telemetry topics have `retain: true` enabled.
 | `<base>/connector/<id>/meter/lifetime_energy_kwh` | kWh | `987.654` | Cumulative lifetime energy persisted across sessions/restarts |
 | `<base>/connector/<id>/meter/lifetime_energy_wh` | Wh | `987654.0` | Cumulative lifetime energy in Wh persisted across sessions/restarts |
 | `<base>/connector/<id>/meter/voltage_v` | V | `231.8` | Real-time voltage |
-| `<base>/connector/<id>/meter/voltage_source` | - | `default` / `external` | Voltage source (`default`, `tic`, or `external`) |
+| `<base>/connector/<id>/meter/voltage_source` | - | `default` / `external` | Voltage source (`default` or `external`) |
 | `<base>/connector/<id>/meter/voltage_ttl_remaining_s` | s | `42` | Remaining TTL in seconds for external voltage *(when active)* |
 | `<base>/connector/<id>/meter/current_amps` | A | `31.85` | Real-time aggregate/L1 current delivered to the EV |
 | `<base>/connector/<id>/meter/current_l1_amps` | A | `16.10` | Phase L1 current |
@@ -154,6 +154,7 @@ All published telemetry topics have `retain: true` enabled.
 | `<base>/connector/<id>/control/charge` | - | `ON` / `OFF` | Master charge authorization switch state |
 | `<base>/connector/<id>/control/setpoint_amps` | A | `16` | Current setpoint configured (`CC`) |
 | `<base>/connector/<id>/control/setpoint_amps_f` *(Custom FW only)* | A | `8.7` | 0.1 A floating-point current setpoint (`CC`) |
+| `<base>/connector/<id>/control/applied_limit_amps` | A | `16` | Effective current limit currently applied by the station (`CC`) |
 | `<base>/connector/<id>/control/min_allowed_amps` | A | `7` | Minimum allowed current (`7` / `13` in Stock; `6` in Custom FW) |
 | `<base>/connector/<id>/control/max_hardware_amps` | A | `32` | Maximum hardware capacity of the station |
 | `<base>/connector/<id>/control/local_override` | - | `true` / `false` | Local physical button override active |
@@ -269,6 +270,7 @@ The device is automatically grouped under **Settings > Devices & Services > MQTT
    - `Vehicle Connected` (device_class: `plug`)
    - `Charging` (device_class: `battery_charging`)
    - `Session Active` (icon: `mdi:progress-clock`)
+   - `Local Override` (physical button forced charge active)
 3. **Controls (Switches & Numbers)**:
    - `Charge` Switch (`ON` / `OFF`)
    - `Current Setpoint` Number Slider (`7A–32A` / `13A–32A` step `1A` in Stock; `6A–32A` step `0.1A` in Custom FW)

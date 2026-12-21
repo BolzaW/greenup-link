@@ -431,16 +431,13 @@ name = "greenup-protocol"
 version = "2.4.0-dev"
 dependencies = [
  "serde",
- "serde_json",
 ]
 
 [[package]]
 name = "greenup-simulator"
 version = "2.4.0-dev"
 dependencies = [
- "chrono",
  "clap",
- "greenup-protocol",
  "libc",
  "rand",
  "serialport",

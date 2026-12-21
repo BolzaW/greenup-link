@@ -1,0 +1,243 @@
+use greenup_driver::logger;
+use greenup_protocol::custom::TicOperatingMode;
+
+use super::MqttCommand;
+use crate::station::SharedStation;
+
+/// Parses an incoming MQTT command topic and payload.
+pub fn parse_command_topic(
+    base_topic: &str,
+    topic: &str,
+    payload_str: &str,
+) -> Option<MqttCommand> {
+    let relative = {
+        let rest = topic.strip_prefix(base_topic)?;
+        rest.trim_start_matches('/')
+    };
+
+    let segments: Vec<&str> = relative.split('/').collect();
+    let payload = payload_str.trim();
+
+    match segments.as_slice() {
+        ["connector", id_str, "control", "charge", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            Some(MqttCommand::SetCharge {
+                side,
+                action: payload.to_string(),
+            })
+        }
+        ["connector", id_str, "control", "setpoint_amps", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            let amps = payload.trim().parse::<f64>().ok()?;
+            Some(MqttCommand::SetCurrentLimit { side, amps })
+        }
+        ["station", "voltage", "set"] => {
+            parse_voltage_payload(payload).map(|(v, ttl)| MqttCommand::SetVoltage {
+                side: None,
+                voltage: v,
+                ttl_seconds: ttl,
+            })
+        }
+        ["connector", id_str, "meter", "voltage_v", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            parse_voltage_payload(payload).map(|(v, ttl)| MqttCommand::SetVoltage {
+                side: Some(side),
+                voltage: v,
+                ttl_seconds: ttl,
+            })
+        }
+        ["connector", id_str, "grid", "operating_mode", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            Some(MqttCommand::SetTicMode {
+                side,
+                mode: payload.to_string(),
+            })
+        }
+        ["connector", id_str, "grid", "tic", "pull", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            Some(MqttCommand::PullTicInfo { side })
+        }
+        _ => None,
+    }
+}
+
+/// Helper parsing either raw numeric float string or JSON payload `{"voltage": 235.0, "ttl_seconds": 60}`.
+fn parse_voltage_payload(raw: &str) -> Option<(f32, Option<u64>)> {
+    let raw = raw.trim();
+    if raw.starts_with('{') {
+        #[derive(serde::Deserialize)]
+        struct VoltageJson {
+            voltage: f32,
+            ttl_seconds: Option<u64>,
+        }
+        if let Ok(parsed) = serde_json::from_str::<VoltageJson>(raw) {
+            return Some((parsed.voltage, parsed.ttl_seconds));
+        }
+    }
+
+    if let Ok(v) = raw.parse::<f32>() {
+        return Some((v, None));
+    }
+
+    None
+}
+
+/// Executes an incoming MQTT command on the appropriate charge point or station.
+pub(super) async fn handle_mqtt_command(station: &SharedStation, command: MqttCommand) {
+    match command {
+        MqttCommand::SetCharge { side, action } => {
+            let point = station.get_point(Some(side));
+            if point.sniffer_mode() {
+                logger::warn(
+                    "MQTT",
+                    &format!(
+                        "Rejecting MQTT charge action on Side {}: sniffer mode active",
+                        side
+                    ),
+                );
+                return;
+            }
+            if !point.is_serial_connected() {
+                logger::warn(
+                    "MQTT",
+                    &format!(
+                        "Rejecting MQTT charge action on Side {}: USB serial link disconnected",
+                        side
+                    ),
+                );
+                return;
+            }
+
+            match crate::station::ChargeAction::from_mqtt_str(&action) {
+                Some(parsed_action) => {
+                    let _ =
+                        crate::station::execute_charge_action(&point, parsed_action, "MQTT").await;
+                }
+                None => {
+                    logger::warn(
+                        "MQTT",
+                        &format!(
+                            "Point {}: Unknown charge action '{}' via MQTT",
+                            side, action
+                        ),
+                    );
+                }
+            }
+        }
+        MqttCommand::SetCurrentLimit { side, amps } => {
+            let point = station.get_point(Some(side));
+            if point.sniffer_mode() {
+                logger::warn(
+                    "MQTT",
+                    &format!(
+                        "Rejecting MQTT current limit on Side {}: sniffer mode active",
+                        side
+                    ),
+                );
+                return;
+            }
+            if !point.is_serial_connected() {
+                logger::warn(
+                    "MQTT",
+                    &format!(
+                        "Rejecting MQTT current limit on Side {}: USB serial link disconnected",
+                        side
+                    ),
+                );
+                return;
+            }
+
+            point.sync_from_driver();
+            if let Err(err_msg) = crate::custom_ext::send_current_limit(&point, amps).await {
+                logger::warn("MQTT", &format!("Side {}: {}", side, err_msg));
+            }
+        }
+        MqttCommand::SetTicMode { side, mode } => {
+            let point = station.get_point(Some(side));
+            point.sync_from_driver();
+            let Some(parsed_mode) = TicOperatingMode::from_str_loose(&mode) else {
+                logger::warn(
+                    "MQTT",
+                    &format!(
+                        "Side {}: Invalid TIC operating mode '{}' via MQTT",
+                        side, mode
+                    ),
+                );
+                return;
+            };
+            if let Err(err) = crate::custom_ext::set_tic_mode(&point, parsed_mode).await {
+                logger::warn(
+                    "MQTT",
+                    &format!(
+                        "Side {}: Failed to set TIC operating mode via MQTT: {:?}",
+                        side, err
+                    ),
+                );
+            }
+        }
+        MqttCommand::PullTicInfo { side } => {
+            let point = station.get_point(Some(side));
+            point.sync_from_driver();
+            match crate::custom_ext::pull_tic_info(&point).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    logger::debug(
+                        "MQTT",
+                        &format!(
+                            "Side {}: Skipping TICInfo? pull (cached data < {}s)",
+                            side,
+                            point.tic_pull_interval_secs()
+                        ),
+                    );
+                }
+                Err(err) => {
+                    logger::warn(
+                        "MQTT",
+                        &format!("Side {}: Failed to pull TICInfo via MQTT: {:?}", side, err),
+                    );
+                }
+            }
+        }
+        MqttCommand::SetVoltage {
+            side,
+            voltage,
+            ttl_seconds,
+        } => {
+            if voltage < 100.0 || voltage > 300.0 {
+                logger::warn(
+                    "MQTT",
+                    &format!(
+                        "Rejecting out of bounds external voltage via MQTT: {:.1}V",
+                        voltage
+                    ),
+                );
+                return;
+            }
+
+            let ttl = ttl_seconds.unwrap_or(60);
+            logger::trace(
+                "MQTT",
+                &format!(
+                    "External grid voltage updated via MQTT → {:.1}V (TTL: {}s)",
+                    voltage, ttl
+                ),
+            );
+
+            // Apply to Point 1 if target is side 1 or global
+            if side.is_none() || side == Some(1) {
+                if let Ok(mut tel) = station.point1.telemetry.lock() {
+                    tel.set_external_voltage(voltage, ttl);
+                }
+            }
+
+            // Apply to Point 2 if dual station and target is side 2 or global
+            if side.is_none() || side == Some(2) {
+                if let Some(ref p2) = *station.point2.read().unwrap_or_else(|e| e.into_inner()) {
+                    if let Ok(mut tel) = p2.telemetry.lock() {
+                        tel.set_external_voltage(voltage, ttl);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -12,7 +12,8 @@ async fn test_e2e_evcc_dynamic_modulation_cable_clamp_and_voltage() {
 
     // 1. Plug EV with a 13A Type 2 cable on a 32A station
     rig.trigger_p1(UserEvent::PlugCable(13)).await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(4)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
     rig.trigger_p1(UserEvent::Charge).await;
     rig.wait_connector_charging(1, Duration::from_secs(8)).await;
 
@@ -57,7 +58,8 @@ async fn test_e2e_evcc_dynamic_modulation_cable_clamp_and_voltage() {
         .http_post_json("/api/charge", r#"{"action":"disable"}"#, &[])
         .await;
     assert_eq!(disable_res.status, 200);
-    rig.wait_connector_state(1, "B", Duration::from_secs(9)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(9))
+        .await;
 
     let enable_res = rig
         .http_post_json("/api/charge", r#"{"action":"enable"}"#, &[])
@@ -73,9 +75,11 @@ async fn test_e2e_evcc_dynamic_modulation_cable_clamp_and_voltage() {
         !s.connectors[0].status.charging
     })
     .await;
-    rig.wait_snapshot(Duration::from_secs(9), "FM:1 auto-enforced preserving CC=10A", |s| {
-        s.connectors[0].status.charging && s.connectors[0].control.applied_limit_amps == 10
-    })
+    rig.wait_snapshot(
+        Duration::from_secs(9),
+        "FM:1 auto-enforced preserving CC=10A",
+        |s| s.connectors[0].status.charging && s.connectors[0].control.applied_limit_amps == 10,
+    )
     .await;
     let raw_after_fm1: serde_json::Value = rig.http_get("/api/driver/raw?side=1").await.json();
     assert_eq!(raw_after_fm1["atmega"]["fm"], "1");
@@ -84,7 +88,8 @@ async fn test_e2e_evcc_dynamic_modulation_cable_clamp_and_voltage() {
     let _ = rig
         .http_post_json("/api/charge", r#"{"action":"suspend"}"#, &[])
         .await;
-    rig.wait_connector_state(1, "B", Duration::from_secs(9)).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(9))
+        .await;
     let _ = rig.http_post_text("/api/command", "PAOK", &[]).await;
     let standalone = rig
         .http_post_json("/api/charge", r#"{"action":"standalone"}"#, &[])

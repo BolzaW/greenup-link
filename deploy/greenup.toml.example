@@ -62,7 +62,7 @@ log_level = "INFO"
 # Maximum number of recent log lines kept in RAM and displayed in the Web debug console.
 # - > 0 : Keep at most N log lines in RAM (Default: 500).
 # - 0   : Disable in-memory console logs (no logs shown in the Web console).
-# Note: Logs are always written to daily log files on disk regardless of this setting.
+# Note: Disk log file writing is controlled separately by `log_retention_days` (> 0).
 max_console_logs = 500
 
 [serial]

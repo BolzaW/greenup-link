@@ -32,7 +32,7 @@ This directory provides ready-to-use templates for users who prefer a **manual i
 3. **Set ownership & permissions:**
    ```bash
    sudo chown -R greenup:greenup /opt/greenup-link
-   sudo chmod 664 /opt/greenup-link/greenup.toml
+   sudo chmod 640 /opt/greenup-link/greenup.toml
    ```
 
 4. **Install and start the `systemd` service:**

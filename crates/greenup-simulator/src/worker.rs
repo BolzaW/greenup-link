@@ -3,9 +3,9 @@ use crate::engine::{AtmegaEngine, EngineConfig, EngineState};
 use crate::pty::PtyPair;
 use crate::tic::TicGridInput;
 #[cfg(unix)]
-use std::io::Write;
-#[cfg(unix)]
 use std::io::Read;
+#[cfg(unix)]
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 #[cfg(unix)]
 use std::time::Duration;
@@ -44,7 +44,10 @@ pub struct AtmegaWorker {
 
 impl AtmegaWorker {
     #[cfg(unix)]
-    pub fn spawn(pty: PtyPair, config: EngineConfig) -> std::io::Result<(Self, tokio::task::JoinHandle<()>)> {
+    pub fn spawn(
+        pty: PtyPair,
+        config: EngineConfig,
+    ) -> std::io::Result<(Self, tokio::task::JoinHandle<()>)> {
         let side = config.side;
         let master_read = pty.try_clone_master()?;
         let mut master_write = std::fs::File::from(pty.try_clone_master()?);
@@ -69,10 +72,8 @@ impl AtmegaWorker {
                             if !buf.is_empty() {
                                 let line = String::from_utf8_lossy(&buf).trim().to_string();
                                 buf.clear();
-                                if !line.is_empty() {
-                                    if rx_in.blocking_send(line).is_err() {
-                                        break;
-                                    }
+                                if !line.is_empty() && rx_in.blocking_send(line).is_err() {
+                                    break;
                                 }
                             }
                         } else {
@@ -92,7 +93,8 @@ impl AtmegaWorker {
         let writer_handle = tokio::spawn(async move {
             while let Some(frame) = rx_out.recv().await {
                 let wire = format!("{}\r\n", frame);
-                if master_write.write_all(wire.as_bytes()).is_err() || master_write.flush().is_err() {
+                if master_write.write_all(wire.as_bytes()).is_err() || master_write.flush().is_err()
+                {
                     break;
                 }
             }
@@ -198,8 +200,11 @@ impl AtmegaWorker {
         ))
     }
 
-    pub async fn trigger(&self, event: UserEvent) -> Result<(), mpsc::error::SendError<UserEvent>> {
-        self.event_tx.send(event).await
+    pub async fn trigger(
+        &self,
+        event: UserEvent,
+    ) -> Result<(), Box<mpsc::error::SendError<UserEvent>>> {
+        self.event_tx.send(event).await.map_err(Box::new)
     }
 
     pub fn snapshot(&self) -> WorkerSnapshot {

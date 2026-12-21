@@ -40,7 +40,6 @@ const subInfo = document.getElementById('subInfo');
 
 // USB Connection Elements
 const usbLed = document.getElementById('usbLed');
-const usbStatusBadge = document.getElementById('usbStatusBadge');
 const usbAlertBanner = document.getElementById('usbAlertBanner');
 const usbAlertIcon = document.getElementById('usbAlertIcon');
 const usbAlertText = document.getElementById('usbAlertText');

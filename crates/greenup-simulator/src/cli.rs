@@ -60,7 +60,10 @@ impl SimulatorCli {
                     "car-limit" => {
                         let side = parse_side(parts.get(1));
                         let amps: u8 = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(16);
-                        println!("🚘 Setting car onboard charger limit on Point {} to {}A", side, amps);
+                        println!(
+                            "🚘 Setting car onboard charger limit on Point {} to {}A",
+                            side, amps
+                        );
                         self.dispatch(side, UserEvent::CarLimit(amps)).await;
                     }
                     "fault" => {
@@ -84,7 +87,10 @@ impl SimulatorCli {
                         break;
                     }
                     other => {
-                        println!("\x1b[31mUnknown command: '{}'. Type 'help' for instructions.\x1b[0m", other);
+                        println!(
+                            "\x1b[31mUnknown command: '{}'. Type 'help' for instructions.\x1b[0m",
+                            other
+                        );
                     }
                 }
             }
@@ -131,7 +137,10 @@ impl SimulatorCli {
 
                 println!("  [Step 4] Unplug cable...");
                 self.dispatch(side, UserEvent::Unplug).await;
-                println!("\x1b[1;32m✅ Scenario 'full' completed on Point {}\x1b[0m", side);
+                println!(
+                    "\x1b[1;32m✅ Scenario 'full' completed on Point {}\x1b[0m",
+                    side
+                );
             }
             "evcc" => {
                 println!("\x1b[1;34m▶️ Running Scenario 'evcc' on Point {} (Current modulation test)...\x1b[0m", side);
@@ -153,10 +162,16 @@ impl SimulatorCli {
                 tokio::time::sleep(Duration::from_secs(5)).await;
 
                 self.dispatch(side, UserEvent::Unplug).await;
-                println!("\x1b[1;32m✅ Scenario 'evcc' completed on Point {}\x1b[0m", side);
+                println!(
+                    "\x1b[1;32m✅ Scenario 'evcc' completed on Point {}\x1b[0m",
+                    side
+                );
             }
             other => {
-                println!("\x1b[31mUnknown scenario: '{}'. Available: 'full', 'evcc'.\x1b[0m", other);
+                println!(
+                    "\x1b[31mUnknown scenario: '{}'. Available: 'full', 'evcc'.\x1b[0m",
+                    other
+                );
             }
         }
     }
@@ -173,7 +188,11 @@ fn parse_side(arg: Option<&&str>) -> u8 {
 }
 
 fn print_point_status(snap: &WorkerSnapshot) {
-    let side_color = if snap.side == 1 { "\x1b[1;32m" } else { "\x1b[1;35m" };
+    let side_color = if snap.side == 1 {
+        "\x1b[1;32m"
+    } else {
+        "\x1b[1;35m"
+    };
     let contactor_str = if snap.state.contactor_closed {
         "\x1b[32mCLOSED [ON]\x1b[0m"
     } else {
@@ -194,25 +213,35 @@ fn print_point_status(snap: &WorkerSnapshot) {
     );
     println!(
         "  Status: Error: \x1b[1m{}\x1b[0m | FM: {} | FM2: {} | Derogation: {} | T2C Auth: {}",
-        snap.state.error_code, snap.state.functioning_mode, snap.state.external_signal_fm2, snap.state.derogation, snap.state.t2c_authorized
+        snap.state.error_code,
+        snap.state.functioning_mode,
+        snap.state.external_signal_fm2,
+        snap.state.derogation,
+        snap.state.t2c_authorized
     );
     println!();
 }
 
 fn print_help() {
     println!("\x1b[1;37mAvailable Simulator Commands:\x1b[0m");
-    println!("  \x1b[32mplug [side]\x1b[0m             - Connect EV cable (State B, CP=9V, PP=32A)");
+    println!(
+        "  \x1b[32mplug [side]\x1b[0m             - Connect EV cable (State B, CP=9V, PP=32A)"
+    );
     println!("  \x1b[32mcharge [side]\x1b[0m           - Vehicle authorizes charge (State C, CP=6V, contactor closes, current ramps up)");
     println!("  \x1b[32mpause [side]\x1b[0m            - Vehicle suspends charge (State B, CP=9V, contactor opens)");
     println!("  \x1b[32mresume [side]\x1b[0m           - Vehicle resumes charge (State C)");
     println!("  \x1b[32munplug [side]\x1b[0m           - Disconnect EV cable (State L -> State A, CP=12V)");
     println!("  \x1b[32mdom-plug [side]\x1b[0m         - Connect domestic Schuko load (State F/G)");
-    println!("  \x1b[32mdom-unplug [side]\x1b[0m       - Disconnect domestic Schuko load (State A)");
+    println!(
+        "  \x1b[32mdom-unplug [side]\x1b[0m       - Disconnect domestic Schuko load (State A)"
+    );
     println!("  \x1b[32mcar-limit [side] <amps>\x1b[0m - Set car onboard charger current limit (e.g. 16)");
     println!("  \x1b[32mfault [side] [code]\x1b[0m     - Inject hardware fault (e.g. E:0010 Overcurrent)");
     println!("  \x1b[32mclear-fault [side]\x1b[0m      - Clear fault and return to normal state");
     println!("  \x1b[32mstatus\x1b[0m                  - Display dashboard of all simulated charge points");
     println!("  \x1b[32mscenario <name> [side]\x1b[0m  - Run automated sequence ('full', 'evcc')");
     println!("  \x1b[32mhelp\x1b[0m                    - Show this help message");
-    println!("  \x1b[32mquit\x1b[0m                    - Terminate simulator and clean up symlinks\n");
+    println!(
+        "  \x1b[32mquit\x1b[0m                    - Terminate simulator and clean up symlinks\n"
+    );
 }

@@ -24,8 +24,8 @@ It allows developers and CI pipelines to run, debug, and test **Green'Up Link** 
   - Operating modes `FM:1` (Direct), `FM:2` (`FM2` Off-Peak / On-Off dry-contact conditioning & `DOK`/`DNOK` derogation), and `FM:4` (`PAOK`/`PANOK` external supervisor pause/resume).
   - Hardware fault injection & recovery (`E:xxxx`), local front stop button (`SB` / `SBF`), and watchdog / communication timeout behavior.
 - **Selectable firmware profiles**:
-  - **Stock `V01.19.02` (default)**: faithful stock UART protocol quirks, IEC 61851-1 PWM lower clamp (`7 A` single-phase / `13 A` three-phase), Linky TIC auto-detection (`1200` Historique / `9600` Standard in `State:A`), and Peak-Hour (HP) shedding.
-  - **Custom `V00.11.91` (`--custom-fw` / `.with_custom_firmware(true)`)**: `About?` identification, configurable `TICMode:0..4` (`disabled`, `auto`, `historique`, `standard`, `telemetry_only`), rich `TICInfo?` telemetry, `6.0 A` PWM floor (single- and three-phase), `0.1 A` decimal current modulation (e.g. `CC:7.3`), and 5-digit `UpdateAuth:` verification.
+  - **Stock `V01.19.02` (default)**: faithful stock UART protocol quirks, IEC 61851-1 PWM lower clamp (`7 A` single-phase / `13 A` three-phase), Linky TIC auto-detection (`1200` Historic / `9600` Standard in `State:A`), and Peak-Hour (HP) shedding.
+  - **Custom `V00.11.91` (`--custom-fw` / `.with_custom_firmware(true)`)**: `About?` identification, configurable `TICMode:0..4` (`disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only`), rich `TICInfo?` telemetry, `6.0 A` PWM floor (single- and three-phase), `0.1 A` decimal current modulation (e.g. `CC:7.3`), and 5-digit `UpdateAuth:` verification.
 
 ---
 
@@ -103,7 +103,7 @@ In addition to CLI commands, `UserEvent` also supports programmatic injection of
   - At the ATmega UART register level, `FM:5` and `FM:6` *are* accepted: switching to `FM:6` disables TIC, BLE, and `ModbusDLMA`, clears default socket authorizations so charging awaits explicit supervisor commands (`CAOK` / `CANOK`), reports `FM:6` and `OCPPPS?` (`OCPPStatus:...`), and stores `OCPPPACOK` / `OCPPPACNOK` / `OCPPCTO:<ms>`.
   - However, **no OCPP stack or RS-485 Modbus bus is simulated**: there is no OCPP Central System / WebSocket client, no `OCPPCTO` connection-timeout enforcement or Plug-and-Charge (`OCPPPAC`) transaction workflow, no physical/virtual RS-485 Modbus RTU traffic, no external MID energy meter polling (`ModbusEMA`), and no dynamic load management master (`ModbusDLMA`).
 - **`FM:4` Autonomous RTC Weekly Schedules**:
-  - `FM:4` authorization gating via `PAOK` / `PANOK` (used by `greenup-link` and EVCC to pause/resume sessions) is fully functional, **but** autonomous internal RTC weekly calendar / time-slot evaluation is not simulated.
+  - `FM:4` authorization gating via `PAOK` / `PANOK` is simulated at the UART level, **but** autonomous internal RTC weekly calendar / time-slot evaluation is not simulated (and `greenup-link` itself uses `FM2` / `D` and resets `FM:4` back to `FM:1` when `force_fm1 = true`).
 - **Bluetooth Low Energy (BLE) & Physical RFID Reader**:
   - Serial commands (`BTOK` / `BTNOK` / `BLETM:`, `RFIDE*`, `RFIDUM*`, `RFIDA:`, `RFIDId:`) update internal flags and return expected UART responses, **but** there is no simulated BLE GATT peripheral, mobile app pairing, or interactive RFID badge reader workflow in the CLI.
 - **AVR Bootloader & Firmware Flashing**:

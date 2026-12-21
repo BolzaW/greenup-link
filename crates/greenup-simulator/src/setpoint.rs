@@ -100,13 +100,7 @@ pub fn compute_setpoint_custom(inp: SetpointInputs, cc_co_tenths: u16) -> Setpoi
     let cc_rounded = ((current_t + 5) / 10) as u8;
 
     // 16-bit Timer3 Fast PWM (TOP = 1999, 1000 Hz): floor at 10% (200/2000 = 6.0 A) for mono & 3-phase
-    let mut ocr16 = ((current_t as u32) * 2000 + 300) / 600;
-    if ocr16 < 200 {
-        ocr16 = 200;
-    }
-    if ocr16 > 1999 {
-        ocr16 = 1999;
-    }
+    let ocr16 = (((current_t as u32) * 2000 + 300) / 600).clamp(200, 1999);
 
     let duty_pct = (ocr16 as f32) * 100.0 / 2000.0;
     let pwm_advertised_amps = duty_pct * 0.6;

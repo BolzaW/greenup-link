@@ -1,8 +1,7 @@
 {
   "header": {
     "subtitle": "GUI",
-    "ble_module": "BLE",
-    "debug": "Debug",
+    "custom_fw_active_title": "Custom Firmware active",
     "tab_board": "Charger",
     "tab_sessions": "Sessions",
     "tab_console": "Console",
@@ -21,15 +20,11 @@
     "open_lan_hint": "To secure access, set the api_token parameter in the greenup.toml configuration file on the host machine, then restart the greenup-link service.",
     "open_lan_btn_close": "Got it",
     "kiosk_tooltip": "Free consultation mode (click to authenticate)",
-    "btn_cancel": "Continue browsing",
-    "action_requires_auth": "Authentication required to perform this action."
+    "btn_cancel": "Continue browsing"
   },
   "console": {
     "title": "Live Console",
-    "type_all": "Source: All",
-    "type_serial": "Source: Serial",
-    "type_api": "Source: API",
-    "type_sys": "Source: System",
+    "level_filter_aria": "Filter by level",
     "level_trace": "Level: TRACE",
     "level_debug": "Level: DEBUG",
     "level_info": "Level: INFO",
@@ -49,7 +44,6 @@
     "cmd_sent": "Command sent"
   },
   "visualizer": {
-    "force_tic_refresh": "Force TIC mode refresh",
     "system_state": "System state"
   },
   "state": {
@@ -80,13 +74,10 @@
     "charge_params": "Charge parameters",
     "current_limit": "Current Setpoint",
     "applied_limit_tooltip": "Current limit effectively applied by the station (CC)",
-    "setpoint_limit_tooltip": "Current setpoint requested by supervisor (CCEl)",
     "enable": "ENABLE",
     "disable": "DISABLE",
     "standalone": "STANDALONE",
     "standalone_tooltip": "Standalone charge: clears all charge locks and overrides",
-    "pause": "PAUSE",
-    "resume": "RESUME",
     "local_mode_notice": "Sniffer mode (listen-only): station operates autonomously. Commands are locked."
   },
   "tic": {
@@ -133,31 +124,29 @@
     "0015": "6mA DC leakage fault"
   },
   "sessions": {
-    "title": "Charging Sessions",
     "loading": "Loading sessions...",
     "no_sessions": "No sessions recorded",
-    "active_reason": "Charging in progress",
     "download_zip": "ZIP",
     "download_zip_title": "Download ZIP archive (CSV + summary text)",
-    "downloading": "Downloading...",
+    "export_error": "Export error: ",
+    "download_error": "Download error: ",
     "delete_title": "Delete session",
     "delete_confirm": "Confirm?",
     "delete_disabled_active": "Cannot delete currently active charging session",
     "delete_failed": "Failed to delete session: ",
     "stat_charge_duration": "Charge time",
-    "stat_total_duration": "Total time",
     "stat_energy": "Energy",
     "stat_power_max": "Power",
-    "stat_power_avg": "Avg power",
     "stat_current_max": "Current",
-    "stat_current_avg": "Avg current",
     "stat_max_avg": "Max / Average",
     "stat_reason": "Status",
     "toggle_unit_title": "Toggle display between Power (kW) and Current (A)",
     "chart_power_curve": "Power curve",
     "chart_current_curve": "Current curve",
     "active_ongoing": "Active session",
-    "plug_type": "Plug",
+    "end_prefix": "End:",
+    "legrand_state_prefix": "Legrand state:",
+    "state_prefix": "State",
     "chart_loading": "Loading...",
     "chart_no_data": "No curve data available",
     "time_h": "h",
@@ -177,12 +166,8 @@
     "reason_superseded": "New session detected"
   },
   "system": {
-    "title": "System",
-    "subtitle": "Hardware links, modules and charging station information",
     "serial_section": "Serial Link & Station Board",
-    "modules_section": "Peripherals & Modules",
     "network_section": "Network Configuration & API Key",
-    "actions_title": "Link Maintenance & Troubleshooting",
     "btn_init": "Reset link",
     "btn_init_desc": "Resets USB communication",
     "btn_reset": "Restart board (Reset)",
@@ -197,22 +182,14 @@
     "tic_title": "Tele-Information (TIC)",
     "tic_desc": "Automatic Linky meter TIC speed detection",
     "btn_refresh_tic": "Test / Refresh TIC detection",
-    "tic_refreshing": "TIC detection triggered on ATmega...",
-    "tic_speed_label": "Detected speed:",
     "system_info_title": "System & Station Information",
     "greenup_link_version": "Green'Up Link Version",
     "custom_firmware_label": "Custom Firmware",
     "custom_firmware_active": "Active",
-    "board_specs": "Station Board",
-    "usb_link_title": "ATmega USB Serial Link",
     "serial_port": "Serial Port",
     "http_bind": "HTTP Host",
-    "app_version": "Link Version",
-    "service_status": "Service Status",
-    "service_active": "Active",
     "btn_init_title": "Restarts synchronization and auto-detection sequence with ATmega",
     "btn_reset_title": "Sends hardware restart command (Reset) to ATmega board",
-    "token_title": "Client API Authentication",
     "token_desc": "API token stored locally in your browser to authenticate requests to Green'Up Link.",
     "token_placeholder": "Local API token (Bearer token)...",
     "toggle_token_visibility": "Show / Hide",
@@ -243,9 +220,7 @@
   "dual": {
     "selector_title": "Active Charge Point",
     "point_1": "Point 1 (Right)",
-    "point_2": "Point 2 (Left)",
-    "badge_side_1": "Point 1",
-    "badge_side_2": "Point 2"
+    "point_2": "Point 2 (Left)"
   },
   "update": {
     "title": "Green'Up Link Update",
@@ -263,11 +238,11 @@
     "checked_label": "Last checked",
     "notes_label": "Release notes",
     "ssh_label": "Manual update (SSH on Raspberry Pi)",
+    "copy_ssh_title": "Copy",
     "btn_download": "View & Download on GitHub",
     "btn_check": "Check now",
     "btn_checking": "Checking...",
     "btn_close": "Close",
-    "btn_copied": "Copied!",
     "cooldown_msg": "Please wait {secs}s before checking again."
   }
 }

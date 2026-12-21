@@ -377,7 +377,13 @@ impl Command {
             Command::GetPlanningAutoForceCharge => "PAFC?".into(),
             Command::SetPlanningAutoForceCharge(on) => ok_nok("PAFC", *on),
             Command::GetDerogation => "D?".into(),
-            Command::SetDerogation(accept) => if *accept { "DOK".into() } else { "DNOK".into() },
+            Command::SetDerogation(accept) => {
+                if *accept {
+                    "DOK".into()
+                } else {
+                    "DNOK".into()
+                }
+            }
             Command::GetDeferredStartDelay => "Dec?".into(),
             Command::SetDeferredStartDelay(mins) => format!("Dec:{}", mins),
             Command::GetSleep => "Slp?".into(),
@@ -589,9 +595,7 @@ impl Command {
                 let trimmed = rx_line.trim();
                 trimmed.starts_with("pong")
             }
-            Command::SetStartButton(_) => {
-                rx_line.starts_with("SB:") || rx_line.starts_with("SBF:")
-            }
+            Command::SetStartButton(_) => rx_line.starts_with("SB:") || rx_line.starts_with("SBF:"),
             Command::SetExternalSignal(_) | Command::SetExternalSignalMask(_) => {
                 rx_line.starts_with("FM2:") || rx_line.starts_with("FM2F:")
             }
@@ -721,8 +725,14 @@ mod tests {
         assert_eq!(Command::ForceType2(false).as_frame(), "T2FNOK");
         assert_eq!(Command::SetPlanningAuthorization(true).as_frame(), "PAOK");
         assert_eq!(Command::SetPlanningAuthorization(false).as_frame(), "PANOK");
-        assert_eq!(Command::SetPlanningAutoForceCharge(true).as_frame(), "PAFCOK");
-        assert_eq!(Command::SetPlanningAutoForceCharge(false).as_frame(), "PAFCNOK");
+        assert_eq!(
+            Command::SetPlanningAutoForceCharge(true).as_frame(),
+            "PAFCOK"
+        );
+        assert_eq!(
+            Command::SetPlanningAutoForceCharge(false).as_frame(),
+            "PAFCNOK"
+        );
         assert_eq!(Command::SetSleep(true).as_frame(), "SOK");
         assert_eq!(Command::SetSleep(false).as_frame(), "SNOK");
         assert_eq!(Command::SetChargeAuthorization(true).as_frame(), "CAUOK");
@@ -730,7 +740,10 @@ mod tests {
         assert_eq!(Command::SetRfidEnabled(true).as_frame(), "RFIDEOK");
         assert_eq!(Command::SetRfidEnabled(false).as_frame(), "RFIDENOK");
         assert_eq!(Command::SetRfidUserManagement(true).as_frame(), "RFIDUMOK");
-        assert_eq!(Command::SetRfidUserManagement(false).as_frame(), "RFIDUMNOK");
+        assert_eq!(
+            Command::SetRfidUserManagement(false).as_frame(),
+            "RFIDUMNOK"
+        );
         assert_eq!(Command::SetBluetooth(false).as_frame(), "BTNOK");
         assert_eq!(Command::SetPlugAndCharge(true).as_frame(), "OCPPPACOK");
         assert!(!Command::SetPlugAndCharge(true).expects_response());
@@ -746,12 +759,21 @@ mod tests {
         assert_eq!(Command::GetSubLineCurrentLimit(4).as_frame(), "CCSL4?");
         assert_eq!(Command::SetDeferredStartDelay(120).as_frame(), "Dec:120");
         assert_eq!(Command::SetModbusAddress(1).as_frame(), "ModbusAddr:1");
-        assert_eq!(Command::SetModbusEnergyMeterEnabled(true).as_frame(), "ModbusEMA:1");
-        assert_eq!(Command::SetModbusDlmEnabled(false).as_frame(), "ModbusDLMA:0");
+        assert_eq!(
+            Command::SetModbusEnergyMeterEnabled(true).as_frame(),
+            "ModbusEMA:1"
+        );
+        assert_eq!(
+            Command::SetModbusDlmEnabled(false).as_frame(),
+            "ModbusDLMA:0"
+        );
         assert_eq!(Command::SetModbusParity(0).as_frame(), "ModbusP:0");
         assert_eq!(Command::SetModbusBaudRate(2).as_frame(), "ModbusB:2");
         assert_eq!(Command::SetModbusStopBits(1).as_frame(), "ModbusSB:1");
-        assert_eq!(Command::EnrollRfidLocalPass("AABBCC".into()).as_frame(), "RFIDIdLP:AABBCC");
+        assert_eq!(
+            Command::EnrollRfidLocalPass("AABBCC".into()).as_frame(),
+            "RFIDIdLP:AABBCC"
+        );
         assert_eq!(Command::SetTicTestMode(true).as_frame(), "TICTM:1");
         assert_eq!(Command::SetExternalSignal(false).as_frame(), "FM2:0");
         assert_eq!(Command::SetExternalSignalMask(3).as_frame(), "FM2:3");
@@ -759,8 +781,14 @@ mod tests {
             Command::SetFunctioningMode(FunctioningMode::DirectCharge).as_frame(),
             "FM:1"
         );
-        assert_eq!(Command::SendRfidId("04A1B2".into()).as_frame(), "RFIDId:04A1B2");
-        assert_eq!(Command::SetOcppConnectionTimeout(120).as_frame(), "OCPPCTO:120");
+        assert_eq!(
+            Command::SendRfidId("04A1B2".into()).as_frame(),
+            "RFIDId:04A1B2"
+        );
+        assert_eq!(
+            Command::SetOcppConnectionTimeout(120).as_frame(),
+            "OCPPCTO:120"
+        );
     }
 
     #[test]

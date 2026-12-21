@@ -105,13 +105,14 @@ Three standard authentication methods are supported simultaneously against the s
       "capabilities": {
         "phases": 1,
         "max_power_kw": 7.4,
+        "min_current_amps": 7,
         "max_current_amps": 32,
         "has_schuko": false,
         "charging_points": 1,
         "is_known": true,
         "has_tic": true
       },
-      "serial": {
+      "serial_connection": {
         "status": "usb_connected",
         "port": "/dev/ttyUSB0",
         "sniffer_mode": false,
@@ -145,6 +146,7 @@ Three standard authentication methods are supported simultaneously against the s
         },
         "control": {
           "setpoint_amps": 16,
+          "applied_limit_amps": 16,
           "min_allowed_amps": 7,
           "max_hardware_amps": 32,
           "charge_authorized": true,
@@ -153,21 +155,19 @@ Three standard authentication methods are supported simultaneously against the s
         "meter": {
           "power_w": 3680.0,
           "energy_kwh": 14.52,
-          "energy_wh": 14520.0,
+          "energy_total_wh": 14520.0,
           "lifetime_energy_kwh": 142.85,
           "lifetime_energy_wh": 142850.0,
           "current_a": 16.0,
           "currents_a": [16.0, 0.0, 0.0],
           "voltage_v": 230.0,
-          "frequency_hz": 50.0,
-          "phases_active": 1,
-          "voltage_source": "internal"
+          "voltage_source": "default",
+          "frequency_hz": 50.0
         },
         "grid": {
-          "tic_available": true,
+          "tic_connected": true,
           "tic_mode": "standard",
-          "tic_current_amps": 16.0,
-          "off_peak_contact": false
+          "tic_baud_rate": 9600
         }
       }
     ]
@@ -196,13 +196,14 @@ Three standard authentication methods are supported simultaneously against the s
     "capabilities": {
       "phases": 1,
       "max_power_kw": 7.4,
+      "min_current_amps": 7,
       "max_current_amps": 32,
       "has_schuko": false,
       "charging_points": 1,
       "is_known": true,
       "has_tic": true
     },
-    "serial": {
+    "serial_connection": {
       "status": "usb_connected",
       "port": "/dev/ttyUSB0",
       "sniffer_mode": false,
@@ -247,6 +248,7 @@ Three standard authentication methods are supported simultaneously against the s
     },
     "control": {
       "setpoint_amps": 16,
+      "applied_limit_amps": 16,
       "min_allowed_amps": 7,
       "max_hardware_amps": 32,
       "charge_authorized": true,
@@ -255,21 +257,19 @@ Three standard authentication methods are supported simultaneously against the s
     "meter": {
       "power_w": 3680.0,
       "energy_kwh": 14.52,
-      "energy_wh": 14520.0,
+      "energy_total_wh": 14520.0,
       "lifetime_energy_kwh": 142.85,
       "lifetime_energy_wh": 142850.0,
       "current_a": 16.0,
       "currents_a": [16.0, 0.0, 0.0],
       "voltage_v": 230.0,
-      "frequency_hz": 50.0,
-      "phases_active": 1,
-      "voltage_source": "internal"
+      "voltage_source": "default",
+      "frequency_hz": 50.0
     },
     "grid": {
-      "tic_available": true,
+      "tic_connected": true,
       "tic_mode": "standard",
-      "tic_current_amps": 16.0,
-      "off_peak_contact": false
+      "tic_baud_rate": 9600
     }
   }
   ```
@@ -300,13 +300,14 @@ Three standard authentication methods are supported simultaneously against the s
   {
     "power_w": 3680.0,
     "energy_kwh": 14.52,
+    "energy_total_wh": 14520.0,
     "lifetime_energy_kwh": 142.85,
     "lifetime_energy_wh": 142850.0,
     "current_a": 16.0,
     "currents_a": [16.0, 0.0, 0.0],
     "voltage_v": 230.0,
-    "frequency_hz": 50.0,
-    "voltage_source": "internal"
+    "voltage_source": "default",
+    "frequency_hz": 50.0
   }
   ```
 
@@ -461,16 +462,16 @@ Three standard authentication methods are supported simultaneously against the s
 ### 9. Inject external grid voltage
 - **URL**: `/api/voltage`
 - **Method**: `POST`
-- **Query Parameter**: `side` (optional, `1` or `2`)
 - **Body (JSON)**:
   ```json
-  { "voltage": 234.5 }
+  { "voltage": 234.5, "ttl_seconds": 60 }
   ```
-- **Description**: Injects a measured grid voltage from an external smart meter (Shelly, Enedis Linky, Home Assistant, etc.). When injected, Green'Up Link uses this exact voltage to compute active power ($P = U \times I$) instead of the default nominal 230V. External voltage automatically expires after 30 seconds if not refreshed.
-- **Validation**: Accepts voltage values between `180.0` and `280.0` V. Allowed even in Sniffer mode (`sniffer_mode = true`).
+  *(Note: `ttl_seconds` is optional and defaults to `60`; setting `0` resets back to `"default"` nominal 230.0 V.)*
+- **Description**: Injects a measured grid voltage from an external smart meter (Shelly, Enedis Linky, Home Assistant, etc.) globally across all charge points. When injected, Green'Up Link uses this exact voltage to compute active power ($P = U \times I$) instead of the default nominal 230 V. External voltage automatically expires after the TTL (default `60` seconds) if not refreshed.
+- **Validation**: Accepts voltage values between `100.0` and `300.0` V. Allowed even in Sniffer mode (`sniffer_mode = true`).
 - **Typical Response**:
   ```json
-  { "status": "success", "message": "External voltage updated" }
+  { "status": "success", "voltage": 234.5, "source": "external", "ttl_seconds": 60 }
   ```
 
 ---
@@ -480,7 +481,7 @@ Three standard authentication methods are supported simultaneously against the s
 - **Method**: `POST`
 - **Query Parameter**: `side` (optional, `1` or `2`)
 - **Description**: Replays the startup sequence: `RaspberryPiModeOK`, then querying information (`SoftwareVersion?`, `HardwareVersion?`, `SerialNumber?`, `Reference?`, `WeekYearProduction?`) and states (`State?`, `FM?`, `CC?`, `CCEl?`, `CP?`, `T2C?`, `SB?`, `E?`, `BT?`). The response is immediate, the sequence runs in the background.
-- **Note**: TIC detection is **never** started automatically. It must be requested explicitly via `/api/tic/refresh`.
+- **Note**: After initialization, post-init checks automatically run `TICTM:1` (on stock firmware in `State:A` when `has_tic` is true) or `About?` / `TICMode?` / `TICInfo?` (when `custom_firmware = true`). You can re-trigger TIC detection explicitly via `/api/tic/refresh`.
 - **Typical Response**:
   ```json
   { "status": "success", "message": "Initialization sequence started" }
@@ -627,43 +628,55 @@ Three standard authentication methods are supported simultaneously against the s
 
 ## 💾 Charging Session Management Endpoints
 
-Green'Up Link includes a high-resolution session recorder that logs 1-second timeseries telemetry (voltage, current, power, energy, state) to disk for every charging session.
+Green'Up Link includes an adaptive session recorder that logs timeseries telemetry (state, current, limit, voltage, power, energy) to disk for every charging session: `1` sample/second on state changes or current variations `> 0.8 A`, and `1` sample every `60` seconds in steady state.
 
 ### 15. List recorded charging sessions & active session
 - **URL**: `/api/sessions`
 - **Method**: `GET`
 - **Query Parameter**: `side` (optional, `1` or `2`, defaults to `1`)
-- **Description**: Returns all saved charging sessions stored on disk (sorted chronologically, newest first), along with a live summary of the currently active charging session (if a vehicle is actively charging).
+- **Description**: Returns all saved charging sessions stored on disk (sorted chronologically, newest first), along with a live summary of the currently active charging session (if a vehicle is plugged in).
 - **Typical Response**:
   ```json
   {
     "active_session": {
-      "session_id": "20261110_143000",
+      "session_id": "session_side1_2026-11-10_14-30-00",
       "side": 1,
-      "start_time": "2026-11-10T14:30:00Z",
+      "start_time": "2026-11-10 14:30:00",
       "elapsed_seconds": 1250,
-      "energy_wh": 3420.5,
-      "max_power_w": 7360.0,
-      "avg_power_w": 7150.2,
+      "charging_duration_seconds": 1200,
+      "total_energy_kwh": 3.42,
+      "current_a": 31.1,
+      "power_w": 7150.2,
       "max_current_a": 32.0,
       "avg_current_a": 31.1,
-      "status": "charging"
+      "max_power_w": 7360.0,
+      "avg_power_w": 7150.2,
+      "state": "D",
+      "iec_state": "C",
+      "phase": "1-phase",
+      "plug_type": "Type 2",
+      "has_csv": true
     },
     "sessions": [
       {
-        "id": "20261109_183015",
+        "id": "session_side1_2026-11-09_18-30-15",
         "side": 1,
-        "start_time": "2026-11-09T18:30:15Z",
-        "end_time": "2026-11-09T22:15:30Z",
-        "duration_seconds": 13515,
-        "energy_wh": 26400.0,
-        "max_power_w": 7360.0,
-        "avg_power_w": 7035.0,
+        "start_time": "2026-11-09 18:30:15",
+        "end_time": "2026-11-09 22:15:30",
+        "termination_reason": "Session stopped (State: A > 60s)",
+        "total_duration_seconds": 13515,
+        "charging_duration_seconds": 13200,
+        "idle_duration_seconds": 315,
+        "total_energy_kwh": 26.4,
+        "phase": "1-phase",
+        "plug_type": "Type 2",
         "max_current_a": 32.0,
         "avg_current_a": 30.6,
-        "samples_count": 13515,
-        "csv_file": "20261109_183015.csv",
-        "txt_file": "20261109_183015.txt"
+        "max_power_w": 7360.0,
+        "avg_power_w": 7035.0,
+        "has_csv": true,
+        "has_txt": true,
+        "csv_size_bytes": 18420
       }
     ]
   }
@@ -674,14 +687,14 @@ Green'Up Link includes a high-resolution session recorder that logs 1-second tim
 ### 16. Export session data
 - **URL**: `/api/sessions/:id/export`
 - **Method**: `GET`
-- **URL Parameter**: `:id` (e.g. `20261109_183015`)
+- **URL Parameter**: `:id` (e.g. `session_side1_2026-11-09_18-30-15`)
 - **Query Parameter**: `format` (optional: `csv`, `txt`, or `zip`, defaults to `csv`)
 - **Description**: Downloads detailed session telemetry recorded on disk:
-  - `csv` (`text/csv`): Full high-resolution 1-second timeseries samples:
+  - `csv` (`text/csv`): Adaptive timeseries samples (`1 s` on changes / `60 s` steady-state):
     ```text
-    timestamp,elapsed_s,voltage_v,current_a,power_w,energy_wh,state
-    2026-11-09T18:30:15Z,0,234.2,0.0,0.0,0.0,B
-    2026-11-09T18:30:16Z,1,233.8,15.8,3694.0,1.0,C
+    timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh
+    2026-11-09T18:30:15+01:00,0,B,0.00,16,234.2,0,0.000
+    2026-11-09T18:30:16+01:00,1,D,15.80,16,233.8,3694,0.001
     ...
     ```
   - `txt` (`text/plain`): Legacy ticket summary format compatible with Legrand KitCom tickets.
@@ -716,14 +729,20 @@ Green'Up Link includes a high-resolution session recorder that logs 1-second tim
   ```json
   [
     {
-      "timestamp": "2026-10-16 00:15:20.123",
+      "id": 1,
+      "timestamp": "00:15:20.123",
       "category": "SERIAL_RX",
+      "side": 1,
+      "level": "DEBUG",
       "message": "State:A"
     },
     {
-      "timestamp": "2026-10-16 00:15:21.050",
+      "id": 2,
+      "timestamp": "00:15:21.050",
       "category": "API",
-      "message": "🔍 GET request /api/state"
+      "side": null,
+      "level": "INFO",
+      "message": "GET request /api/state"
     }
   ]
   ```
@@ -754,7 +773,8 @@ Green'Up Link includes a high-resolution session recorder that logs 1-second tim
 - **Typical Response**:
   ```json
   {
-    "level": "INFO"
+    "level": "INFO",
+    "max_console_logs": 500
   }
   ```
 

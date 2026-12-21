@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" class="dark">
+<html lang="en" class="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,10 +9,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="Green'Up Link">
-    <link rel="manifest" href="/manifest.json?v=11">
-    <link rel="icon" href="/favicon.ico?v=11">
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=11">
-    <link rel="stylesheet" href="/css/style.css?v=11">
+    <link rel="manifest" href="/manifest.json?v=__GREENUP_VER__">
+    <link rel="icon" href="/favicon.ico?v=__GREENUP_VER__">
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=__GREENUP_VER__">
+    <link rel="stylesheet" href="/css/style.css?v=__GREENUP_VER__">
 </head>
 <body class="min-h-screen flex flex-col p-4 md:p-8 selection:bg-sky-500/30">
 
@@ -29,7 +29,7 @@
             <div class="flex items-center gap-1.5 mt-1 whitespace-nowrap text-[9px] md:text-xs text-slate-500">
                 <span data-i18n="header.subtitle">GUI</span>
                 <button type="button" id="btnHdrUpdate" class="update-trigger inline-flex items-center gap-1.5 align-middle" title="Check for updates"><span id="lblLinkVersion"></span><span id="hdrVersionDot" class="sys-led sys-led-muted update-dot"></span></button>
-                <span id="hdrCustomFwBadge" class="hidden custom-fw-badge inline-flex items-center text-sky-400 align-middle" title="Custom Firmware actif"><svg class="w-3.5 h-3.5" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg></span>
+                <span id="hdrCustomFwBadge" class="hidden custom-fw-badge inline-flex items-center text-sky-400 align-middle" title="Custom Firmware active" data-i18n-title="header.custom_fw_active_title"><svg class="w-3.5 h-3.5" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg></span>
             </div>
         </div>
     </div>
@@ -358,7 +358,7 @@
                 <!-- Console Filters Row (Level Dropdown + Search) -->
                 <div class="flex items-center gap-2 py-0.5">
                     <!-- Level Selector -->
-                    <select id="consoleLevelSelect" class="console-select" aria-label="Filtrer par niveau">
+                    <select id="consoleLevelSelect" class="console-select" aria-label="Filter by level" data-i18n-aria="console.level_filter_aria">
                         <option value="TRACE" data-i18n="console.level_trace">Level: TRACE</option>
                         <option value="DEBUG" data-i18n="console.level_debug">Level: DEBUG</option>
                         <option value="INFO" selected data-i18n="console.level_info">Level: INFO</option>
@@ -447,7 +447,7 @@
                     </div>
                     <div class="sys-kv-box">
                         <span class="sys-kv-label">Baudrate</span>
-                        <span id="cfgBaudRate" class="sys-kv-value">115200 bauds</span>
+                        <span id="cfgBaudRate" class="sys-kv-value">115200 baud</span>
                     </div>
                 </div>
 
@@ -597,7 +597,7 @@
         
         <!-- Telemetry Grid -->
         <div class="grid grid-cols-2 gap-4">
-            <!-- Tension -->
+            <!-- Voltage -->
             <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center">
                 <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
@@ -764,7 +764,7 @@
             <div class="update-modal-label" data-i18n="update.ssh_label">Manual update (SSH on Raspberry Pi)</div>
             <div class="update-modal-ssh-box">
                 <code id="updModalSshCmd" class="update-modal-ssh-code select-all">curl -fsSL https://raw.githubusercontent.com/BolzaW/greenup-link/main/scripts/install.sh | sudo bash</code>
-                <button type="button" id="btnCopyUpdateSsh" class="update-modal-copy-btn" title="Copier">
+                <button type="button" id="btnCopyUpdateSsh" class="update-modal-copy-btn" title="Copy" data-i18n-title="update.copy_ssh_title">
                     <svg id="iconUpdateCopy" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
                     </svg>
@@ -790,15 +790,15 @@
     </div>
 </div>
 
-<script src="/js/dom.js?v=10"></script>
-<script src="/js/i18n.js?v=7"></script>
-<script src="/js/linky.js?v=7"></script>
-<script src="/js/controls.js?v=12"></script>
-<script src="/js/visuals.js?v=7"></script>
-<script src="/js/api.js?v=12"></script>
-<script src="/js/console.js?v=8"></script>
-<script src="/js/sessions.js?v=7"></script>
-<script src="/js/config.js?v=7"></script>
-<script src="/js/main.js?v=7"></script>
+<script src="/js/dom.js?v=__GREENUP_VER__"></script>
+<script src="/js/i18n.js?v=__GREENUP_VER__"></script>
+<script src="/js/linky.js?v=__GREENUP_VER__"></script>
+<script src="/js/controls.js?v=__GREENUP_VER__"></script>
+<script src="/js/visuals.js?v=__GREENUP_VER__"></script>
+<script src="/js/api.js?v=__GREENUP_VER__"></script>
+<script src="/js/console.js?v=__GREENUP_VER__"></script>
+<script src="/js/sessions.js?v=__GREENUP_VER__"></script>
+<script src="/js/config.js?v=__GREENUP_VER__"></script>
+<script src="/js/main.js?v=__GREENUP_VER__"></script>
 </body>
 </html>

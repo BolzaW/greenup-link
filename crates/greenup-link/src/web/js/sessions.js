@@ -44,9 +44,9 @@ function formatSessionDuration(totalSeconds, includeSeconds = true) {
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
     const sec = s % 60;
-    const hLabel = t('sessions.time_h') || 'h';
-    const mLabel = t('sessions.time_m') || 'm';
-    const sLabel = t('sessions.time_s') || 's';
+    const hLabel = t('sessions.time_h', 'h');
+    const mLabel = t('sessions.time_m', 'm');
+    const sLabel = t('sessions.time_s', 's');
 
     if (h > 0) {
         if (!includeSeconds) {
@@ -78,8 +78,8 @@ function formatChartTimeLabel(totalSeconds, maxT = null, includeSeconds = false)
     const s = Math.max(0, Math.floor(totalSeconds));
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
-    const hLabel = t('sessions.time_h') || 'h';
-    const mLabel = t('sessions.time_m') || 'm';
+    const hLabel = t('sessions.time_h', 'h');
+    const mLabel = t('sessions.time_m', 'm');
 
     if (h > 0) {
         return m > 0 ? `${h}${hLabel}${m.toString().padStart(2, '0')}` : `${h}${hLabel}`;
@@ -91,42 +91,42 @@ function formatSessionState(st, iecState) {
     if (!st) return '--';
     const s = st.toUpperCase();
     if (s === 'D' || s === 'E' || s === 'G' || s === 'H') {
-        return `${t('sessions.state_charging') || 'En charge'} (${s})`;
+        return `${t('sessions.state_charging', 'Charging')} (${s})`;
     } else if (s === 'C') {
-        return `${t('sessions.state_waiting_car') || 'Waiting for vehicle'} (${s})`;
+        return `${t('sessions.state_waiting_car', 'Waiting for EV')} (${s})`;
     } else if (s === 'B' || s === 'F') {
-        return `${t('sessions.state_waiting_station') || 'Waiting for station'} (${s})`;
+        return `${t('sessions.state_waiting_station', 'Waiting for station')} (${s})`;
     } else if (s === 'I') {
-        return `${t('sessions.state_complete') || 'Charge complete (Standby)'} (${s})`;
+        return `${t('sessions.state_complete', 'Charge complete (Standby)')} (${s})`;
     } else if (s === 'A') {
-        return `${t('sessions.state_disconnected') || 'Unplugged'} (${s})`;
+        return `${t('sessions.state_disconnected', 'Disconnected (Ending soon)')} (${s})`;
     } else if (s === 'L') {
-        return `${t('sessions.state_unlatched') || 'Cable unlatched'} (${s})`;
+        return `${t('sessions.state_unlatched', 'Cable unlatched')} (${s})`;
     } else if (['R', 'V', 'X', 'ST', 'S', 'T', 'U', 'Y', 'Z'].includes(s)) {
-        return `${t('sessions.state_fault') || 'Station fault'} (${s})`;
+        return `${t('sessions.state_fault', 'Station fault')} (${s})`;
     }
-    return `${t('state.connected') || 'Connected'} (${s})`;
+    return `${t('state.connected', 'Connected')} (${s})`;
 }
 
 function formatTerminationReason(reason) {
     if (!reason || reason === '--') return '--';
     const r = reason.trim();
     if (r.includes('State: A') || r.toLowerCase().includes('state: a') || r.toLowerCase().includes('disconnected')) {
-        return t('sessions.reason_unplugged') || 'Vehicle unplugged';
+        return t('sessions.reason_unplugged', 'Vehicle disconnected');
     }
     if (r.includes('State: L') || r.toLowerCase().includes('unlocked') || r.toLowerCase().includes('unlatched')) {
-        return t('sessions.reason_unlatched') || 'Cable unlatched';
+        return t('sessions.reason_unlatched', 'Cable unlatched');
     }
     if (r.toLowerCase().includes('fault') || r.toLowerCase().includes('safety')) {
         const match = r.match(/State:\s*([A-Za-z0-9_-]+)/i);
         const codeSuffix = match ? ` (${match[1]})` : '';
-        return `${t('sessions.reason_fault') || 'Station fault'}${codeSuffix}`;
+        return `${t('sessions.reason_fault', 'Station fault')}${codeSuffix}`;
     }
     if (r.toLowerCase().includes('shutdown')) {
-        return t('sessions.reason_shutdown') || 'Link / service stopped';
+        return t('sessions.reason_shutdown', 'Connection / Service closed');
     }
     if (r.toLowerCase().includes('superseded')) {
-        return t('sessions.reason_superseded') || 'New session detected';
+        return t('sessions.reason_superseded', 'New session detected');
     }
     return r;
 }
@@ -134,6 +134,7 @@ function formatTerminationReason(reason) {
 function formatPlugAndPhase(plugType, rawPhase) {
     const plug = plugType || 'Type 2';
     const lower = plug.toLowerCase();
+    // Legacy compatibility: older TXT summaries used "domestique" / "domestic"
     if (lower.includes('domestique') || lower.includes('domestic') || lower.includes('schuko')) {
         return `${plug} • 1-phase`;
     }
@@ -230,7 +231,7 @@ function updateSessionsDropdown(isDefaultSelectionRequested) {
         opt.disabled = true;
         opt.selected = true;
         opt.setAttribute('data-i18n', 'sessions.no_sessions');
-        opt.innerText = t('sessions.no_sessions') || 'No recorded sessions';
+        opt.innerText = t('sessions.no_sessions', 'No sessions recorded');
         select.appendChild(opt);
         renderEmptySessionView();
         return;
@@ -297,7 +298,7 @@ function renderMetricCard() {
 
     if (subLabelEl) {
         subLabelEl.setAttribute('data-i18n', 'sessions.stat_max_avg');
-        subLabelEl.innerText = t('sessions.stat_max_avg') || 'Max / Moyenne';
+        subLabelEl.innerText = t('sessions.stat_max_avg', 'Max / Average');
     }
 
     if (!s) {
@@ -310,7 +311,7 @@ function renderMetricCard() {
     if (sessionMetricMode === 'current') {
         if (titleEl) {
             titleEl.setAttribute('data-i18n', 'sessions.stat_current_max');
-            titleEl.innerText = t('sessions.stat_current_max') || 'Courant';
+            titleEl.innerText = t('sessions.stat_current_max', 'Current');
         }
         if (valuesContainer) {
             valuesContainer.className = 'text-sm sm:text-base font-bold text-emerald-400 font-mono mt-1 flex items-baseline truncate';
@@ -324,7 +325,7 @@ function renderMetricCard() {
         // power mode
         if (titleEl) {
             titleEl.setAttribute('data-i18n', 'sessions.stat_power_max');
-            titleEl.innerText = t('sessions.stat_power_max') || 'Puissance';
+            titleEl.innerText = t('sessions.stat_power_max', 'Power');
         }
         if (valuesContainer) {
             valuesContainer.className = 'text-sm sm:text-base font-bold text-sky-400 font-mono mt-1 flex items-baseline truncate';
@@ -357,7 +358,7 @@ function setSessionMetricMode(mode) {
     if (chartTitle) {
         const key = mode === 'current' ? 'sessions.chart_current_curve' : 'sessions.chart_power_curve';
         chartTitle.setAttribute('data-i18n', key);
-        chartTitle.innerText = t(key) || (mode === 'current' ? 'Courbe de courant' : 'Courbe de puissance');
+        chartTitle.innerText = t(key, mode === 'current' ? 'Current curve' : 'Power curve');
     }
     if (chartDot) {
         if (mode === 'current') {
@@ -396,7 +397,7 @@ function renderEmptySessionView() {
     const reasonEl = document.getElementById('sessionValReason');
     if (reasonEl) {
         reasonEl.setAttribute('data-i18n', 'sessions.no_sessions');
-        reasonEl.innerText = t('sessions.no_sessions') || 'No recorded sessions';
+        reasonEl.innerText = t('sessions.no_sessions', 'No sessions recorded');
         reasonEl.title = '';
     }
     setElemText('sessionValEndTime', '--');
@@ -438,17 +439,17 @@ function onSessionSelected(id) {
         if (reasonEl) {
             reasonEl.removeAttribute('data-i18n');
             reasonEl.innerText = formatSessionState(act.state, act.iec_state);
-            const iecPart = act.iec_state ? ` • IEC 61851: State ${act.iec_state}` : '';
-            reasonEl.title = `Legrand state: ${act.state}${iecPart}`;
+            const iecPart = act.iec_state ? ` • IEC 61851: ${t('sessions.state_prefix', 'State')} ${act.iec_state}` : '';
+            reasonEl.title = `${t('sessions.legrand_state_prefix', 'Legrand state:')} ${act.state}${iecPart}`;
         }
         // Removes any reference to live data
-        setElemText('sessionValEndTime', t('sessions.active_ongoing') || 'Session en cours');
+        setElemText('sessionValEndTime', t('sessions.active_ongoing', 'Active session'));
 
         const hasCsv = act.has_csv !== false;
         if (btnZip) btnZip.disabled = !hasCsv;
         if (btnDel) {
             btnDel.disabled = true;
-            btnDel.title = t('sessions.delete_disabled_active') || "Cannot delete the session currently charging";
+            btnDel.title = t('sessions.delete_disabled_active', 'Cannot delete currently active charging session');
         }
 
         // Fetch active CSV data for live chart (if file recording is enabled)
@@ -479,12 +480,12 @@ function onSessionSelected(id) {
             reasonElem.innerText = formatTerminationReason(s.termination_reason);
             reasonElem.title = s.termination_reason || '';
         }
-        setElemText('sessionValEndTime', s.end_time ? `Fin: ${s.end_time}` : '--');
+        setElemText('sessionValEndTime', s.end_time ? `${t('sessions.end_prefix', 'End:')} ${s.end_time}` : '--');
 
         if (btnZip) btnZip.disabled = !s.has_csv && !s.has_txt;
         if (btnDel) {
             btnDel.disabled = false;
-            btnDel.title = t('sessions.delete_title') || 'Delete session';
+            btnDel.title = t('sessions.delete_title', 'Delete session');
         }
 
         loadAndDisplayChart(s.id);
@@ -503,7 +504,7 @@ function setElemText(id, text) {
 async function loadAndDisplayChart(sessionId) {
     const statusElem = document.getElementById('sessionChartStatus');
     if (statusElem && currentChartPoints.length === 0) {
-        statusElem.innerText = t('sessions.chart_loading') || 'Chargement...';
+        statusElem.innerText = t('sessions.chart_loading', 'Loading...');
     }
 
     if (sessionCsvCache.has(sessionId)) {
@@ -792,17 +793,25 @@ function setupChartInteractions() {
                 : formatSessionDuration(p.t);
             const stateLabel = p.state ? formatSessionState(p.state) : '';
             const stateStr = stateLabel ? ` • ${stateLabel}` : '';
+            tooltip.textContent = '';
+            const primaryRow = document.createElement('div');
+            const secondarySpan = document.createElement('span');
+            secondarySpan.className = 'text-slate-300 font-normal';
             if (sessionMetricMode === 'current') {
-                tooltip.innerHTML = `
-                    <div class="font-bold text-emerald-400 font-mono">${p.amps.toFixed(1)} A <span class="text-slate-300 font-normal">(${p.kw.toFixed(2)} kW)</span></div>
-                    <div class="text-[9px] text-slate-400 font-mono mt-0.5">${timeStr}${stateStr}</div>
-                `;
+                primaryRow.className = 'font-bold text-emerald-400 font-mono';
+                primaryRow.appendChild(document.createTextNode(`${p.amps.toFixed(1)} A `));
+                secondarySpan.textContent = `(${p.kw.toFixed(2)} kW)`;
             } else {
-                tooltip.innerHTML = `
-                    <div class="font-bold text-sky-400 font-mono">${p.kw.toFixed(2)} kW <span class="text-slate-300 font-normal">(${p.amps.toFixed(1)} A)</span></div>
-                    <div class="text-[9px] text-slate-400 font-mono mt-0.5">${timeStr}${stateStr}</div>
-                `;
+                primaryRow.className = 'font-bold text-sky-400 font-mono';
+                primaryRow.appendChild(document.createTextNode(`${p.kw.toFixed(2)} kW `));
+                secondarySpan.textContent = `(${p.amps.toFixed(1)} A)`;
             }
+            primaryRow.appendChild(secondarySpan);
+            const metaRow = document.createElement('div');
+            metaRow.className = 'text-[9px] text-slate-400 font-mono mt-0.5';
+            metaRow.textContent = `${timeStr}${stateStr}`;
+            tooltip.appendChild(primaryRow);
+            tooltip.appendChild(metaRow);
             tooltip.style.display = 'block';
             tooltip.style.left = `${mouseX}px`;
             tooltip.style.top = `${mouseY}px`;
@@ -859,7 +868,7 @@ async function downloadSelectedSessionZip() {
                 const errData = await res.json();
                 if (errData && errData.error) errMsg = errData.error;
             } catch (_) {}
-            alert('Export error: ' + errMsg);
+            alert(t('sessions.export_error', 'Export error: ') + errMsg);
             return;
         }
 
@@ -875,7 +884,7 @@ async function downloadSelectedSessionZip() {
         document.body.removeChild(a);
     } catch (e) {
         console.error('Download error:', e);
-        alert('Download error: ' + e);
+        alert(t('sessions.download_error', 'Download error: ') + e);
     } finally {
         if (iconSpinner) iconSpinner.classList.add('hidden');
         if (iconZip) iconZip.classList.remove('hidden');
@@ -915,7 +924,7 @@ async function handleDeleteSessionClick() {
         // First click: ask for confirmation
         btnDel.classList.add('confirming');
         if (lblDel) {
-            lblDel.innerText = (typeof t === 'function' ? t('sessions.delete_confirm') : 'Confirmer ?') || 'Confirmer ?';
+            lblDel.innerText = typeof t === 'function' ? t('sessions.delete_confirm', 'Confirm?') : 'Confirm?';
             lblDel.classList.remove('hidden');
         }
 
@@ -934,7 +943,7 @@ async function handleDeleteSessionClick() {
 
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
-                alert((t('sessions.delete_failed') || 'Failed: ') + (errData.error || res.statusText));
+                alert(t('sessions.delete_failed', 'Failed to delete session: ') + (errData.error || res.statusText));
                 return;
             }
 
@@ -946,7 +955,7 @@ async function handleDeleteSessionClick() {
             await loadSessionsData(true);
         } catch (e) {
             console.error('Delete error:', e);
-            alert('Delete error: ' + e);
+            alert(t('sessions.delete_failed', 'Failed to delete session: ') + e);
         }
     }
 }

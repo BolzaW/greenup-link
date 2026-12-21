@@ -203,7 +203,7 @@ Field analysis reveals major architectural flaws in the native ATmega TIC load-s
 
 ### 4.6 Caution: Mixing Physical TIC with External Software EMS (EVCC / HA)
 While running both the physical TIC link and an external energy management system (like EVCC or Home Assistant) is technically functional, **co-habitation is not recommended**:
-- The ATmega's internal 10-second TIC load-balancing loop and EVCC's dynamic control loop (`CCEl:XX`) operate concurrently without coordination.
+- The ATmega's internal 10-second TIC load-balancing loop and EVCC's dynamic control loop (`CC:XX`) operate concurrently without coordination.
 - Under fast solar fluctuations or large domestic load steps, having two independent controllers adjusting the current setpoint simultaneously can produce setpoint oscillations or unwanted charge interruptions.
 - **Recommendation:** If you use EVCC for dynamic solar charging or home load-balancing, let EVCC handle all measurements and setpoint modulations via software, without wiring the physical TIC to the station.
 
@@ -248,7 +248,7 @@ When invoking `enable` via REST (`POST /api/charge`) or MQTT (`.../control/charg
 
 #### Charge Stop / Block (`action: "disable"`):
 When invoking `disable` (or MQTT `"off"`):
-1. **Local Override Guard**: Checks if a local button override is active (`local_override`). If active, the command is ignored (returns `409 Conflict` with remaining cooldown seconds or `-1` if locked for the whole session).
+1. **Local Override Guard**: Checks if a local button override is active (`local_override`). If active, the command is ignored (returns `200 OK` with `{"status": "ignored", ...}` and remaining cooldown seconds, or `-1` if locked for the whole session).
 2. **Core Inhibition**: Sends `DNOK` (releases derogation) followed by `FM2:1` (asserts Contact 1 conditioning, simulating peak hours).
 3. **Releases Forced Flags**: If manual forcing was engaged (`T2FOK` or `2PFOK`), sends `T2FNOK` / `2PFNOK` to clear them.
 4. **Clears Local Override**: Once the disable is accepted, any pending local override flag is cleared.
