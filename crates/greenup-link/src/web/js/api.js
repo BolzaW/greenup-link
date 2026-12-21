@@ -753,6 +753,7 @@ async function fetchTelemetry() {
             sniffer_mode: (station && station.serial_connection) ? !!station.serial_connection.sniffer_mode : false,
         };
         window.lastTelemetry = data;
+        window.lastStation = station;
 
         if (!window.isUsbConnected) {
             renderVoltageCard(station, conn);
@@ -1124,6 +1125,7 @@ async function triggerManualUpdateCheck() {
 }
 
 window.energyDisplayMode = localStorage.getItem('greenup_energy_display_mode') === 'lifetime' ? 'lifetime' : 'session';
+window.phaseDisplayMode = localStorage.getItem('greenup_phase_display_mode') === '1p' ? '1p' : '3p';
 
 function isThreePhaseStation(station, conn) {
     const caps = (station && station.capabilities) || window.stationCapabilities;
@@ -1134,6 +1136,28 @@ function isThreePhaseStation(station, conn) {
         }
     }
     return false;
+}
+
+function updatePhaseToggleUi(isTriStation) {
+    const is3p = window.phaseDisplayMode === '3p';
+    document.querySelectorAll('.js-phase-mode-toggle').forEach((btn) => {
+        btn.classList.toggle('hidden', !isTriStation);
+    });
+    document.querySelectorAll('.js-phase-1p-label').forEach((el) => {
+        el.classList.toggle('active', !is3p);
+    });
+    document.querySelectorAll('.js-phase-3p-label').forEach((el) => {
+        el.classList.toggle('active', is3p);
+    });
+}
+
+function setPhaseDisplayMode(mode) {
+    window.phaseDisplayMode = mode === '1p' ? '1p' : '3p';
+    localStorage.setItem('greenup_phase_display_mode', window.phaseDisplayMode);
+    const station = window.lastStation || null;
+    const conn = window.lastConnector || null;
+    renderVoltageCard(station, conn);
+    renderCurrentCard(station, conn);
 }
 
 function voltageSourceTooltip(source, remainingSecs) {
@@ -1148,13 +1172,15 @@ function voltageSourceTooltip(source, remainingSecs) {
 }
 
 function renderVoltageCard(station, conn) {
-    const isTri = isThreePhaseStation(station, conn);
-    if (cardVoltage) cardVoltage.classList.toggle('telemetry-card-tri', isTri);
-    if (voltageMonoWrap) voltageMonoWrap.classList.toggle('hidden', isTri);
-    if (voltageTriWrap) voltageTriWrap.classList.toggle('hidden', !isTri);
+    const isTriStation = isThreePhaseStation(station, conn);
+    updatePhaseToggleUi(isTriStation);
+    const showTri = isTriStation && window.phaseDisplayMode === '3p';
+    if (cardVoltage) cardVoltage.classList.toggle('telemetry-card-tri', showTri);
+    if (voltageMonoWrap) voltageMonoWrap.classList.toggle('hidden', showTri);
+    if (voltageTriWrap) voltageTriWrap.classList.toggle('hidden', !showTri);
 
     const connected = window.isUsbConnected && conn && conn.meter;
-    if (isTri) {
+    if (showTri) {
         const voltages = connected && Array.isArray(conn.meter.voltages_v)
             ? conn.meter.voltages_v
             : [null, null, null];
@@ -1191,8 +1217,12 @@ function renderVoltageCard(station, conn) {
         if (valVoltageUnit) valVoltageUnit.className = 'text-slate-500 font-semibold transition-colors duration-200';
         valVoltage.title = '';
     } else {
-        const src = conn.meter.voltage_source || 'default';
-        valVoltage.textContent = conn.meter.voltage_v.toFixed(1);
+        const useL1 = isTriStation && Array.isArray(conn.meter.voltages_v) && conn.meter.voltages_v[0] != null && isFinite(conn.meter.voltages_v[0]);
+        const v = useL1 ? conn.meter.voltages_v[0] : conn.meter.voltage_v;
+        const src = (isTriStation && Array.isArray(conn.meter.voltage_sources) && conn.meter.voltage_sources[0])
+            ? conn.meter.voltage_sources[0]
+            : (conn.meter.voltage_source || 'default');
+        valVoltage.textContent = v.toFixed(1);
         if (src === 'external') {
             valVoltage.className = 'text-3xl font-extrabold text-sky-400 font-mono tracking-tight transition-colors duration-200';
             if (valVoltageUnit) valVoltageUnit.className = 'text-sky-600 font-semibold transition-colors duration-200';
@@ -1203,20 +1233,22 @@ function renderVoltageCard(station, conn) {
             valVoltage.className = 'text-3xl font-extrabold text-white font-mono tracking-tight transition-colors duration-200';
             if (valVoltageUnit) valVoltageUnit.className = 'text-slate-500 font-semibold transition-colors duration-200';
         }
-        valVoltage.title = voltageSourceTooltip(src, src === 'default' ? null : conn.meter.voltage_ttl_remaining_s);
+        const tip = voltageSourceTooltip(src, src === 'default' ? null : conn.meter.voltage_ttl_remaining_s);
+        valVoltage.title = isTriStation ? `L1 — ${tip}` : tip;
     }
 }
 
 function renderCurrentCard(station, conn) {
-    const isTri = isThreePhaseStation(station, conn);
-    if (cardCurrent) cardCurrent.classList.toggle('telemetry-card-tri', isTri);
-    if (currentMonoWrap) currentMonoWrap.classList.toggle('hidden', isTri);
-    if (currentTriWrap) currentTriWrap.classList.toggle('hidden', !isTri);
+    const isTriStation = isThreePhaseStation(station, conn);
+    const showTri = isTriStation && window.phaseDisplayMode === '3p';
+    if (cardCurrent) cardCurrent.classList.toggle('telemetry-card-tri', showTri);
+    if (currentMonoWrap) currentMonoWrap.classList.toggle('hidden', showTri);
+    if (currentTriWrap) currentTriWrap.classList.toggle('hidden', !showTri);
 
     const connected = window.isUsbConnected && conn && conn.meter;
     const baseTooltip = window.t ? t('telemetry.current_tooltip') : 'Current measured by the charging station (serial port)';
 
-    if (isTri) {
+    if (showTri) {
         const currents = connected && Array.isArray(conn.meter.currents_a)
             ? conn.meter.currents_a
             : [null, null, null];
@@ -1246,9 +1278,10 @@ function renderCurrentCard(station, conn) {
     if (!connected) {
         valCurrent.textContent = '--';
     } else {
-        valCurrent.textContent = conn.meter.current_a.toFixed(1);
+        const useL1 = isTriStation && Array.isArray(conn.meter.currents_a) && conn.meter.currents_a[0] != null && isFinite(conn.meter.currents_a[0]);
+        valCurrent.textContent = (useL1 ? conn.meter.currents_a[0] : conn.meter.current_a).toFixed(1);
     }
-    valCurrent.title = baseTooltip;
+    valCurrent.title = isTriStation ? `L1 — ${baseTooltip}` : baseTooltip;
 }
 
 function formatLifetimeEnergyKwh(kwh) {
@@ -1298,12 +1331,18 @@ function setEnergyDisplayMode(mode) {
 
 document.addEventListener('DOMContentLoaded', () => {
     updateEnergyToggleUi();
+    updatePhaseToggleUi(false);
     const btnEnergyToggle = document.getElementById('btnEnergyModeToggle');
     if (btnEnergyToggle) {
         btnEnergyToggle.addEventListener('click', () => {
             setEnergyDisplayMode(window.energyDisplayMode === 'lifetime' ? 'session' : 'lifetime');
         });
     }
+    document.querySelectorAll('.js-phase-mode-toggle').forEach((btnPhaseToggle) => {
+        btnPhaseToggle.addEventListener('click', () => {
+            setPhaseDisplayMode(window.phaseDisplayMode === '3p' ? '1p' : '3p');
+        });
+    });
 
     const btnHdr = document.getElementById('btnHdrUpdate');
     const btnSys = document.getElementById('btnSysUpdate');

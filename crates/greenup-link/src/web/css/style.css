@@ -2446,55 +2446,47 @@ input[type=range]:disabled::-moz-range-thumb {
     font-weight: 800;
 }
 
-/* --- Three-Phase Compact Telemetry Rows (Voltage & Current Cards) --- */
-.telemetry-card-tri {
-    padding-top: 0.9rem;
-    padding-bottom: 0.9rem;
-}
-
-.telemetry-card-tri .telemetry-card-header {
-    margin-bottom: 0.35rem;
-}
-
+/* --- Three-Phase Horizontal Telemetry Columns (Voltage & Current Cards) --- */
 .telemetry-tri-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem;
     width: 100%;
+    align-items: center;
+    min-height: 2.25rem;
 }
 
 .telemetry-tri-row {
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
+    justify-content: center;
+    min-width: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-variant-numeric: tabular-nums;
-    line-height: 1.15;
+    line-height: 1.1;
 }
 
-.telemetry-tri-label {
-    font-size: 0.65rem;
-    font-weight: 700;
-    color: #64748b;
-    letter-spacing: 0.04em;
-    user-select: none;
+.telemetry-tri-row + .telemetry-tri-row {
+    border-left: 1px solid rgba(51, 65, 85, 0.7);
+    padding-left: 0.25rem;
 }
 
 .telemetry-tri-value-wrap {
     display: inline-flex;
     align-items: baseline;
-    gap: 2px;
+    gap: 1px;
+    max-width: 100%;
 }
 
 .telemetry-tri-val {
-    font-size: 0.9rem;
+    font-size: 0.98rem;
     font-weight: 800;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.03em;
     transition: color 0.2s ease;
 }
 
 .telemetry-tri-unit {
-    font-size: 0.65rem;
+    font-size: 0.68rem;
     font-weight: 600;
     transition: color 0.2s ease;
 }
@@ -2540,12 +2532,17 @@ input[type=range]:disabled::-moz-range-thumb {
     color: #475569;
 }
 
-@media (max-width: 420px) {
-    .telemetry-tri-val {
-        font-size: 0.8rem;
+@media (max-width: 480px) {
+    .telemetry-tri-list {
+        gap: 0.15rem;
     }
-    .telemetry-tri-label,
+    .telemetry-tri-row + .telemetry-tri-row {
+        padding-left: 0.15rem;
+    }
+    .telemetry-tri-val {
+        font-size: 0.78rem;
+    }
     .telemetry-tri-unit {
-        font-size: 0.6rem;
+        font-size: 0.56rem;
     }
 }
