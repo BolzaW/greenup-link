@@ -173,7 +173,7 @@
   },
   "system": {
     "serial_section": "Liaison Série & Carte Borne",
-    "network_section": "Configuration Réseau & Clé API",
+    "network_section": "Configuration Réseau",
     "btn_init": "Réinitialiser liaison",
     "btn_init_desc": "Réinitialise la communication USB",
     "btn_reset": "Redémarrer carte (Reset)",

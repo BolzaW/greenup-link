@@ -173,7 +173,7 @@
   },
   "system": {
     "serial_section": "Serial Link & Station Board",
-    "network_section": "Network Configuration & API Key",
+    "network_section": "Network Configuration",
     "btn_init": "Reset link",
     "btn_init_desc": "Resets USB communication",
     "btn_reset": "Restart board (Reset)",
