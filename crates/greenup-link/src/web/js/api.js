@@ -17,7 +17,10 @@ let sessionsInitialized = false;
 let configInitialized = false;
 let telemetryTimer = null;
 let isOfflineReconnecting = false;
+let isProbingReconnection = false;
 let offlineProbeTimer = null;
+let telemetryRequestSeq = 0;
+let lastSuccessfulTelemetrySeq = 0;
 
 function startTelemetryPolling() {
     if (telemetryTimer) clearInterval(telemetryTimer);
@@ -31,6 +34,14 @@ function stopTelemetryPolling() {
     }
 }
 
+function clearOfflineReconnection() {
+    if (offlineProbeTimer) {
+        clearInterval(offlineProbeTimer);
+        offlineProbeTimer = null;
+    }
+    isOfflineReconnecting = false;
+}
+
 function handleServerOffline() {
     if (isOfflineReconnecting) return;
     isOfflineReconnecting = true;
@@ -39,9 +50,14 @@ function handleServerOffline() {
         stopLogStream();
     }
 
+    // Invalidate cached visual state so the next updateVisuals() restores lblState
+    // even when the charger state has not changed while offline.
+    window.lastVisualState = undefined;
+
     const lblState = document.getElementById('lblState');
     if (lblState) {
         lblState.innerText = (typeof t === 'function' ? t('state.offline') : 'Hors ligne') || 'Hors ligne';
+        lblState.classList.remove('text-slate-300');
         lblState.classList.add('text-rose-500');
     }
 
@@ -50,6 +66,8 @@ function handleServerOffline() {
 }
 
 async function probeServerReconnection() {
+    if (isProbingReconnection) return;
+    isProbingReconnection = true;
     try {
         const token = getApiToken();
         const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
@@ -58,9 +76,7 @@ async function probeServerReconnection() {
         const status = await res.json();
 
         // Server is reachable again!
-        clearInterval(offlineProbeTimer);
-        offlineProbeTimer = null;
-        isOfflineReconnecting = false;
+        clearOfflineReconnection();
 
         window.isAuthResolved = true;
         window.isAuthRequired = !!status.auth_required;
@@ -79,6 +95,8 @@ async function probeServerReconnection() {
         }
     } catch (_) {
         // Server still unreachable, retry on next interval
+    } finally {
+        isProbingReconnection = false;
     }
 }
 window.handleServerOffline = handleServerOffline;
@@ -221,19 +239,19 @@ function updateLogoutButton() {
     if (!window.isAuthRequired) {
         // 🔓 Mode Open LAN: open padlock in amber/orange
         btn.className = 'header-auth-btn auth-open';
-        btn.title = (typeof t === 'function' ? t('auth.open_lan_tooltip') : "Accès libre (LAN) : les API REST ne sont pas protégées par un mot de passe.") || "Accès libre (LAN) : les API REST ne sont pas protégées par un mot de passe.";
+        btn.title = (typeof t === 'function' ? t('auth.open_lan_tooltip') : "Open access (LAN): REST APIs are not password-protected.") || "Open access (LAN): REST APIs are not password-protected.";
         if (iconLockClosed) iconLockClosed.classList.add('hidden');
         if (iconLockOpen) iconLockOpen.classList.remove('hidden');
     } else if (window.isAuthenticated) {
         // 🔒 Mode Authenticated: closed padlock in emerald
         btn.className = 'header-auth-btn auth-locked-ok';
-        btn.title = (typeof t === 'function' ? t('auth.logout_title') : "Session authentifiée (cliquer pour verrouiller)") || "Session authentifiée (cliquer pour verrouiller)";
+        btn.title = (typeof t === 'function' ? t('auth.logout_title') : "Authenticated session (click to lock)") || "Authenticated session (click to lock)";
         if (iconLockClosed) iconLockClosed.classList.remove('hidden');
         if (iconLockOpen) iconLockOpen.classList.add('hidden');
     } else if (window.isKioskMode) {
         // 🔓 Mode Kiosk / Consultation Libre: sky blue padlock
         btn.className = 'header-auth-btn auth-kiosk';
-        btn.title = (typeof t === 'function' ? t('auth.kiosk_tooltip') : "Mode consultation libre (cliquer pour vous authentifier)") || "Mode consultation libre (cliquer pour vous authentifier)";
+        btn.title = (typeof t === 'function' ? t('auth.kiosk_tooltip') : "Read-only browsing mode (click to authenticate)") || "Read-only browsing mode (click to authenticate)";
         if (iconLockClosed) iconLockClosed.classList.remove('hidden');
         if (iconLockOpen) iconLockOpen.classList.add('hidden');
     } else {
@@ -433,13 +451,19 @@ async function onAuthenticatedStart() {
 
 // Global wake-up trigger for mobile browsers returning from sleep/background
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && window.canReadData()) {
-        fetchTelemetry();
-        fetchInfo();
+    if (document.visibilityState === 'visible') {
+        if (isOfflineReconnecting) {
+            probeServerReconnection();
+        } else if (window.canReadData()) {
+            fetchTelemetry();
+            fetchInfo();
+        }
     }
 });
 window.addEventListener('focus', () => {
-    if (window.canReadData()) {
+    if (isOfflineReconnecting) {
+        probeServerReconnection();
+    } else if (window.canReadData()) {
         fetchTelemetry();
     }
 });
@@ -475,7 +499,7 @@ async function fetchInfo() {
         const hwVer = station.hardware_version;
         const swVer = station.firmware_version || station.software_version;
         let line1 = [];
-        if (modelRef) line1.push(`Réf: ${modelRef}`);
+        if (modelRef) line1.push(`Ref: ${modelRef}`);
         if (hwVer) line1.push(`HW: ${hwVer}`);
         if (swVer) line1.push(`SW: ${swVer}`);
         boardInfo.innerText = line1.length > 0 ? line1.join(' | ') : t('info.not_available');
@@ -550,7 +574,7 @@ async function fetchInfo() {
         window.boardInfoComplete = !!(modelRef && swVer && station.serial_number);
 
     } catch (err) {
-        console.error("Erreur infos", err);
+        console.error("Info error", err);
     }
 }
 
@@ -677,10 +701,23 @@ function updateUsbStatus(serial) {
 
 async function fetchTelemetry() {
     if (!window.canReadData()) return;
+    const reqSeq = ++telemetryRequestSeq;
     try {
         const response = await apiFetch('/api/state');
         if (!response.ok) return;
         const snapshot = await response.json();
+        lastSuccessfulTelemetrySeq = Math.max(lastSuccessfulTelemetrySeq, reqSeq);
+        if (isOfflineReconnecting) {
+            clearOfflineReconnection();
+            window.lastVisualState = undefined;
+            if (!telemetryTimer) {
+                startTelemetryPolling();
+            }
+            const consolePanel = document.getElementById('consolePanel');
+            if (consolePanel && !consolePanel.classList.contains('hidden') && typeof startLogStream === 'function') {
+                startLogStream();
+            }
+        }
         const station = snapshot.station;
         const connectors = snapshot.connectors || [];
 
@@ -751,11 +788,11 @@ async function fetchTelemetry() {
                 valVoltage.className = 'text-3xl font-extrabold text-sky-400 font-mono tracking-tight transition-colors duration-200';
                 if (valVoltageUnit) valVoltageUnit.className = 'text-sky-600 font-semibold transition-colors duration-200';
                 const remaining = conn.meter.voltage_ttl_remaining_s != null ? ` (${conn.meter.voltage_ttl_remaining_s}s)` : '';
-                valVoltage.title = (window.t ? t('telemetry.voltage_external_tooltip') : 'Tension réseau mesurée par source externe') + remaining;
+                valVoltage.title = (window.t ? t('telemetry.voltage_external_tooltip') : 'Grid voltage measured by external source') + remaining;
             } else {
                 valVoltage.className = 'text-3xl font-extrabold text-white font-mono tracking-tight transition-colors duration-200';
                 if (valVoltageUnit) valVoltageUnit.className = 'text-slate-500 font-semibold transition-colors duration-200';
-                valVoltage.title = window.t ? t('telemetry.voltage_default_tooltip') : 'Tension réseau théorique par défaut (230 V)';
+                valVoltage.title = window.t ? t('telemetry.voltage_default_tooltip') : 'Default theoretical grid voltage (230 V)';
             }
             valCurrent.innerText = conn.meter.current_a.toFixed(1);
             valPower.innerText = (conn.meter.power_w).toFixed(0);
@@ -806,7 +843,10 @@ async function fetchTelemetry() {
         }
 
     } catch (err) {
-        console.error("Erreur polling", err);
+        if (reqSeq !== telemetryRequestSeq || lastSuccessfulTelemetrySeq > reqSeq) {
+            return;
+        }
+        console.error("Polling error", err);
         handleServerOffline();
     }
 }
@@ -820,12 +860,12 @@ function updateBleStatusIndicator(enabled) {
         bar.className = 'sys-status-bar sys-status-bar-on';
         dot.className = 'sys-led sys-led-sky';
         txt.setAttribute('data-i18n', 'system.ble_status_on');
-        txt.innerText = (typeof t === 'function' ? t('system.ble_status_on') : 'Bluetooth actif sur la borne') || 'Bluetooth actif sur la borne';
+        txt.innerText = (typeof t === 'function' ? t('system.ble_status_on') : 'Bluetooth enabled on the station') || 'Bluetooth enabled on the station';
     } else {
         bar.className = 'sys-status-bar sys-status-bar-off';
         dot.className = 'sys-led sys-led-muted';
         txt.setAttribute('data-i18n', 'system.ble_status_off');
-        txt.innerText = (typeof t === 'function' ? t('system.ble_status_off') : 'Bluetooth désactivé sur la borne') || 'Bluetooth désactivé sur la borne';
+        txt.innerText = (typeof t === 'function' ? t('system.ble_status_off') : 'Bluetooth disabled on the station') || 'Bluetooth disabled on the station';
     }
 }
 
@@ -856,7 +896,7 @@ async function toggleBluetooth() {
 
         if (!response.ok) {
             const data = await response.json();
-            alert(t('alert.error') + (data.error || 'Erreur'));
+            alert(t('alert.error') + (data.error || 'Error'));
             btToggle.checked = !desiredState;
             updateBleStatusIndicator(!desiredState);
         } else {
@@ -892,7 +932,7 @@ async function sendPostAction(url, bodyObj = null) {
         return;
     }
     if (window.currentSupervisionMode === 'local') {
-        alert(typeof t === 'function' ? t('controls.local_mode_notice') : 'Mode Passif actif : les commandes sont verrouillées.');
+        alert(typeof t === 'function' ? t('controls.local_mode_notice') : 'Passive mode active: commands are locked.');
         return;
     }
     if (!window.isUsbConnected) {
@@ -955,9 +995,9 @@ function getUpdateStatusLabel(status) {
         if (translated && translated !== key) return translated;
     }
     switch (status) {
-        case 'up_to_date': return 'À jour';
-        case 'minor_available': return 'Mise à jour disponible';
-        case 'major_available': return 'Mise à jour majeure';
+        case 'up_to_date': return 'Up to date';
+        case 'minor_available': return 'Update available';
+        case 'major_available': return 'Major update';
         default: return 'GitHub inaccessible';
     }
 }
@@ -1039,12 +1079,12 @@ function renderUpdateModalContent(info) {
     if (metaEl) {
         const lines = [];
         if (data.published_at) {
-            const pubLabel = typeof t === 'function' ? t('update.published_label') : 'Publiée le';
+            const pubLabel = typeof t === 'function' ? t('update.published_label') : 'Published on';
             const d = new Date(data.published_at);
             lines.push(`<div>${pubLabel} : <span class="text-slate-200 font-mono">${isNaN(d) ? data.published_at : d.toLocaleDateString()}</span></div>`);
         }
         if (data.last_checked) {
-            const chkLabel = typeof t === 'function' ? t('update.checked_label') : 'Dernière vérification';
+            const chkLabel = typeof t === 'function' ? t('update.checked_label') : 'Last checked';
             const d = new Date(data.last_checked);
             lines.push(`<div>${chkLabel} : <span class="text-slate-200 font-mono">${isNaN(d) ? data.last_checked : d.toLocaleString()}</span></div>`);
         }
@@ -1092,7 +1132,7 @@ async function triggerManualUpdateCheck() {
     const fb = document.getElementById('updModalFeedback');
     if (btn) {
         btn.disabled = true;
-        btn.innerText = typeof t === 'function' ? t('update.btn_checking') : 'Vérification...';
+        btn.innerText = typeof t === 'function' ? t('update.btn_checking') : 'Checking...';
     }
     if (fb) fb.classList.add('hidden');
 
@@ -1105,7 +1145,7 @@ async function triggerManualUpdateCheck() {
         }
         if (res.status === 429 && fb) {
             const secs = payload.retry_after_secs || 30;
-            const tpl = typeof t === 'function' ? t('update.cooldown_msg') : 'Veuillez patienter {secs}s avant de revérifier.';
+            const tpl = typeof t === 'function' ? t('update.cooldown_msg') : 'Please wait {secs}s before checking again.';
             fb.innerText = tpl.replace('{secs}', secs);
             fb.classList.remove('hidden');
         }
@@ -1114,7 +1154,7 @@ async function triggerManualUpdateCheck() {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerText = typeof t === 'function' ? t('update.btn_check') : 'Vérifier maintenant';
+            btn.innerText = typeof t === 'function' ? t('update.btn_check') : 'Check now';
         }
     }
 }

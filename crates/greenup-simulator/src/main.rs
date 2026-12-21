@@ -37,6 +37,15 @@ struct Args {
     port2: PathBuf,
 }
 
+#[cfg(unix)]
+fn engine_banner_info(worker: &AtmegaWorker) -> (String, u8) {
+    let eng = worker.engine.lock().unwrap();
+    (
+        eng.board.eeprom.software_version.clone(),
+        eng.config.max_hardware_amps,
+    )
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
@@ -56,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(unix)]
     {
-        // 1. Initialiser le Point 1
+        // 1. Initialize Point 1
         let pty1 = PtyPair::new(Some(&args.port1))?;
         println!(
             "🔌 Point 1 PTY ready: \x1b[1m{}\x1b[0m -> {:?}",
@@ -65,13 +74,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         let cfg1 = EngineConfig::for_reference(&args.model, 1).with_custom_firmware(args.custom_fw);
         let (worker1, _handle1) = AtmegaWorker::spawn(pty1, cfg1)?;
+        let (fw1, max1) = engine_banner_info(&worker1);
         println!(
             "⚡ Point 1 Engine active (Side: 1, FW: {}, Max: {}A)",
-            worker1.engine.lock().unwrap().board.eeprom.software_version,
-            worker1.engine.lock().unwrap().config.max_hardware_amps
+            fw1, max1
         );
 
-        // 2. Initialiser le Point 2 (si activé)
+        // 2. Initialize Point 2 (if enabled)
         let worker2 = if args.dual {
             let pty2 = PtyPair::new(Some(&args.port2))?;
             println!(
@@ -81,10 +90,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             let cfg2 = EngineConfig::for_reference(&args.model, 2).with_custom_firmware(args.custom_fw);
             let (w2, _handle2) = AtmegaWorker::spawn(pty2, cfg2)?;
+            let (fw2, max2) = engine_banner_info(&w2);
             println!(
                 "⚡ Point 2 Engine active (Side: 2, FW: {}, Max: {}A)",
-                w2.engine.lock().unwrap().board.eeprom.software_version,
-                w2.engine.lock().unwrap().config.max_hardware_amps
+                fw2, max2
             );
             Some(w2)
         } else {
@@ -94,7 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 3. Gestionnaire CLI interactif
         let cli = SimulatorCli::new(worker1, worker2);
 
-        // Capture de Ctrl+C en parallèle du prompt interactif
+        // Capture Ctrl+C in parallel with the interactive prompt
         tokio::select! {
             _ = cli.run_interactive_loop() => {},
             _ = tokio::signal::ctrl_c() => {
@@ -111,4 +120,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_engine_banner_info_does_not_deadlock_on_single_and_dual_workers() {
+        let pty1 = PtyPair::new_anonymous().unwrap();
+        let cfg1 = EngineConfig::for_reference("058002", 1).with_custom_firmware(true);
+        let (w1, h1) = AtmegaWorker::spawn(pty1, cfg1).unwrap();
+        let (fw1, max1) = engine_banner_info(&w1);
+        assert_eq!(fw1, "V00.11.91");
+        assert_eq!(max1, 32);
+
+        let pty2 = PtyPair::new_anonymous().unwrap();
+        let cfg2 = EngineConfig::for_reference("058011", 2);
+        let (w2, h2) = AtmegaWorker::spawn(pty2, cfg2).unwrap();
+        let (fw2, max2) = engine_banner_info(&w2);
+        assert_eq!(fw2, "V01.19.02");
+        assert_eq!(max2, 20);
+
+        h1.abort();
+        h2.abort();
+    }
 }

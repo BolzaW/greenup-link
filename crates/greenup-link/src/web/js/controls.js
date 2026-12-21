@@ -87,7 +87,7 @@ function updateAppliedLimitBadge(appliedAmps, setpointAmps) {
     const setpoint = Number(setpointAmps);
     lbl.innerText = `${applied} A`;
 
-    const tooltipBase = (typeof t === 'function' ? t('controls.applied_limit_tooltip') : 'Consigne réellement appliquée par la borne (CC)') || 'Consigne réellement appliquée par la borne (CC)';
+    const tooltipBase = (typeof t === 'function' ? t('controls.applied_limit_tooltip') : 'Setpoint actually applied by the station (CC)') || 'Setpoint actually applied by the station (CC)';
     box.title = `${tooltipBase} : ${applied} A`;
 
     box.className = 'limit-badge-applied';
@@ -107,7 +107,7 @@ function updateAppliedLimitBadge(appliedAmps, setpointAmps) {
 window.updateAppliedLimitBadge = updateAppliedLimitBadge;
 
 function updateControlsForMode(isSniffer) {
-    const notice = typeof t === 'function' ? t('controls.local_mode_notice') : "Commandes verrouillées : mode Sniffer actif (écoute seule)";
+    const notice = typeof t === 'function' ? t('controls.local_mode_notice') : "Commands locked: Sniffer mode active (listen-only)";
     const sliderBox = document.getElementById('sliderBox');
     const boxSliderValue = document.getElementById('boxSliderValue');
     const lblSlider = document.getElementById('lblSlider');
@@ -153,7 +153,7 @@ function updateControlsForMode(isSniffer) {
         }
         if (btnStandalone && window.isUsbConnected) {
             btnStandalone.disabled = false;
-            btnStandalone.title = typeof t === 'function' ? t('controls.standalone_tooltip') : "Charge autonome : réinitialise tous les blocages et forçages de charge";
+            btnStandalone.title = typeof t === 'function' ? t('controls.standalone_tooltip') : "Standalone charging: resets all charge locks and overrides";
         }
         if (controlsPanel && window.isUsbConnected && !isActionPending) {
             controlsPanel.classList.remove('mode-passive');

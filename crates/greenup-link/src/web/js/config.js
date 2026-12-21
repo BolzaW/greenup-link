@@ -10,10 +10,10 @@ function updateClientTokenBadge() {
     if (window.isAuthRequired) {
         if (window.isAuthenticated) {
             badge.className = 'sys-badge sys-badge-emerald';
-            badge.innerText = (typeof t === 'function' ? t('system.token_status_auth') : 'Authentifié') || 'Authentifié';
+            badge.innerText = (typeof t === 'function' ? t('system.token_status_auth') : 'Authenticated') || 'Authenticated';
         } else if (token) {
             badge.className = 'sys-badge sys-badge-rose';
-            badge.innerText = (typeof t === 'function' ? t('system.token_status_unauth') : 'Non authentifié') || 'Non authentifié';
+            badge.innerText = (typeof t === 'function' ? t('system.token_status_unauth') : 'Not authenticated') || 'Not authenticated';
         } else if (window.isKioskMode) {
             badge.className = 'sys-badge sys-badge-sky';
             badge.innerText = (typeof t === 'function' ? t('system.token_status_kiosk') : 'Mode Kiosk') || 'Mode Kiosk';
@@ -23,7 +23,7 @@ function updateClientTokenBadge() {
         }
     } else {
         badge.className = 'sys-badge sys-badge-rose';
-        badge.innerText = (typeof t === 'function' ? t('system.token_status_no_auth') : "Accès libre (pas d'auth)") || "Accès libre (pas d'auth)";
+        badge.innerText = (typeof t === 'function' ? t('system.token_status_no_auth') : "Open access (no auth)") || "Open access (no auth)";
     }
 }
 
@@ -52,6 +52,7 @@ async function copyClientToken() {
     const iconCopy = document.getElementById('iconTokenCopy');
     const iconCheck = document.getElementById('iconTokenCopyCheck');
     const feedback = document.getElementById('cfgTokenFeedback');
+    let copiedMsg = null;
 
     try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -67,13 +68,14 @@ async function copyClientToken() {
         if (iconCopy) iconCopy.classList.add('hidden');
         if (iconCheck) iconCheck.classList.remove('hidden');
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('system.token_copied') : 'Clé copiée dans le presse-papier !') || 'Clé copiée !';
+            copiedMsg = (typeof t === 'function' ? t('system.token_copied') : 'Key copied to clipboard!') || 'Key copied!';
+            feedback.innerText = copiedMsg;
             feedback.className = 'sys-feedback sys-feedback-ok';
         }
         setTimeout(() => {
             if (iconCopy) iconCopy.classList.remove('hidden');
             if (iconCheck) iconCheck.classList.add('hidden');
-            if (feedback && feedback.innerText.includes('copiée')) {
+            if (feedback && feedback.innerText === copiedMsg) {
                 feedback.innerText = '';
                 feedback.className = 'sys-feedback';
             }
@@ -113,12 +115,12 @@ async function saveClientToken() {
 
         if (status.auth_required && !status.authenticated) {
             if (feedback) {
-                feedback.innerText = (typeof t === 'function' ? t('system.token_invalid') : 'Clé API refusée par le serveur') || 'Clé API refusée par le serveur';
+                feedback.innerText = (typeof t === 'function' ? t('system.token_invalid') : 'API key rejected by the server') || 'API key rejected by the server';
                 feedback.className = 'sys-feedback sys-feedback-error';
             }
         } else if (status.auth_required && status.authenticated) {
             if (feedback) {
-                feedback.innerText = (typeof t === 'function' ? t('system.token_saved_valid') : 'Clé API enregistrée & validée') || 'Clé API enregistrée & validée';
+                feedback.innerText = (typeof t === 'function' ? t('system.token_saved_valid') : 'API key saved & validated') || 'API key saved & validated';
                 feedback.className = 'sys-feedback sys-feedback-ok';
             }
             if (typeof hideAuthModal === 'function') hideAuthModal();
@@ -130,14 +132,14 @@ async function saveClientToken() {
             }
         } else {
             if (feedback) {
-                feedback.innerText = (typeof t === 'function' ? t('system.token_saved_local') : 'Clé enregistrée localement') || 'Clé enregistrée localement';
+                feedback.innerText = (typeof t === 'function' ? t('system.token_saved_local') : 'Key saved locally') || 'Key saved locally';
                 feedback.className = 'sys-feedback sys-feedback-info';
             }
         }
     } catch (err) {
         console.error('Save token verification error:', err);
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('system.token_saved_local') : 'Clé enregistrée localement') || 'Clé enregistrée localement';
+            feedback.innerText = (typeof t === 'function' ? t('system.token_saved_local') : 'Key saved locally') || 'Key saved locally';
             feedback.className = 'sys-feedback sys-feedback-info';
         }
         updateClientTokenBadge();
@@ -175,7 +177,7 @@ async function clearClientToken() {
     updateSystemModesUi(window.isSnifferMode, window.isKioskMode);
 
     if (feedback) {
-        feedback.innerText = (typeof t === 'function' ? t('system.token_cleared') : 'Clé effacée du navigateur') || 'Clé effacée du navigateur';
+        feedback.innerText = (typeof t === 'function' ? t('system.token_cleared') : 'Key cleared from browser') || 'Key cleared from browser';
         feedback.className = 'sys-feedback sys-feedback-warn';
         setTimeout(() => { feedback.innerText = ''; }, 3000);
     }
@@ -238,7 +240,7 @@ async function refreshTicFromConfig() {
 
     if (window.stationHasTic === false) {
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('system.tic_not_supported') : "Fonction TIC non disponible sur ce modèle de borne.");
+            feedback.innerText = (typeof t === 'function' ? t('system.tic_not_supported') : "TIC feature not available on this station model.");
             feedback.className = 'sys-feedback sys-feedback-warn';
             setTimeout(() => { feedback.innerText = ''; }, 4000);
         }
@@ -247,7 +249,7 @@ async function refreshTicFromConfig() {
 
     if (!window.customFirmwareActive && lastReportedState && lastReportedState !== 'A') {
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('alert.tic_refresh_state_a') : "La borne doit être à l'état A (Libre) pour lancer une détection TIC.") || "La borne doit être à l'état A (Libre) pour lancer une détection TIC.";
+            feedback.innerText = (typeof t === 'function' ? t('alert.tic_refresh_state_a') : "The station must be in state A (Free) to start TIC detection.") || "The station must be in state A (Free) to start TIC detection.";
             feedback.className = 'sys-feedback sys-feedback-error';
             setTimeout(() => { feedback.innerText = ''; }, 4000);
         }
@@ -282,7 +284,7 @@ async function refreshTicFromConfig() {
             updateTicSpeedBadge(lastReportedTicMode);
         }
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('alert.error') : 'Erreur: ') + (err.message || err);
+            feedback.innerText = (typeof t === 'function' ? t('alert.error') : 'Error: ') + (err.message || err);
             feedback.className = 'sys-feedback sys-feedback-error';
         }
     } finally {
@@ -303,7 +305,7 @@ async function handleSerialInit() {
     if (btn) btn.disabled = true;
     if (icon) icon.classList.add('animate-spin');
     if (feedback) {
-        feedback.innerText = (typeof t === 'function' ? t('system.init_sent') : "Séquence d'initialisation envoyée...") || "Séquence d'initialisation envoyée...";
+        feedback.innerText = (typeof t === 'function' ? t('system.init_sent') : "Initialization sequence sent...") || "Initialization sequence sent...";
         feedback.className = 'sys-feedback sys-feedback-info animate-pulse';
     }
 
@@ -315,13 +317,13 @@ async function handleSerialInit() {
             throw new Error(errData.error || errData.message || ('HTTP ' + res.status));
         }
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('system.init_success') : "Initialisation terminée avec succès") || "Initialisation terminée avec succès";
+            feedback.innerText = (typeof t === 'function' ? t('system.init_success') : "Initialization completed successfully") || "Initialization completed successfully";
             feedback.className = 'sys-feedback sys-feedback-ok';
         }
     } catch (err) {
         console.error('Serial init error:', err);
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('alert.error') : 'Erreur: ') + (err.message || err);
+            feedback.innerText = (typeof t === 'function' ? t('alert.error') : 'Error: ') + (err.message || err);
             feedback.className = 'sys-feedback sys-feedback-error';
         }
     } finally {
@@ -347,7 +349,7 @@ async function handleSerialReset() {
     if (btn) btn.disabled = true;
     if (icon) icon.classList.add('animate-spin');
     if (feedback) {
-        feedback.innerText = (typeof t === 'function' ? t('system.reset_sent') : "Commande de redémarrage envoyée...") || "Commande de redémarrage envoyée...";
+        feedback.innerText = (typeof t === 'function' ? t('system.reset_sent') : "Reboot command sent...") || "Reboot command sent...";
         feedback.className = 'sys-feedback sys-feedback-warn animate-pulse';
     }
 
@@ -359,13 +361,13 @@ async function handleSerialReset() {
             throw new Error(errData.error || errData.message || ('HTTP ' + res.status));
         }
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('system.reset_success') : "Redémarrage demandé avec succès") || "Redémarrage demandé avec succès";
+            feedback.innerText = (typeof t === 'function' ? t('system.reset_success') : "Reboot requested successfully") || "Reboot requested successfully";
             feedback.className = 'sys-feedback sys-feedback-ok';
         }
     } catch (err) {
         console.error('Serial reset error:', err);
         if (feedback) {
-            feedback.innerText = (typeof t === 'function' ? t('alert.error') : 'Erreur: ') + (err.message || err);
+            feedback.innerText = (typeof t === 'function' ? t('alert.error') : 'Error: ') + (err.message || err);
             feedback.className = 'sys-feedback sys-feedback-error';
         }
     } finally {
@@ -433,10 +435,10 @@ function updateSystemModesUi(snifferMode, kioskMode) {
     if (snifferBadge) {
         if (isSniffer) {
             snifferBadge.className = 'sys-badge sys-badge-amber';
-            snifferBadge.innerText = (typeof t === 'function' ? t('system.mode_enabled') : 'Activé') || 'Activé';
+            snifferBadge.innerText = (typeof t === 'function' ? t('system.mode_enabled') : 'Enabled') || 'Enabled';
         } else {
             snifferBadge.className = 'sys-badge sys-badge-muted';
-            snifferBadge.innerText = (typeof t === 'function' ? t('system.mode_disabled') : 'Désactivé') || 'Désactivé';
+            snifferBadge.innerText = (typeof t === 'function' ? t('system.mode_disabled') : 'Disabled') || 'Disabled';
         }
     }
 
@@ -445,10 +447,10 @@ function updateSystemModesUi(snifferMode, kioskMode) {
     if (kioskBadge) {
         if (isKiosk) {
             kioskBadge.className = 'sys-badge sys-badge-sky';
-            kioskBadge.innerText = (typeof t === 'function' ? t('system.mode_enabled') : 'Activé') || 'Activé';
+            kioskBadge.innerText = (typeof t === 'function' ? t('system.mode_enabled') : 'Enabled') || 'Enabled';
         } else {
             kioskBadge.className = 'sys-badge sys-badge-muted';
-            kioskBadge.innerText = (typeof t === 'function' ? t('system.mode_disabled') : 'Désactivé') || 'Désactivé';
+            kioskBadge.innerText = (typeof t === 'function' ? t('system.mode_disabled') : 'Disabled') || 'Disabled';
         }
     }
 

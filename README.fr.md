@@ -62,47 +62,36 @@ Le projet est en évolution continue :
 ## ✅ Compatibilité
 
 - **Système d'exploitation** :
-  - Image officielle Legrand historique : "Raspbian GNU/Linux 9 (stretch)" 32-bit (`armv7`, glibc 2.24). *(Attention : il n'existe pas de version 32-bit moderne ; la version 32-bit legacy est dédiée à cette image).*
+  - Image officielle Legrand V1 (matériel < septembre 2025) : "Raspbian GNU/Linux 9 (stretch)" 32-bit (`armv7`, glibc 2.24). *(Attention : la version 32-bit legacy est dédiée à ces images historiques).*
+  - Image officielle Legrand V2 (matériel ≥ septembre 2025) : "Raspbian GNU/Linux 11 (bullseye)" 32-bit (`armv7`).
   - Raspberry Pi OS moderne : 64-bit (`aarch64`, Bullseye / Bookworm) Lite ou Desktop.
 - **Modèles de bornes** : Consultez la [Matrice de compatibilité matériel](docs/COMPATIBLE_HARDWARE.md) pour la liste exhaustive des références Legrand et leur niveau de prise en charge (Total ou Expérimental).
 - **Firmware de la carte de puissance** :
   - `FirmwareBoardA-V01;18;10.hex` (Testé et validé)
   - `FirmwareBoardA-V01;17;27.hex` (Testé et validé)
   - `FirmwareBoardA-V01;18;04.hex` (Théoriquement compatible)
-  - `FirmwareBoardA-V01;19;02.hex` (Théoriquement compatible)
-
-> [!NOTE]
-> **À propos des images système Legrand :** Il est possible qu'il existe d'autres versions d'images d'usine Legrand plus récentes dont les spécifications exactes ne sont pas connues. Legrand ne prévoyant aucun mécanisme de migration d'OS (seule la suite applicative et quelques paquets Debian sont mis à jour via le mécanisme de mise à jour Legrand), certaines versions d'images pourraient présenter des incompatibilités avec le binaire fourni. Le cas échéant, ouvrez un ticket avec les informations de votre système (`uname -a`, `ldd --version`) : une nouvelle chaîne de compilation adaptée pourra être mise en place.
-
----
-
-## 🛠️ Compilation du projet (Pour les développeurs)
-
-Le projet est structuré sous forme de Cargo workspace et supporte la compilation croisée sous Linux (ou WSL Ubuntu) pour ARM 32-bit (Debian Stretch historique) et ARM 64-bit moderne :
-
-```bash
-# Pour Raspberry Pi OS 64-bit moderne (Pi 3 / 4 / 5) :
-cargo build --release -p greenup-link --target aarch64-unknown-linux-gnu
-
-# Pour l'image Legrand 32-bit historique (glibc 2.24 / Debian Stretch) :
-cargo zigbuild --release -p greenup-link --target armv7-unknown-linux-gnueabihf.2.24
-```
-
-Consultez [`builds/README.md`](builds/README.md) pour le mémo de compilation et les scripts de release (`builds/release.sh` / `builds/release.ps1`), ou le [Guide d'environnement de compilation](docs/ENV_COMPILATION_AARCH64_ARM7.md) pour la configuration complète.
+  - `FirmwareBoardA-V01;19;02.hex` (Testé et validé)
 
 ---
 
 ## ⚙️ Installation sur la borne (Raspberry Pi)
 
-> [!TIP]
-> **Recommandation d'OS pour un usage pérenne :**  
-> Même si faire tourner Green'Up Link directement sur l'image d'usine Legrand est totalement supporté et encouragé pour tester ou faire un essai temporaire (sans toucher à la carte SD constructeur), **l'installation sur une image propre, récente et vierge de Raspberry Pi OS 64-bit Lite (sur une nouvelle carte microSD) est vivement recommandée pour une utilisation pérenne au quotidien**. Cela vous garantit un noyau Linux maintenu, des correctifs de sécurité modernes et les performances optimales du 64-bit.
+> [!CAUTION]
+> **Sécurité électrique :** Toute intervention physique sur la borne (retrait/insertion de la carte microSD ou manipulation du Raspberry Pi) doit obligatoirement se faire **hors tension (disjoncteur coupé)**.
 
-> **AVERTISSEMENT :** Faites une sauvegarde complète de la carte SD d'origine Legrand avant toute manipulation.
->
-> ⚠️ **Important :** Toute intervention physique sur la borne doit obligatoirement se faire **hors tension (disjoncteur coupé)**.
+> [!IMPORTANT]
+> **Sauvegarde préalable :** Avant toute manipulation, faites une sauvegarde complète (image clone bit-à-bit) de votre carte microSD d'origine Legrand afin de pouvoir revenir en arrière à tout moment.
 
-💡 **Accès rapide (Kit DIY / OS déjà configuré) :** Les chapitres **1 à 3** ci-dessous sont dédiés au **kit de communication officiel Legrand (059056)**. Si vous avez déjà un **Raspberry Pi avec accès SSH** connecté en USB dans la borne ([kit DIY](docs/KIT_COMMUNICATION_DIY.md) ou autre OS standard), vous pouvez aller directement au chapitre **[4. Installation de Green'Up Link](#4-installation-de-greenup-link)**.
+Il existe **2 versions majeures du kit de communication officiel Legrand (059056)** selon la date de fabrication :
+- **V1** : matériel livré **avant septembre 2025** (`V01.xx`, Raspbian 9 Stretch).
+- **V2** : matériel livré **à partir de septembre 2025** ou remplacé en SAV (`V02.xx`, Raspbian 11 Bullseye).
+
+Ces kits officiels peuvent également être substitués à moindre coût par un **[kit DIY](docs/KIT_COMMUNICATION_DIY.md)** à base de Raspberry Pi standard.
+
+- **Si vous possédez un kit V1 :** il est possible de suivre les **étapes 1 à 3** ci-dessous pour activer SSH sur l'OS d'origine Legrand et préparer l'installation de Green'Up Link. Bien que ce ne soit pas la méthode recommandée pour le long terme (une image propre et récente de Raspberry Pi OS 64-bit Lite sur une nouvelle carte microSD sera toujours une meilleure solution), cela permet de tester rapidement sans matériel supplémentaire.
+- **Si vous possédez un kit V2 :** cette méthode **n'est pas compatible**, car Legrand a ajouté des mécanismes anti-SSH (suppression et blocage au démarrage) plus difficiles à contourner.
+
+👉 **Pour tous les autres cas** (kit V2 avec une nouvelle carte microSD, kit DIY, ou installation propre sur une carte SD dédiée), **passez directement au chapitre [4. Installation de Green'Up Link](#4-installation-de-greenup-link)**.
 
 ### 1. Initialisation du kit Legrand
 Suivez la **[documentation officielle Legrand](https://www.legrand.fr/pro/catalogue/kit-de-communication-ip-pour-bornes-greenup-premium-pour-vehicule-electrique#scroll-to:product-details--documentation-et-conseils-de-pose)** pour initialiser le Raspberry Pi sur votre réseau.
@@ -135,19 +124,13 @@ L'accès SSH étant désactivé par défaut sur l'image d'origine :
 
 ### 4. Installation de Green'Up Link
 
-> [!IMPORTANT]
-> **Bonne pratique de sécurité :** Exécuter un script avec des privilèges administrateur (`sudo`) ne doit jamais se faire à l'aveugle. Nous vous encourageons vivement à inspecter le code de [`scripts/install.sh`](scripts/install.sh) avant de l'exécuter, afin de vérifier en toute transparence les actions qu'il effectue sur votre système.
-
 #### Releases GitHub & Architectures supportées
-Des paquets pré-compilés et binaires autonomes sont disponibles sur la [page des Releases GitHub](https://github.com/BolzaW/greenup-link/releases) :
+Des paquets pré-compilés sont disponibles sur la [page des Releases GitHub](https://github.com/BolzaW/greenup-link/releases) (accompagnés des binaires autonomes et de `SHA256SUMS.txt`) :
 
-| Fichier Release | Architecture / Cible | Système visé | Contenu |
-| :--- | :--- | :--- | :--- |
-| **`greenup-link-vX.Y.Z-armv7-legacy.zip`** | ARMv7 32-bit (`armv7-unknown-linux-gnueabihf.2.24`) | **Kit officiel Legrand** (Debian 9 Stretch, glibc 2.24) et Raspberry Pi OS 32-bit | `greenup-link`, `install.sh`, `uninstall.sh`, `README.md`, `README.fr.md` |
-| **`greenup-link-vX.Y.Z-aarch64.zip`** | AArch64 64-bit (`aarch64-unknown-linux-gnu`) | **Raspberry Pi OS 64-bit Lite officiel** (Pi Zero 2 W, Pi 3, Pi 4, Pi 5) | `greenup-link`, `install.sh`, `uninstall.sh`, `README.md`, `README.fr.md` |
-| **`greenup-link-armv7-legacy`** | ARMv7 32-bit | Binaire autonome direct (compatible glibc 2.24) | Binaire seul |
-| **`greenup-link-aarch64`** | AArch64 64-bit | Binaire autonome direct | Binaire seul |
-| **`SHA256SUMS.txt`** | - | Empreintes SHA256 pour vérification d'intégrité | Fichier texte |
+| Paquet Release | Architecture | Systèmes visés |
+| :--- | :--- | :--- |
+| **`greenup-link-vX.Y.Z-armv7-legacy.zip`** | ARMv7 32-bit (`glibc 2.24`) | **Kits officiels Legrand V1 & V2** et autres OS Raspberry Pi **32-bit** |
+| **`greenup-link-vX.Y.Z-aarch64.zip`** | AArch64 64-bit | **Raspberry Pi OS 64-bit** (Pi Zero 2 W, Pi 3, Pi 4, Pi 5) et autres OS 64-bit |
 
 #### Option A : Commande unique rapide (Détection d'architecture et téléchargement automatique)
 Si le Raspberry Pi dispose d'un accès à Internet, lancez directement le script d'installation :
@@ -155,6 +138,9 @@ Si le Raspberry Pi dispose d'un accès à Internet, lancez directement le script
 ssh pi@<ip_borne>
 curl -sSL https://raw.githubusercontent.com/BolzaW/greenup-link/main/scripts/install.sh | sudo bash
 ```
+> [!IMPORTANT]
+> **Bonne pratique de sécurité :** Exécuter un script avec des privilèges administrateur (`sudo`) ne doit jamais se faire à l'aveugle. Nous vous encourageons vivement à inspecter le code de [`scripts/install.sh`](scripts/install.sh) avant de l'exécuter, afin de vérifier en toute transparence les actions qu'il effectue sur votre système.
+
 > [!TIP]
 > - Le script détecte automatiquement l'architecture de votre système (`armv7` 32-bit legacy ou `aarch64` 64-bit), interroge la dernière release GitHub, télécharge directement le binaire autonome adéquat et l'installe dans `/opt/greenup-link/`.
 > - **Pour mettre à jour :** Relancez simplement la même commande 1-liner à tout moment. Le script détectera l'installation existante, téléchargera la dernière release et redémarrera le service automatiquement.
@@ -256,6 +242,22 @@ Dans les deux cas, si la stack officielle Legrand est présente sur l'OS, le scr
 
 > [!IMPORTANT]
 > **Sécurité face au pire des scénarios :** Bien que le script de rollback restaure fidèlement la configuration d'origine, il est fortement recommandé de réaliser une image brute complète (clone bit-à-bit) de votre carte microSD d'origine (via *Win32DiskImager*, *Raspberry Pi Imager*, *balenaEtcher* ou `dd`) avant toute modification matérielle ou logicielle pour parer à toute éventualité (carte SD corrompue ou défaillance matérielle).
+
+---
+
+## 🛠️ Compilation du projet (Pour les développeurs)
+
+Le projet est structuré sous forme de Cargo workspace et supporte la compilation croisée sous Linux (ou WSL Ubuntu) pour ARM 32-bit (Debian Stretch historique) et ARM 64-bit moderne :
+
+```bash
+# Pour Raspberry Pi OS 64-bit moderne (Pi 3 / 4 / 5) :
+cargo build --release -p greenup-link --target aarch64-unknown-linux-gnu
+
+# Pour l'image Legrand 32-bit historique (glibc 2.24 / Debian Stretch) :
+cargo zigbuild --release -p greenup-link --target armv7-unknown-linux-gnueabihf.2.24
+```
+
+Consultez [`builds/README.md`](builds/README.md) pour le mémo de compilation et les scripts de release (`builds/release.sh` / `builds/release.ps1`), ou le [Guide d'environnement de compilation](docs/ENV_COMPILATION_AARCH64_ARM7.md) pour la configuration complète.
 
 ---
 

@@ -199,6 +199,10 @@ pub fn generate_telemetry_topics_with_sessions(
 
     // 1. Station-level topics
     topics.push((
+        format!("{}/station/vendor", base),
+        snapshot.station.vendor.clone(),
+    ));
+    topics.push((
         format!("{}/station/model", base),
         snapshot.station.model.clone(),
     ));
@@ -222,6 +226,72 @@ pub fn generate_telemetry_topics_with_sessions(
         format!("{}/station/mac_address", base),
         snapshot.station.mac_address.clone().unwrap_or_default(),
     ));
+    if let Some(ref prod_date) = snapshot.station.production_date {
+        topics.push((
+            format!("{}/station/production_date", base),
+            prod_date.clone(),
+        ));
+    }
+    if let Some(bt) = snapshot.station.bluetooth_enabled {
+        topics.push((
+            format!("{}/station/bluetooth_enabled", base),
+            bt.to_string(),
+        ));
+    }
+    if let Some(ref board_code) = snapshot.station.board_code {
+        topics.push((
+            format!("{}/station/board_code", base),
+            board_code.clone(),
+        ));
+    }
+    topics.push((
+        format!("{}/station/custom_firmware_active", base),
+        snapshot
+            .station
+            .custom_firmware_active
+            .unwrap_or(false)
+            .to_string(),
+    ));
+    if let Some(ref about) = snapshot.station.custom_firmware_about {
+        topics.push((
+            format!("{}/station/custom_firmware_about", base),
+            about.clone(),
+        ));
+    }
+    if let Some(ref caps) = snapshot.station.capabilities {
+        topics.push((
+            format!("{}/station/capabilities/phases", base),
+            caps.phases.to_string(),
+        ));
+        topics.push((
+            format!("{}/station/capabilities/max_power_kw", base),
+            format!("{:.1}", caps.max_power_kw),
+        ));
+        topics.push((
+            format!("{}/station/capabilities/min_current_amps", base),
+            caps.min_current_amps.to_string(),
+        ));
+        topics.push((
+            format!("{}/station/capabilities/max_current_amps", base),
+            caps.max_current_amps.to_string(),
+        ));
+        topics.push((
+            format!("{}/station/capabilities/has_schuko", base),
+            caps.has_schuko.to_string(),
+        ));
+        topics.push((
+            format!("{}/station/capabilities/charging_points", base),
+            caps.charging_points.to_string(),
+        ));
+        topics.push((
+            format!("{}/station/capabilities/is_known", base),
+            caps.is_known.to_string(),
+        ));
+        topics.push((
+            format!("{}/station/capabilities/has_tic", base),
+            caps.has_tic.to_string(),
+        ));
+    }
     topics.push((
         format!("{}/station/is_dual", base),
         snapshot.station.is_dual.to_string(),
@@ -255,6 +325,16 @@ pub fn generate_telemetry_topics_with_sessions(
         format!("{}/station/serial/sniffer_mode", base),
         snapshot.station.serial_connection.sniffer_mode.to_string(),
     ));
+    topics.push((
+        format!("{}/station/serial/message", base),
+        snapshot.station.serial_connection.message.clone(),
+    ));
+    if let Some(last_rx) = snapshot.station.serial_connection.last_rx_secs_ago {
+        topics.push((
+            format!("{}/station/serial/last_rx_secs_ago", base),
+            last_rx.to_string(),
+        ));
+    }
 
     let total_power_w: f32 = snapshot.connectors.iter().map(|c| c.meter.power_w).sum();
     topics.push((
@@ -281,6 +361,16 @@ pub fn generate_telemetry_topics_with_sessions(
         format!("{}/station/voltage_source", base),
         voltage_source.to_string(),
     ));
+    if let Some(ttl) = snapshot
+        .connectors
+        .first()
+        .and_then(|c| c.meter.voltage_ttl_remaining_s)
+    {
+        topics.push((
+            format!("{}/station/voltage_ttl_remaining_s", base),
+            ttl.to_string(),
+        ));
+    }
 
     // Software Update status topics
     topics.push((
@@ -360,6 +450,13 @@ pub fn generate_telemetry_topics_with_sessions(
             format!("{}/status/error_code", prefix),
             conn.status.error_code.clone(),
         ));
+        topics.push((
+            format!("{}/status/error_description", prefix),
+            conn.status
+                .error_description
+                .clone()
+                .unwrap_or_default(),
+        ));
 
         // Meter
         topics.push((
@@ -375,12 +472,42 @@ pub fn generate_telemetry_topics_with_sessions(
             format!("{:.1}", conn.meter.energy_total_wh),
         ));
         topics.push((
+            format!("{}/meter/lifetime_energy_kwh", prefix),
+            format!("{:.3}", conn.meter.lifetime_energy_kwh),
+        ));
+        topics.push((
+            format!("{}/meter/lifetime_energy_wh", prefix),
+            format!("{:.1}", conn.meter.lifetime_energy_wh),
+        ));
+        topics.push((
             format!("{}/meter/voltage_v", prefix),
             format!("{:.1}", conn.meter.voltage_v),
         ));
         topics.push((
+            format!("{}/meter/voltage_source", prefix),
+            conn.meter.voltage_source.clone(),
+        ));
+        if let Some(ttl) = conn.meter.voltage_ttl_remaining_s {
+            topics.push((
+                format!("{}/meter/voltage_ttl_remaining_s", prefix),
+                ttl.to_string(),
+            ));
+        }
+        topics.push((
             format!("{}/meter/current_amps", prefix),
             format!("{:.2}", conn.meter.current_a),
+        ));
+        topics.push((
+            format!("{}/meter/current_l1_amps", prefix),
+            format!("{:.2}", conn.meter.currents_a[0]),
+        ));
+        topics.push((
+            format!("{}/meter/current_l2_amps", prefix),
+            format!("{:.2}", conn.meter.currents_a[1]),
+        ));
+        topics.push((
+            format!("{}/meter/current_l3_amps", prefix),
+            format!("{:.2}", conn.meter.currents_a[2]),
         ));
         topics.push((
             format!("{}/meter/frequency_hz", prefix),
@@ -419,6 +546,16 @@ pub fn generate_telemetry_topics_with_sessions(
             format!("{}/control/max_hardware_amps", prefix),
             conn.control.max_hardware_amps.to_string(),
         ));
+        topics.push((
+            format!("{}/control/local_override", prefix),
+            conn.control.local_override.to_string(),
+        ));
+        if let Some(pilot_v) = conn.control.pilot_voltage {
+            topics.push((
+                format!("{}/control/pilot_voltage_v", prefix),
+                pilot_v.to_string(),
+            ));
+        }
 
         // Grid (Linky TIC)
         topics.push((
@@ -429,6 +566,12 @@ pub fn generate_telemetry_topics_with_sessions(
             format!("{}/grid/tic_mode", prefix),
             conn.grid.tic_mode.clone(),
         ));
+        if let Some(baud) = conn.grid.tic_baud_rate {
+            topics.push((
+                format!("{}/grid/tic_baud_rate", prefix),
+                baud.to_string(),
+            ));
+        }
         if let Some(op_mode) = conn.grid.operating_mode {
             topics.push((
                 format!("{}/grid/operating_mode", prefix),
@@ -655,12 +798,28 @@ pub fn generate_ha_discovery_payloads(
         });
         configs.push((t, p.to_string()));
 
-        // Total Energy Sensor
+        // Total Energy Sensor (current session)
         let t = format!("homeassistant/sensor/greenup_{}/point_{}_total_energy/config", clean_serial, id);
         let p = serde_json::json!({
             "name": format!("{} Total Energy", point_label),
             "unique_id": format!("{}_point_{}_total_energy", clean_serial, id),
             "state_topic": format!("{}/meter/energy_total_kwh", prefix),
+            "unit_of_measurement": "kWh",
+            "device_class": "energy",
+            "state_class": "total_increasing",
+            "availability_topic": availability_topic,
+            "payload_available": "online",
+            "payload_not_available": "offline",
+            "device": device_obj,
+        });
+        configs.push((t, p.to_string()));
+
+        // Cumulative Lifetime Energy Sensor (persisted across sessions & reboots)
+        let t = format!("homeassistant/sensor/greenup_{}/point_{}_lifetime_energy/config", clean_serial, id);
+        let p = serde_json::json!({
+            "name": format!("{} Lifetime Energy", point_label),
+            "unique_id": format!("{}_point_{}_lifetime_energy", clean_serial, id),
+            "state_topic": format!("{}/meter/lifetime_energy_kwh", prefix),
             "unit_of_measurement": "kWh",
             "device_class": "energy",
             "state_class": "total_increasing",
@@ -686,6 +845,31 @@ pub fn generate_ha_discovery_payloads(
             "device": device_obj,
         });
         configs.push((t, p.to_string()));
+
+        // Per-phase Current Sensors (L1, L2, L3)
+        for (phase_idx, topic_suffix) in [
+            (1, "current_l1_amps"),
+            (2, "current_l2_amps"),
+            (3, "current_l3_amps"),
+        ] {
+            let t = format!(
+                "homeassistant/sensor/greenup_{}/point_{}_current_l{}/config",
+                clean_serial, id, phase_idx
+            );
+            let p = serde_json::json!({
+                "name": format!("{} Current L{}", point_label, phase_idx),
+                "unique_id": format!("{}_point_{}_current_l{}", clean_serial, id, phase_idx),
+                "state_topic": format!("{}/meter/{}", prefix, topic_suffix),
+                "unit_of_measurement": "A",
+                "device_class": "current",
+                "state_class": "measurement",
+                "availability_topic": availability_topic,
+                "payload_available": "online",
+                "payload_not_available": "offline",
+                "device": device_obj,
+            });
+            configs.push((t, p.to_string()));
+        }
 
         // Voltage Sensor
         let t = format!("homeassistant/sensor/greenup_{}/point_{}_voltage/config", clean_serial, id);
@@ -1825,5 +2009,200 @@ mod tests {
             .expect("TIC URMS1 HA discovery missing");
         assert!(urms1_cfg.1.contains("\"unit_of_measurement\":\"V\""));
         assert!(urms1_cfg.1.contains("\"device_class\":\"voltage\""));
+    }
+
+    #[test]
+    fn test_mqtt_rest_full_mirror_parity_and_ha_discovery() {
+        let mut caps = crate::hardware_specs::HardwareCapabilities::from_reference("058002");
+        caps.has_tic = true;
+
+        let mut snap = StationSnapshot {
+            station: StationData {
+                vendor: "Legrand".to_string(),
+                model: "058002".to_string(),
+                serial_number: "SN-231".to_string(),
+                hardware_version: "V02.00".to_string(),
+                firmware_version: "V00.1.2".to_string(),
+                link_version: "2.3.1".to_string(),
+                serial_connection: SerialConnection {
+                    status: greenup_driver::SerialStatus::UsbConnected,
+                    port: "/dev/ttyUSB0".to_string(),
+                    sniffer_mode: false,
+                    message: "Connected".to_string(),
+                    last_rx_secs_ago: Some(1),
+                },
+                is_dual: false,
+                available_connectors: vec![1],
+                production_date: Some("2024-05-01".to_string()),
+                bluetooth_enabled: Some(true),
+                mac_address: Some("00:04:74:11:22:33".to_string()),
+                capabilities: Some(caps),
+                board_code: Some("2".to_string()),
+                custom_firmware_active: Some(true),
+                custom_firmware_about: Some("GreenUp Custom FW 0.1.2".to_string()),
+                update: crate::update::UpdateInfo::initial("2.3.1"),
+            },
+            connectors: vec![ConnectorData {
+                id: 1,
+                status: ConnectorStatus {
+                    ocpp: OcppChargePointStatus::Charging,
+                    iec: "C".to_string(),
+                    raw_code: "I".to_string(),
+                    active_socket: "type2".to_string(),
+                    vehicle_connected: true,
+                    charging: true,
+                    session_stopped: false,
+                    charge_complete: false,
+                    local_override: false,
+                    error_code: "0001".to_string(),
+                    error_description: Some("Test warning".to_string()),
+                },
+                control: ConnectorControl {
+                    setpoint_amps: 16,
+                    setpoint_amps_f: Some(16.0),
+                    applied_limit_amps: 16,
+                    min_allowed_amps: 6,
+                    max_hardware_amps: 32,
+                    charge_authorized: true,
+                    local_override: false,
+                    pilot_voltage: Some(6),
+                },
+                meter: ConnectorMeter {
+                    power_w: 11040.0,
+                    energy_kwh: 12.345,
+                    energy_total_wh: 12345.0,
+                    lifetime_energy_kwh: 987.654,
+                    lifetime_energy_wh: 987654.0,
+                    current_a: 16.0,
+                    currents_a: [16.1, 15.9, 16.0],
+                    voltage_v: 231.5,
+                    voltage_source: "external".to_string(),
+                    voltage_ttl_remaining_s: Some(42),
+                    frequency_hz: 50.0,
+                },
+                grid: ConnectorGrid {
+                    tic_connected: true,
+                    tic_mode: "standard".to_string(),
+                    tic_baud_rate: Some(9600),
+                    operating_mode: Some(TicOperatingMode::Normal),
+                    telemetry: None,
+                },
+            }],
+        };
+
+        let topics: HashMap<String, String> =
+            generate_telemetry_topics("greenup", &snap).into_iter().collect();
+
+        // Station parity topics
+        assert_eq!(topics.get("greenup/station/vendor").map(String::as_str), Some("Legrand"));
+        assert_eq!(topics.get("greenup/station/production_date").map(String::as_str), Some("2024-05-01"));
+        assert_eq!(topics.get("greenup/station/bluetooth_enabled").map(String::as_str), Some("true"));
+        assert_eq!(topics.get("greenup/station/board_code").map(String::as_str), Some("2"));
+        assert_eq!(topics.get("greenup/station/custom_firmware_active").map(String::as_str), Some("true"));
+        assert_eq!(
+            topics.get("greenup/station/custom_firmware_about").map(String::as_str),
+            Some("GreenUp Custom FW 0.1.2")
+        );
+        assert_eq!(topics.get("greenup/station/capabilities/phases").map(String::as_str), Some("3"));
+        assert_eq!(topics.get("greenup/station/capabilities/max_power_kw").map(String::as_str), Some("22.0"));
+        assert_eq!(topics.get("greenup/station/capabilities/min_current_amps").map(String::as_str), Some("13"));
+        assert_eq!(topics.get("greenup/station/capabilities/max_current_amps").map(String::as_str), Some("32"));
+        assert_eq!(topics.get("greenup/station/capabilities/has_schuko").map(String::as_str), Some("false"));
+        assert_eq!(topics.get("greenup/station/capabilities/charging_points").map(String::as_str), Some("1"));
+        assert_eq!(topics.get("greenup/station/capabilities/is_known").map(String::as_str), Some("true"));
+        assert_eq!(topics.get("greenup/station/capabilities/has_tic").map(String::as_str), Some("true"));
+        assert_eq!(topics.get("greenup/station/serial/message").map(String::as_str), Some("Connected"));
+        assert_eq!(topics.get("greenup/station/serial/last_rx_secs_ago").map(String::as_str), Some("1"));
+        assert_eq!(topics.get("greenup/station/voltage_ttl_remaining_s").map(String::as_str), Some("42"));
+
+        // Connector parity topics (including preserved legacy session energy topics)
+        assert_eq!(
+            topics.get("greenup/connector/1/status/error_description").map(String::as_str),
+            Some("Test warning")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/energy_total_kwh").map(String::as_str),
+            Some("12.345")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/energy_total_wh").map(String::as_str),
+            Some("12345.0")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/lifetime_energy_kwh").map(String::as_str),
+            Some("987.654")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/lifetime_energy_wh").map(String::as_str),
+            Some("987654.0")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/voltage_source").map(String::as_str),
+            Some("external")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/voltage_ttl_remaining_s").map(String::as_str),
+            Some("42")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/current_l1_amps").map(String::as_str),
+            Some("16.10")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/current_l2_amps").map(String::as_str),
+            Some("15.90")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/meter/current_l3_amps").map(String::as_str),
+            Some("16.00")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/control/local_override").map(String::as_str),
+            Some("false")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/control/pilot_voltage_v").map(String::as_str),
+            Some("6")
+        );
+        assert_eq!(
+            topics.get("greenup/connector/1/grid/tic_baud_rate").map(String::as_str),
+            Some("9600")
+        );
+
+        // Clearing error_description must emit "" so retained MQTT state is cleared
+        snap.connectors[0].status.error_description = None;
+        let cleared_topics: HashMap<String, String> =
+            generate_telemetry_topics("greenup", &snap).into_iter().collect();
+        assert_eq!(
+            cleared_topics
+                .get("greenup/connector/1/status/error_description")
+                .map(String::as_str),
+            Some("")
+        );
+
+        // HA Auto-Discovery entities: lifetime energy + L1/L2/L3 currents + legacy total_energy
+        let ha_configs = generate_ha_discovery_payloads("greenup", &snap);
+        assert!(ha_configs.iter().any(|(t, _)| t.contains("point_1_total_energy")));
+
+        let lifetime_cfg = ha_configs
+            .iter()
+            .find(|(t, _)| t.contains("point_1_lifetime_energy"))
+            .expect("HA discovery point_1_lifetime_energy missing");
+        assert!(lifetime_cfg.1.contains("\"device_class\":\"energy\""));
+        assert!(lifetime_cfg.1.contains("\"state_class\":\"total_increasing\""));
+        assert!(lifetime_cfg.1.contains("\"unit_of_measurement\":\"kWh\""));
+        assert!(lifetime_cfg.1.contains("greenup/connector/1/meter/lifetime_energy_kwh"));
+
+        for phase in ["l1", "l2", "l3"] {
+            let needle = format!("point_1_current_{}", phase);
+            let cfg = ha_configs
+                .iter()
+                .find(|(t, _)| t.contains(&needle))
+                .unwrap_or_else(|| panic!("HA discovery {} missing", needle));
+            assert!(cfg.1.contains("\"device_class\":\"current\""));
+            assert!(cfg.1.contains("\"state_class\":\"measurement\""));
+            assert!(cfg.1.contains("\"unit_of_measurement\":\"A\""));
+            assert!(cfg.1.contains(&format!("greenup/connector/1/meter/current_{}_amps", phase)));
+        }
     }
 }
