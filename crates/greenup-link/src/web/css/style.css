@@ -2445,3 +2445,104 @@ input[type=range]:disabled::-moz-range-thumb {
     color: #38bdf8;
     font-weight: 800;
 }
+
+/* --- Three-Phase Horizontal Telemetry Columns (Voltage & Current Cards) --- */
+.telemetry-tri-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem;
+    width: 100%;
+    align-items: center;
+    min-height: 2.25rem;
+}
+
+.telemetry-tri-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    min-width: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.telemetry-tri-row + .telemetry-tri-row {
+    border-left: 1px solid rgba(51, 65, 85, 0.7);
+    padding-left: 0.25rem;
+}
+
+.telemetry-tri-value-wrap {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 1px;
+    max-width: 100%;
+}
+
+.telemetry-tri-val {
+    font-size: 0.98rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    transition: color 0.2s ease;
+}
+
+.telemetry-tri-unit {
+    font-size: 0.68rem;
+    font-weight: 600;
+    transition: color 0.2s ease;
+}
+
+.telemetry-tri-val.is-default {
+    color: #ffffff;
+}
+
+.telemetry-tri-unit.is-default {
+    color: #64748b;
+}
+
+.telemetry-tri-val.is-external {
+    color: #38bdf8;
+}
+
+.telemetry-tri-unit.is-external {
+    color: #0284c7;
+}
+
+.telemetry-tri-val.is-tic {
+    color: #34d399;
+}
+
+.telemetry-tri-unit.is-tic {
+    color: #059669;
+}
+
+.telemetry-tri-val.is-active {
+    color: #34d399;
+    text-shadow: 0 0 10px rgba(52, 211, 153, 0.5);
+}
+
+.telemetry-tri-unit.is-active {
+    color: #059669;
+}
+
+.telemetry-tri-val.is-idle {
+    color: #64748b;
+}
+
+.telemetry-tri-unit.is-idle {
+    color: #475569;
+}
+
+@media (max-width: 480px) {
+    .telemetry-tri-list {
+        gap: 0.15rem;
+    }
+    .telemetry-tri-row + .telemetry-tri-row {
+        padding-left: 0.15rem;
+    }
+    .telemetry-tri-val {
+        font-size: 0.78rem;
+    }
+    .telemetry-tri-unit {
+        font-size: 0.56rem;
+    }
+}

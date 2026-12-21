@@ -4,8 +4,14 @@
 // Elements
 const lblState = document.getElementById('lblState');
 const lblError = document.getElementById('lblError');
+const cardVoltage = document.getElementById('cardVoltage');
+const voltageMonoWrap = document.getElementById('voltageMonoWrap');
+const voltageTriWrap = document.getElementById('voltageTriWrap');
 const valVoltage = document.getElementById('valVoltage');
 const valVoltageUnit = document.getElementById('valVoltageUnit');
+const cardCurrent = document.getElementById('cardCurrent');
+const currentMonoWrap = document.getElementById('currentMonoWrap');
+const currentTriWrap = document.getElementById('currentTriWrap');
 const valCurrent = document.getElementById('valCurrent');
 const valPower = document.getElementById('valPower');
 const valEnergy = document.getElementById('valEnergy');

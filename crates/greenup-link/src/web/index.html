@@ -598,26 +598,59 @@
         <!-- Telemetry Grid -->
         <div class="grid grid-cols-2 gap-4">
             <!-- Voltage -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center">
-                <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                    <span data-i18n="telemetry.voltage">Voltage</span>
+            <div id="cardVoltage" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center relative overflow-hidden group">
+                <div class="absolute inset-0 bg-sky-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <div class="telemetry-card-header text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center justify-between gap-1 relative z-10">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                        <span class="truncate" data-i18n="telemetry.voltage">Voltage</span>
+                    </div>
+                    <button id="btnPhaseModeToggle" type="button" class="telemetry-mode-toggle hidden js-phase-mode-toggle" title="Toggle display between single-phase (L1) and three-phase (L1/L2/L3)" data-i18n-title="telemetry.phase_toggle_title">
+                        <span class="js-phase-1p-label">1P</span><span class="telemetry-mode-sep">/</span><span class="js-phase-3p-label active">3P</span>
+                    </button>
                 </div>
-                <div class="flex items-baseline space-x-1">
+                <div id="voltageMonoWrap" class="flex items-baseline space-x-1 relative z-10">
                     <span id="valVoltage" class="text-3xl font-extrabold text-white font-mono tracking-tight transition-colors duration-200" title="Default theoretical grid voltage (230 V)" data-i18n-title="telemetry.voltage_default_tooltip">--</span>
                     <span id="valVoltageUnit" class="text-slate-500 font-semibold transition-colors duration-200">V</span>
                 </div>
+                <div id="voltageTriWrap" class="telemetry-tri-list hidden relative z-10">
+                    <div class="telemetry-tri-row">
+                        <span class="telemetry-tri-value-wrap"><span id="valVoltageL1" class="telemetry-tri-val is-default">--</span><span id="valVoltageUnitL1" class="telemetry-tri-unit is-default">V</span></span>
+                    </div>
+                    <div class="telemetry-tri-row">
+                        <span class="telemetry-tri-value-wrap"><span id="valVoltageL2" class="telemetry-tri-val is-default">--</span><span id="valVoltageUnitL2" class="telemetry-tri-unit is-default">V</span></span>
+                    </div>
+                    <div class="telemetry-tri-row">
+                        <span class="telemetry-tri-value-wrap"><span id="valVoltageL3" class="telemetry-tri-val is-default">--</span><span id="valVoltageUnitL3" class="telemetry-tri-unit is-default">V</span></span>
+                    </div>
+                </div>
             </div>
             <!-- Current (value measured from the serial port -> Green) -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center relative overflow-hidden group">
+            <div id="cardCurrent" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center relative overflow-hidden group">
                 <div class="absolute inset-0 bg-emerald-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2 relative z-10">
-                    <svg class="w-4 h-4 text-emerald-500/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
-                    <span data-i18n="telemetry.current">Current</span>
+                <div class="telemetry-card-header text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center justify-between gap-1 relative z-10">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <svg class="w-4 h-4 text-emerald-500/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+                        <span class="truncate" data-i18n="telemetry.current">Current</span>
+                    </div>
+                    <button id="btnCurrentPhaseModeToggle" type="button" class="telemetry-mode-toggle hidden js-phase-mode-toggle" title="Toggle display between single-phase (L1) and three-phase (L1/L2/L3)" data-i18n-title="telemetry.phase_toggle_title">
+                        <span class="js-phase-1p-label">1P</span><span class="telemetry-mode-sep">/</span><span class="js-phase-3p-label active">3P</span>
+                    </button>
                 </div>
-                <div class="flex items-baseline space-x-1 relative z-10">
+                <div id="currentMonoWrap" class="flex items-baseline space-x-1 relative z-10">
                     <span id="valCurrent" class="text-3xl font-extrabold text-emerald-400 font-mono tracking-tight glow-text transition-all duration-300" title="Current measured by the charging station (serial port)" data-i18n-title="telemetry.current_tooltip">--</span>
                     <span class="text-emerald-600 font-semibold">A</span>
+                </div>
+                <div id="currentTriWrap" class="telemetry-tri-list hidden relative z-10">
+                    <div class="telemetry-tri-row">
+                        <span class="telemetry-tri-value-wrap"><span id="valCurrentL1" class="telemetry-tri-val is-idle">--</span><span id="valCurrentUnitL1" class="telemetry-tri-unit is-idle">A</span></span>
+                    </div>
+                    <div class="telemetry-tri-row">
+                        <span class="telemetry-tri-value-wrap"><span id="valCurrentL2" class="telemetry-tri-val is-idle">--</span><span id="valCurrentUnitL2" class="telemetry-tri-unit is-idle">A</span></span>
+                    </div>
+                    <div class="telemetry-tri-row">
+                        <span class="telemetry-tri-value-wrap"><span id="valCurrentL3" class="telemetry-tri-val is-idle">--</span><span id="valCurrentUnitL3" class="telemetry-tri-unit is-idle">A</span></span>
+                    </div>
                 </div>
             </div>
             <!-- Power (computed value P = U × I -> Blue) -->

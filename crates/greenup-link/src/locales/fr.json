@@ -73,7 +73,8 @@
     "energy_lifetime_tooltip": "Énergie totale cumulée persistée entre les sessions",
     "energy_mode_session": "Sess",
     "energy_mode_lifetime": "Total",
-    "energy_toggle_title": "Basculer entre l'énergie de session (Wh) et l'énergie totale cumulée (kWh)"
+    "energy_toggle_title": "Basculer entre l'énergie de session (Wh) et l'énergie totale cumulée (kWh)",
+    "phase_toggle_title": "Basculer entre l'affichage monophasé (L1) et triphasé (L1/L2/L3)"
   },
   "controls": {
     "charge_params": "Paramètres de charge",
