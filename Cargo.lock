@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "greenup-driver"
-version = "2.4.0-dev"
+version = "2.4.0"
 dependencies = [
  "chrono",
  "greenup-protocol",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "greenup-link"
-version = "2.4.0-dev"
+version = "2.4.0"
 dependencies = [
  "axum",
  "chrono",
@@ -428,14 +428,14 @@ dependencies = [
 
 [[package]]
 name = "greenup-protocol"
-version = "2.4.0-dev"
+version = "2.4.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "greenup-simulator"
-version = "2.4.0-dev"
+version = "2.4.0"
 dependencies = [
  "clap",
  "libc",
