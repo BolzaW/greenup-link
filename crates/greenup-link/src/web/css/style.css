@@ -936,6 +936,43 @@
     white-space: nowrap;
 }
 
+.session-chart-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.60rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 700;
+    color: #94a3b8;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.session-chart-legend .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+}
+
+.session-chart-legend .legend-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    display: inline-block;
+}
+
+.session-chart-legend .legend-dot-l1 {
+    background-color: #10b981;
+}
+
+.session-chart-legend .legend-dot-l2 {
+    background-color: #0ea5e9;
+}
+
+.session-chart-legend .legend-dot-l3 {
+    background-color: #f59e0b;
+}
+
 @media (max-width: 480px) {
     .session-chart-header {
         font-size: 0.58rem;

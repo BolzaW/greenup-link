@@ -687,7 +687,7 @@ Green'Up Link includes an adaptive session recorder that logs timeseries telemet
 - **URL**: `/api/sessions`
 - **Method**: `GET`
 - **Query Parameter**: `side` (optional, `1` or `2`, defaults to `1`)
-- **Description**: Returns all saved charging sessions stored on disk (sorted chronologically, newest first), along with a live summary of the currently active charging session (if a vehicle is plugged in).
+- **Description**: Returns all saved charging sessions stored on disk (sorted chronologically, newest first), along with a live summary of the currently active charging session (if a vehicle is plugged in). For multi-phase sessions (`"2-phase"` or `"3-phase"`), optional `max_currents_a` and `avg_currents_a` triplets (`[L1, L2, L3]`) are included, and `current_a` / `max_current_a` / `avg_current_a` report `max(L1, L2, L3)`.
 - **Typical Response**:
   ```json
   {
@@ -721,12 +721,14 @@ Green'Up Link includes an adaptive session recorder that logs timeseries telemet
         "charging_duration_seconds": 13200,
         "idle_duration_seconds": 315,
         "total_energy_kwh": 26.4,
-        "phase": "1-phase",
+        "phase": "3-phase",
         "plug_type": "Type 2",
         "max_current_a": 32.0,
         "avg_current_a": 30.6,
-        "max_power_w": 7360.0,
-        "avg_power_w": 7035.0,
+        "max_currents_a": [32.0, 31.8, 31.9],
+        "avg_currents_a": [30.6, 30.4, 30.5],
+        "max_power_w": 22080.0,
+        "avg_power_w": 21105.0,
         "has_csv": true,
         "has_txt": true,
         "csv_size_bytes": 18420
@@ -743,13 +745,14 @@ Green'Up Link includes an adaptive session recorder that logs timeseries telemet
 - **URL Parameter**: `:id` (e.g. `session_side1_2026-11-09_18-30-15`)
 - **Query Parameter**: `format` (optional: `csv`, `txt`, or `zip`, defaults to `csv`)
 - **Description**: Downloads detailed session telemetry recorded on disk:
-  - `csv` (`text/csv`): Adaptive timeseries samples (`1 s` on changes / `60 s` steady-state):
+  - `csv` (`text/csv`): Adaptive timeseries samples (`1 s` on changes / `60 s` steady-state), uniform 14-column schema across mono and three-phase stations (single-phase sessions write `0.00` / `0.0` for `L2`/`L3`; legacy 8-column CSVs remain fully supported on read/recovery):
     ```text
-    timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh
-    2026-11-09T18:30:15+01:00,0,B,0.00,16,234.2,0,0.000
-    2026-11-09T18:30:16+01:00,1,D,15.80,16,233.8,3694,0.001
+    timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh,current_l1_a,current_l2_a,current_l3_a,voltage_l1_v,voltage_l2_v,voltage_l3_v
+    2026-11-09T18:30:15+01:00,0,B,0.00,16,234.2,0,0.000,0.00,0.00,0.00,234.2,0.0,0.0
+    2026-11-09T18:30:16+01:00,1,D,15.80,16,233.8,3694,0.001,15.80,0.00,0.00,233.8,0.0,0.0
     ...
     ```
+    *(For multi-phase sessions, `current_a` is `max(L1, L2, L3)` so it remains directly comparable to `limit_a`.)*
   - `txt` (`text/plain`): Legacy ticket summary format compatible with Legrand KitCom tickets.
   - `zip` (`application/zip`): Compressed archive containing both `.csv` and `.txt` files.
 - **Header**: Returns `Content-Disposition: attachment; filename="<id>.<ext>"`.

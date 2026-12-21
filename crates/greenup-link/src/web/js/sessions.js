@@ -138,8 +138,13 @@ function formatPlugAndPhase(plugType, rawPhase) {
     if (lower.includes('domestique') || lower.includes('domestic') || lower.includes('schuko')) {
         return `${plug} • 1-phase`;
     }
-    const isTri = rawPhase && (rawPhase.includes('3') || rawPhase.toLowerCase().includes('tri'));
-    const phaseStr = isTri ? '3-phase' : '1-phase';
+    const p = (rawPhase || '').toLowerCase();
+    let phaseStr = '1-phase';
+    if (p.includes('3') || p.includes('tri')) {
+        phaseStr = '3-phase';
+    } else if (p.includes('2') || p.includes('bi')) {
+        phaseStr = '2-phase';
+    }
     return `${plug} • ${phaseStr}`;
 }
 
@@ -305,6 +310,7 @@ function renderMetricCard() {
         if (maxValEl) maxValEl.innerText = '--';
         if (avgValEl) avgValEl.innerText = '--';
         if (unitEl) unitEl.innerText = sessionMetricMode === 'current' ? 'A' : 'kW';
+        if (valuesContainer) valuesContainer.title = '';
         return;
     }
 
@@ -315,6 +321,14 @@ function renderMetricCard() {
         }
         if (valuesContainer) {
             valuesContainer.className = 'text-sm sm:text-base font-bold text-emerald-400 font-mono mt-1 flex items-baseline truncate';
+            const lines = [];
+            if (Array.isArray(s.max_currents_a) && s.max_currents_a.length === 3) {
+                lines.push(`Max: L1 ${s.max_currents_a[0].toFixed(1)} / L2 ${s.max_currents_a[1].toFixed(1)} / L3 ${s.max_currents_a[2].toFixed(1)} A`);
+            }
+            if (Array.isArray(s.avg_currents_a) && s.avg_currents_a.length === 3) {
+                lines.push(`Avg: L1 ${s.avg_currents_a[0].toFixed(1)} / L2 ${s.avg_currents_a[1].toFixed(1)} / L3 ${s.avg_currents_a[2].toFixed(1)} A`);
+            }
+            valuesContainer.title = lines.join('\n');
         }
         const maxA = s.max_current_a != null ? s.max_current_a : 0;
         const avgA = (s.avg_current_a != null && s.avg_current_a > 0) ? s.avg_current_a : 0;
@@ -329,6 +343,7 @@ function renderMetricCard() {
         }
         if (valuesContainer) {
             valuesContainer.className = 'text-sm sm:text-base font-bold text-sky-400 font-mono mt-1 flex items-baseline truncate';
+            valuesContainer.title = '';
         }
         const maxW = s.max_power_w != null ? s.max_power_w : 0;
         const avgW = (s.avg_power_w != null && s.avg_power_w > 0) ? s.avg_power_w : 0;
@@ -555,6 +570,10 @@ function parseCsvPoints(csvText) {
     if (powerIdx === -1) powerIdx = headers.indexOf('power');
     let currentIdx = headers.indexOf('current_a');
     if (currentIdx === -1) currentIdx = headers.indexOf('current');
+    const l1Idx = headers.indexOf('current_l1_a');
+    const l2Idx = headers.indexOf('current_l2_a');
+    const l3Idx = headers.indexOf('current_l3_a');
+    const hasPhaseCurrents = l1Idx !== -1 && l2Idx !== -1 && l3Idx !== -1;
     let stateIdx = headers.indexOf('state');
 
     if (elapsedIdx === -1 || powerIdx === -1) return [];
@@ -569,15 +588,26 @@ function parseCsvPoints(csvText) {
         const currentA = (currentIdx !== -1 && cols[currentIdx]) ? parseFloat(cols[currentIdx]) || 0 : 0;
         const state = (stateIdx !== -1 && cols[stateIdx]) ? cols[stateIdx].trim() : '';
 
-        points.push({
+        const point = {
             t: elapsed,
             kw: Math.max(0, powerW / 1000.0),
             amps: Math.max(0, currentA),
             state: state
-        });
+        };
+        if (hasPhaseCurrents) {
+            point.l1 = Math.max(0, parseFloat(cols[l1Idx]) || 0);
+            point.l2 = Math.max(0, parseFloat(cols[l2Idx]) || 0);
+            point.l3 = Math.max(0, parseFloat(cols[l3Idx]) || 0);
+        }
+        points.push(point);
     }
 
     return points;
+}
+
+function hasMultiPhaseCurrents(points) {
+    if (!points || points.length === 0) return false;
+    return points.some(p => p.l1 != null && p.l2 != null && p.l3 != null && (p.l2 > 0.1 || p.l3 > 0.1));
 }
 
 // Native Canvas Drawing with High DPI & Hover interactions
@@ -606,6 +636,7 @@ function resizeAndRedrawChart() {
 function drawChart(points, hoverIndex = -1) {
     const canvas = document.getElementById('sessionChartCanvas');
     const emptyElem = document.getElementById('sessionChartEmpty');
+    const legendElem = document.getElementById('sessionChartLegend');
     if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
@@ -617,6 +648,7 @@ function drawChart(points, hoverIndex = -1) {
 
     if (!points || points.length === 0) {
         if (emptyElem) emptyElem.classList.remove('hidden');
+        if (legendElem) legendElem.classList.add('hidden');
         return;
     }
     if (emptyElem) emptyElem.classList.add('hidden');
@@ -626,10 +658,14 @@ function drawChart(points, hoverIndex = -1) {
 
     const maxT = Math.max(points[points.length - 1].t, 60);
     const isCurrentMode = sessionMetricMode === 'current';
+    const showTriCurrent = isCurrentMode && hasMultiPhaseCurrents(points);
+    if (legendElem) legendElem.classList.toggle('hidden', !showTriCurrent);
 
     let maxVal = 0;
     for (let p of points) {
-        const val = isCurrentMode ? p.amps : p.kw;
+        const val = showTriCurrent
+            ? Math.max(p.l1 || 0, p.l2 || 0, p.l3 || 0)
+            : (isCurrentMode ? p.amps : p.kw);
         if (val > maxVal) maxVal = val;
     }
 
@@ -679,73 +715,123 @@ function drawChart(points, hoverIndex = -1) {
         ctx.fillText(formatChartTimeLabel(tVal, maxT), x, height - padBottom + 6);
     }
 
-    // 3. Draw gradient filled area under the curve
-    const gradient = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
-    if (isCurrentMode) {
-        gradient.addColorStop(0, 'rgba(16, 185, 129, 0.35)');
-        gradient.addColorStop(0.7, 'rgba(52, 211, 153, 0.15)');
-        gradient.addColorStop(1, 'rgba(15, 23, 42, 0.0)');
+    if (showTriCurrent) {
+        // 3. Draw overlaid phase lines (L1 emerald, L2 sky, L3 amber)
+        const phaseSeries = [
+            { key: 'l3', stroke: '#f59e0b', dot: '#fbbf24' },
+            { key: 'l2', stroke: '#0ea5e9', dot: '#38bdf8' },
+            { key: 'l1', stroke: '#10b981', dot: '#34d399' }
+        ];
+
+        phaseSeries.forEach(series => {
+            ctx.beginPath();
+            ctx.strokeStyle = series.stroke;
+            ctx.lineWidth = 1.85;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            for (let i = 0; i < points.length; i++) {
+                const x = getX(points[i].t);
+                const y = getY(points[i][series.key] || 0);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+        });
+
+        // 4. Draw hover crosshair and per-phase dots if requested
+        if (hoverIndex >= 0 && hoverIndex < points.length) {
+            const p = points[hoverIndex];
+            const hx = getX(p.t);
+
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(hx, padTop);
+            ctx.lineTo(hx, padTop + plotH);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            phaseSeries.forEach(series => {
+                const hy = getY(p[series.key] || 0);
+                ctx.beginPath();
+                ctx.arc(hx, hy, 3.2, 0, Math.PI * 2);
+                ctx.fillStyle = series.dot;
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.3;
+                ctx.stroke();
+            });
+        }
     } else {
-        gradient.addColorStop(0, 'rgba(14, 165, 233, 0.35)');
-        gradient.addColorStop(0.7, 'rgba(56, 189, 248, 0.15)');
-        gradient.addColorStop(1, 'rgba(15, 23, 42, 0.0)');
-    }
+        // 3. Draw gradient filled area under the curve
+        const gradient = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
+        if (isCurrentMode) {
+            gradient.addColorStop(0, 'rgba(16, 185, 129, 0.35)');
+            gradient.addColorStop(0.7, 'rgba(52, 211, 153, 0.15)');
+            gradient.addColorStop(1, 'rgba(15, 23, 42, 0.0)');
+        } else {
+            gradient.addColorStop(0, 'rgba(14, 165, 233, 0.35)');
+            gradient.addColorStop(0.7, 'rgba(56, 189, 248, 0.15)');
+            gradient.addColorStop(1, 'rgba(15, 23, 42, 0.0)');
+        }
 
-    ctx.beginPath();
-    ctx.moveTo(getX(points[0].t), getY(0));
-    for (let i = 0; i < points.length; i++) {
-        const val = isCurrentMode ? points[i].amps : points[i].kw;
-        ctx.lineTo(getX(points[i].t), getY(val));
-    }
-    ctx.lineTo(getX(points[points.length - 1].t), getY(0));
-    ctx.closePath();
-    ctx.fillStyle = gradient;
-    ctx.fill();
-
-    // 4. Draw curve line
-    ctx.beginPath();
-    ctx.strokeStyle = isCurrentMode ? '#10b981' : '#0ea5e9';
-    ctx.lineWidth = 2;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    for (let i = 0; i < points.length; i++) {
-        const x = getX(points[i].t);
-        const y = getY(isCurrentMode ? points[i].amps : points[i].kw);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
-    // 5. Draw hover marker and crosshair if requested
-    if (hoverIndex >= 0 && hoverIndex < points.length) {
-        const p = points[hoverIndex];
-        const hx = getX(p.t);
-        const hy = getY(isCurrentMode ? p.amps : p.kw);
-
-        // Vertical dashed line
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = isCurrentMode ? 'rgba(52, 211, 153, 0.8)' : 'rgba(56, 189, 248, 0.8)';
-        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(hx, padTop);
-        ctx.lineTo(hx, padTop + plotH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Outer glow
-        ctx.beginPath();
-        ctx.arc(hx, hy, 6, 0, Math.PI * 2);
-        ctx.fillStyle = isCurrentMode ? 'rgba(16, 185, 129, 0.35)' : 'rgba(14, 165, 233, 0.35)';
+        ctx.moveTo(getX(points[0].t), getY(0));
+        for (let i = 0; i < points.length; i++) {
+            const val = isCurrentMode ? points[i].amps : points[i].kw;
+            ctx.lineTo(getX(points[i].t), getY(val));
+        }
+        ctx.lineTo(getX(points[points.length - 1].t), getY(0));
+        ctx.closePath();
+        ctx.fillStyle = gradient;
         ctx.fill();
 
-        // Inner solid point
+        // 4. Draw curve line
         ctx.beginPath();
-        ctx.arc(hx, hy, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = isCurrentMode ? '#34d399' : '#38bdf8';
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = isCurrentMode ? '#10b981' : '#0ea5e9';
+        ctx.lineWidth = 2;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        for (let i = 0; i < points.length; i++) {
+            const x = getX(points[i].t);
+            const y = getY(isCurrentMode ? points[i].amps : points[i].kw);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
         ctx.stroke();
+
+        // 5. Draw hover marker and crosshair if requested
+        if (hoverIndex >= 0 && hoverIndex < points.length) {
+            const p = points[hoverIndex];
+            const hx = getX(p.t);
+            const hy = getY(isCurrentMode ? p.amps : p.kw);
+
+            // Vertical dashed line
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = isCurrentMode ? 'rgba(52, 211, 153, 0.8)' : 'rgba(56, 189, 248, 0.8)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(hx, padTop);
+            ctx.lineTo(hx, padTop + plotH);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Outer glow
+            ctx.beginPath();
+            ctx.arc(hx, hy, 6, 0, Math.PI * 2);
+            ctx.fillStyle = isCurrentMode ? 'rgba(16, 185, 129, 0.35)' : 'rgba(14, 165, 233, 0.35)';
+            ctx.fill();
+
+            // Inner solid point
+            ctx.beginPath();
+            ctx.arc(hx, hy, 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = isCurrentMode ? '#34d399' : '#38bdf8';
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+        }
     }
 }
 
@@ -795,18 +881,35 @@ function setupChartInteractions() {
             const stateStr = stateLabel ? ` • ${stateLabel}` : '';
             tooltip.textContent = '';
             const primaryRow = document.createElement('div');
-            const secondarySpan = document.createElement('span');
-            secondarySpan.className = 'text-slate-300 font-normal';
-            if (sessionMetricMode === 'current') {
-                primaryRow.className = 'font-bold text-emerald-400 font-mono';
-                primaryRow.appendChild(document.createTextNode(`${p.amps.toFixed(1)} A `));
-                secondarySpan.textContent = `(${p.kw.toFixed(2)} kW)`;
+            if (sessionMetricMode === 'current' && hasMultiPhaseCurrents(currentChartPoints)) {
+                primaryRow.className = 'font-bold font-mono flex items-center gap-1.5';
+                const makePhaseSpan = (label, val, cls) => {
+                    const sp = document.createElement('span');
+                    sp.className = cls;
+                    sp.textContent = `${label} ${val.toFixed(1)}`;
+                    return sp;
+                };
+                primaryRow.appendChild(makePhaseSpan('L1', p.l1 || 0, 'text-emerald-400'));
+                primaryRow.appendChild(makePhaseSpan('L2', p.l2 || 0, 'text-sky-400'));
+                primaryRow.appendChild(makePhaseSpan('L3', p.l3 || 0, 'text-amber-400'));
+                const unitSpan = document.createElement('span');
+                unitSpan.className = 'text-slate-400 font-normal';
+                unitSpan.textContent = `A (${p.kw.toFixed(2)} kW)`;
+                primaryRow.appendChild(unitSpan);
             } else {
-                primaryRow.className = 'font-bold text-sky-400 font-mono';
-                primaryRow.appendChild(document.createTextNode(`${p.kw.toFixed(2)} kW `));
-                secondarySpan.textContent = `(${p.amps.toFixed(1)} A)`;
+                const secondarySpan = document.createElement('span');
+                secondarySpan.className = 'text-slate-300 font-normal';
+                if (sessionMetricMode === 'current') {
+                    primaryRow.className = 'font-bold text-emerald-400 font-mono';
+                    primaryRow.appendChild(document.createTextNode(`${p.amps.toFixed(1)} A `));
+                    secondarySpan.textContent = `(${p.kw.toFixed(2)} kW)`;
+                } else {
+                    primaryRow.className = 'font-bold text-sky-400 font-mono';
+                    primaryRow.appendChild(document.createTextNode(`${p.kw.toFixed(2)} kW `));
+                    secondarySpan.textContent = `(${p.amps.toFixed(1)} A)`;
+                }
+                primaryRow.appendChild(secondarySpan);
             }
-            primaryRow.appendChild(secondarySpan);
             const metaRow = document.createElement('div');
             metaRow.className = 'text-[9px] text-slate-400 font-mono mt-0.5';
             metaRow.textContent = `${timeStr}${stateStr}`;
