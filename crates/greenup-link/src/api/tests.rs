@@ -1377,3 +1377,112 @@ async fn test_console_refresh_button_assets_and_logs_endpoint() {
     .unwrap();
     assert!(logs.is_array());
 }
+
+#[tokio::test]
+async fn test_set_lifetime_energy_rest_endpoint() {
+    let (station, point1, _rx) = make_test_station();
+    // Simulate sniffer mode + disconnected USB: software-only counter update must still succeed
+    point1
+        .sniffer_mode
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    point1.telemetry.lock().unwrap().serial.status = SerialStatus::UsbDisconnected;
+
+    // 1. Set using kWh
+    let res = set_lifetime_energy(
+        State(station.clone()),
+        Query(SideQuery { side: None }),
+        Json(SetLifetimeEnergyPayload {
+            energy_kwh: Some(142.85),
+            energy_wh: None,
+            force: false,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["lifetime_energy_kwh"], 142.85);
+    assert_eq!(body["lifetime_energy_wh"], 142850.0);
+    assert_eq!(body["side"], 1);
+
+    // 2. Reject decrease without force=true -> 409 Conflict
+    let res_dec = set_lifetime_energy(
+        State(station.clone()),
+        Query(SideQuery { side: Some(1) }),
+        Json(SetLifetimeEnergyPayload {
+            energy_kwh: Some(100.0),
+            energy_wh: None,
+            force: false,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res_dec.status(), StatusCode::CONFLICT);
+
+    // 3. Allow decrease using Wh + force=true -> 200 OK
+    let res_force = set_lifetime_energy(
+        State(station.clone()),
+        Query(SideQuery { side: Some(1) }),
+        Json(SetLifetimeEnergyPayload {
+            energy_kwh: None,
+            energy_wh: Some(50000.0),
+            force: true,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res_force.status(), StatusCode::OK);
+    assert_eq!(point1.telemetry.lock().unwrap().lifetime_energy_wh, 50000.0);
+
+    // 4. Reject ambiguous or missing unit fields -> 400 Bad Request
+    let res_both = set_lifetime_energy(
+        State(station.clone()),
+        Query(SideQuery { side: None }),
+        Json(SetLifetimeEnergyPayload {
+            energy_kwh: Some(1.0),
+            energy_wh: Some(1000.0),
+            force: false,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res_both.status(), StatusCode::BAD_REQUEST);
+
+    let res_none = set_lifetime_energy(
+        State(station.clone()),
+        Query(SideQuery { side: None }),
+        Json(SetLifetimeEnergyPayload {
+            energy_kwh: None,
+            energy_wh: None,
+            force: false,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res_none.status(), StatusCode::BAD_REQUEST);
+
+    // 5. Reject side=2 on single-point station -> 404 Not Found
+    let res_side2 = set_lifetime_energy(
+        State(station.clone()),
+        Query(SideQuery { side: Some(2) }),
+        Json(SetLifetimeEnergyPayload {
+            energy_kwh: Some(10.0),
+            energy_wh: None,
+            force: false,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res_side2.status(), StatusCode::NOT_FOUND);
+
+    // 6. Kiosk mode must reject POST /api/meter/lifetime-energy without token
+    assert!(!crate::auth::is_kiosk_permitted(
+        &axum::http::Method::POST,
+        "/api/meter/lifetime-energy"
+    ));
+}

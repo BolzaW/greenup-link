@@ -111,6 +111,14 @@ impl SessionStore {
     /// Preserves the other side's counter, enforces monotonicity (never decreases on disk),
     /// and is a no-op when disk recording is disabled (`max_sessions == 0`).
     pub fn save_lifetime_energy_wh(&self, side: u8, wh: f64) -> bool {
+        self.set_lifetime_energy_wh(side, wh, false)
+    }
+
+    /// Sets and persists the cumulative lifetime energy (in Wh) for the given side (`1` or `2`) atomically.
+    /// When `force` is `false`, enforces monotonicity (`max(existing, wh)`); when `force` is `true`,
+    /// overwrites the stored counter directly (allowing decreases or resets to `0.0`).
+    /// Preserves the other side's counter and is a no-op returning `false` when disk recording is disabled (`max_sessions == 0`).
+    pub fn set_lifetime_energy_wh(&self, side: u8, wh: f64, force: bool) -> bool {
         if !self.are_session_files_enabled() || !wh.is_finite() || wh < 0.0 {
             return false;
         }
@@ -134,9 +142,9 @@ impl SessionStore {
         let path = dir.join(LIFETIME_ENERGY_FILENAME);
         let mut store = read_lifetime_energy_store(&path);
         if side == 2 {
-            store.side_2_wh = store.side_2_wh.max(wh);
+            store.side_2_wh = if force { wh } else { store.side_2_wh.max(wh) };
         } else {
-            store.side_1_wh = store.side_1_wh.max(wh);
+            store.side_1_wh = if force { wh } else { store.side_1_wh.max(wh) };
         }
 
         let Ok(payload) = serde_json::to_string_pretty(&store) else {

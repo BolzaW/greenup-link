@@ -766,3 +766,29 @@ fn test_lifetime_energy_persistence_monotonic_dual_side_and_overlayfs() {
     fs::write(dir.join(LIFETIME_ENERGY_FILENAME), "{corrupt json").unwrap();
     assert_eq!(store.load_lifetime_energy_wh(1), 0.0);
 }
+
+#[test]
+fn test_set_lifetime_energy_force_override_and_reset() {
+    let (store, _dir, _guard) = setup_test_env();
+    store.set_session_files_enabled(true);
+
+    assert!(store.set_lifetime_energy_wh(1, 5000.0, false));
+    assert!(store.set_lifetime_energy_wh(2, 1200.0, false));
+
+    // Without force, decrease is ignored on disk (monotonic)
+    assert!(store.set_lifetime_energy_wh(1, 1000.0, false));
+    assert!((store.load_lifetime_energy_wh(1) - 5000.0).abs() < 0.001);
+
+    // With force=true, decrease and reset to 0.0 are persisted while preserving the other side
+    assert!(store.set_lifetime_energy_wh(1, 1500.5, true));
+    assert!((store.load_lifetime_energy_wh(1) - 1500.5).abs() < 0.001);
+    assert!((store.load_lifetime_energy_wh(2) - 1200.0).abs() < 0.001);
+
+    assert!(store.set_lifetime_energy_wh(1, 0.0, true));
+    assert_eq!(store.load_lifetime_energy_wh(1), 0.0);
+    assert!((store.load_lifetime_energy_wh(2) - 1200.0).abs() < 0.001);
+
+    // Disabled disk recording returns false even with force=true
+    store.set_session_files_enabled(false);
+    assert!(!store.set_lifetime_energy_wh(1, 3000.0, true));
+}

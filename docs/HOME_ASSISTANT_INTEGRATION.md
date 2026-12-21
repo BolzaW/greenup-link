@@ -329,6 +329,36 @@ action:
         Energy added: {{ states('sensor.legrand_greenup_total_energy') }} kWh.
 ```
 
+### 6.3 Restore `Lifetime Energy` Automatically on Startup (OverlayFS / Read-Only Pi)
+
+If you run Green'Up Link with `max_sessions = 0` (OverlayFS / RAM-only), the persisted `lifetime_energy.json` file is not saved across reboots. You can have Home Assistant automatically restore the last known value whenever Green'Up Link comes back online (do **not** use `retain: true`):
+
+```yaml
+alias: "Green'up - Restore Lifetime Energy on Startup"
+description: "Restores the last known cumulative lifetime energy after a reboot/reinstall"
+mode: single
+trigger:
+  - platform: state
+    entity_id: sensor.legrand_greenup_lifetime_energy
+    to: "0.0"
+  - platform: mqtt
+    topic: "greenup/availability"
+    payload: "online"
+condition:
+  - condition: template
+    value_template: "{{ states('sensor.legrand_greenup_lifetime_energy') | float(0) == 0 }}"
+  - condition: template
+    value_template: "{{ states('input_number.greenup_lifetime_energy_backup') | float(0) > 0 }}"
+action:
+  - action: mqtt.publish
+    data:
+      topic: "greenup/connector/1/meter/lifetime_energy_kwh/set"
+      retain: false
+      payload: "{{ states('input_number.greenup_lifetime_energy_backup') | float(0) | round(3) }}"
+```
+
+*(Alternatively, restore manually at any time via `POST /api/meter/lifetime-energy` with `{"energy_kwh": 142.85}` — see [REST API](GREENUP_LINK_REST_API.md#9b-set-or-restore-cumulative-lifetime-energy).)*
+
 ---
 
 ## 7. Troubleshooting & FAQ

@@ -27,13 +27,15 @@ use crate::auth::{self, AuthState, SharedAuthState};
 use crate::config::HttpConfig;
 use crate::station::{SharedState, SharedStation};
 
-pub use routes_control::{BluetoothPayload, ChargeActionPayload, SetVoltagePayload};
+pub use routes_control::{
+    BluetoothPayload, ChargeActionPayload, SetLifetimeEnergyPayload, SetVoltagePayload,
+};
 pub use routes_sessions::ExportSessionQuery;
 pub use routes_system::LogLevelPayload;
 
 use routes_control::{
     get_tic_info_handler, pull_tic_info_handler, refresh_tic, send_raw_command, set_bluetooth,
-    set_charge_state, set_current, set_tic_mode_handler, set_voltage,
+    set_charge_state, set_current, set_lifetime_energy, set_tic_mode_handler, set_voltage,
 };
 use routes_sessions::{delete_session_handler, export_session_handler, list_sessions_handler};
 use routes_state::{
@@ -126,6 +128,7 @@ pub fn build_router(station: SharedStation, config: HttpConfig) -> Router {
         .route("/api/bluetooth", post(set_bluetooth))
         .route("/api/command", post(send_raw_command))
         .route("/api/voltage", post(set_voltage))
+        .route("/api/meter/lifetime-energy", post(set_lifetime_energy))
         .route("/api/state", get(get_state))
         .route("/api/station", get(get_station))
         .route("/api/connectors", get(get_connectors))
