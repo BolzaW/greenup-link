@@ -5,6 +5,7 @@ const t = (key, fallback) => {
     const val = key.split('.').reduce((obj, k) => (obj || {})[k], currentTranslations);
     return val !== undefined ? val : (fallback !== undefined ? fallback : key);
 };
+window.t = t;
 
 async function setLanguage(lang) {
     try {

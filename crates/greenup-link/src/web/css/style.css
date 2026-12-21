@@ -227,6 +227,16 @@
 .console-msg-api { color: #e2e8f0; word-break: break-all; white-space: pre-wrap; }
 .console-msg-dbg { color: #94a3b8; word-break: break-all; white-space: pre-wrap; }
 
+@media (max-width: 640px) {
+    .console-line {
+        gap: 0;
+    }
+    .console-time,
+    [class^="console-badge-"] {
+        display: none;
+    }
+}
+
 /* Bottom Prompt Area */
 .console-prompt-box {
     margin-top: 0.5rem;

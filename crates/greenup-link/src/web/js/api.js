@@ -1163,12 +1163,12 @@ function setPhaseDisplayMode(mode) {
 function voltageSourceTooltip(source, remainingSecs) {
     const suffix = remainingSecs != null ? ` (${remainingSecs}s)` : '';
     if (source === 'external') {
-        return (window.t ? t('telemetry.voltage_external_tooltip') : 'Grid voltage measured by external source') + suffix;
+        return (typeof t === 'function' ? t('telemetry.voltage_external_tooltip') : 'Grid voltage measured by external source') + suffix;
     }
     if (source === 'tic') {
-        return (window.t ? t('telemetry.voltage_tic_tooltip') : 'Grid voltage measured by Linky TIC (URMS)') + suffix;
+        return (typeof t === 'function' ? t('telemetry.voltage_tic_tooltip') : 'Grid voltage measured by Linky TIC (URMS)') + suffix;
     }
-    return window.t ? t('telemetry.voltage_default_tooltip') : 'Default theoretical grid voltage (230 V)';
+    return typeof t === 'function' ? t('telemetry.voltage_default_tooltip') : 'Default theoretical grid voltage (230 V)';
 }
 
 function renderVoltageCard(station, conn) {
@@ -1246,7 +1246,7 @@ function renderCurrentCard(station, conn) {
     if (currentTriWrap) currentTriWrap.classList.toggle('hidden', !showTri);
 
     const connected = window.isUsbConnected && conn && conn.meter;
-    const baseTooltip = window.t ? t('telemetry.current_tooltip') : 'Current measured by the charging station (serial port)';
+    const baseTooltip = typeof t === 'function' ? t('telemetry.current_tooltip') : 'Current measured by the charging station (serial port)';
 
     if (showTri) {
         const currents = connected && Array.isArray(conn.meter.currents_a)
@@ -1310,7 +1310,7 @@ function renderEnergyCard(conn) {
         const kwh = conn && conn.meter ? conn.meter.lifetime_energy_kwh : null;
         valEnergy.textContent = formatLifetimeEnergyKwh(kwh);
         valEnergy.setAttribute('data-i18n-title', 'telemetry.energy_lifetime_tooltip');
-        valEnergy.title = window.t ? t('telemetry.energy_lifetime_tooltip') : 'Cumulative lifetime energy across sessions';
+        valEnergy.title = typeof t === 'function' ? t('telemetry.energy_lifetime_tooltip') : 'Cumulative lifetime energy across sessions';
     } else {
         if (unitEl) unitEl.textContent = 'Wh';
         if (!window.isUsbConnected || !conn || !conn.meter || conn.meter.energy_total_wh == null) {
@@ -1319,7 +1319,7 @@ function renderEnergyCard(conn) {
             valEnergy.textContent = conn.meter.energy_total_wh.toFixed(0);
         }
         valEnergy.setAttribute('data-i18n-title', 'telemetry.energy_tooltip');
-        valEnergy.title = window.t ? t('telemetry.energy_tooltip') : 'Integrated calculated energy';
+        valEnergy.title = typeof t === 'function' ? t('telemetry.energy_tooltip') : 'Integrated calculated energy';
     }
 }
 
