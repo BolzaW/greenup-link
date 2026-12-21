@@ -68,7 +68,11 @@
     "power": "Puissance",
     "power_tooltip": "Puissance calculée (P = U × I)",
     "energy": "Énergie",
-    "energy_tooltip": "Énergie calculée intégrée"
+    "energy_tooltip": "Énergie calculée intégrée de la session en cours",
+    "energy_lifetime_tooltip": "Énergie totale cumulée persistée entre les sessions",
+    "energy_mode_session": "Sess",
+    "energy_mode_lifetime": "Total",
+    "energy_toggle_title": "Basculer entre l'énergie de session (Wh) et l'énergie totale cumulée (kWh)"
   },
   "controls": {
     "charge_params": "Paramètres de charge",

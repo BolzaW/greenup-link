@@ -635,13 +635,18 @@
             <!-- Energy (computed integrated value -> Blue) -->
             <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-center relative overflow-hidden group">
                 <div class="absolute inset-0 bg-sky-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2 relative z-10">
-                    <svg class="w-4 h-4 text-sky-500/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h13a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V9a2 2 0 012-2zm15 4h1a1 1 0 011 1v2a1 1 0 01-1 1h-1v-4z"></path></svg>
-                    <span data-i18n="telemetry.energy">Energy</span>
+                <div class="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center justify-between gap-1 relative z-10">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <svg class="w-4 h-4 text-sky-500/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h13a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V9a2 2 0 012-2zm15 4h1a1 1 0 011 1v2a1 1 0 01-1 1h-1v-4z"></path></svg>
+                        <span class="truncate" data-i18n="telemetry.energy">Energy</span>
+                    </div>
+                    <button id="btnEnergyModeToggle" type="button" class="telemetry-mode-toggle" title="Toggle display between session energy (Wh) and cumulative lifetime energy (kWh)" data-i18n-title="telemetry.energy_toggle_title">
+                        <span id="toggleEnergySessionLabel" class="active" data-i18n="telemetry.energy_mode_session">Sess</span><span class="telemetry-mode-sep">/</span><span id="toggleEnergyLifetimeLabel" data-i18n="telemetry.energy_mode_lifetime">Total</span>
+                    </button>
                 </div>
                 <div class="flex items-baseline space-x-1 relative z-10">
                     <span id="valEnergy" class="text-3xl font-extrabold text-sky-400 font-mono tracking-tight transition-all duration-300" title="Integrated calculated energy" data-i18n-title="telemetry.energy_tooltip">--</span>
-                    <span class="text-sky-600 font-semibold">Wh</span>
+                    <span id="valEnergyUnit" class="text-sky-600 font-semibold">Wh</span>
                 </div>
             </div>
         </div>
