@@ -116,8 +116,14 @@ fn extract_seconds_in_parens(s: &str) -> u64 {
 
 fn extract_first_float(s: &str) -> f64 {
     let mut num_str = String::new();
-    for c in s.chars() {
-        if c.is_ascii_digit() || c == '.' {
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        let is_leading_minus = c == '-'
+            && num_str.is_empty()
+            && chars
+                .peek()
+                .is_some_and(|next| next.is_ascii_digit() || *next == '.');
+        if is_leading_minus || c.is_ascii_digit() || c == '.' {
             num_str.push(c);
         } else if !num_str.is_empty() {
             break;

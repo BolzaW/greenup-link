@@ -202,6 +202,9 @@ async fn main() {
         );
     }
 
+    // Backfill lifetime_energy.json from all existing sessions before retention pruning runs
+    let _ = global_sessions.load_lifetime_energy_wh(1);
+
     // Enforce max_sessions retention policy at startup and schedule daily checks (every 24h)
     global_sessions.enforce_max_sessions(app_config.storage.max_sessions);
     session::spawn_session_cleanup_task(app_config.storage.max_sessions);

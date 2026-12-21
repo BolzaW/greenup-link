@@ -90,17 +90,45 @@ impl SessionStore {
     }
 
     /// Loads the persisted cumulative lifetime energy (in Wh) for the given side (`1` or `2`).
-    /// Returns `0.0` when disk recording is disabled (`max_sessions == 0`) or if no file exists yet.
+    /// Returns `0.0` when disk recording is disabled (`max_sessions == 0`).
+    /// If `lifetime_energy.json` does not exist yet, scans all saved session summaries (after
+    /// reconciling any orphan CSVs), computes totals for both sides, persists the initialized
+    /// file atomically when at least one session is found, and returns the requested side's total.
     pub fn load_lifetime_energy_wh(&self, side: u8) -> f64 {
         if !self.are_session_files_enabled() {
             return 0.0;
+        }
+        let dir = self.get_sessions_dir();
+        let path = dir.join(LIFETIME_ENERGY_FILENAME);
+        if !path.exists() {
+            let _ = self.reconcile_orphan_sessions();
         }
         let _guard = self
             .lifetime_energy_lock
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let path = self.get_sessions_dir().join(LIFETIME_ENERGY_FILENAME);
-        let store = read_lifetime_energy_store(&path);
+        let store = if path.exists() {
+            read_lifetime_energy_store(&path)
+        } else {
+            let (side_1_wh, side_2_wh, count) = sum_saved_sessions_energy_wh(&dir);
+            let store = LifetimeEnergyStore {
+                side_1_wh,
+                side_2_wh,
+            };
+            if count > 0 {
+                let _ = write_lifetime_energy_store(&dir, &store);
+                logger::info(
+                    "SESSION",
+                    &format!(
+                        "Initialized lifetime energy from {} saved session(s): side 1 = {:.2} kWh, side 2 = {:.2} kWh",
+                        count,
+                        side_1_wh / 1000.0,
+                        side_2_wh / 1000.0,
+                    ),
+                );
+            }
+            store
+        };
         if side == 2 {
             store.side_2_wh
         } else {
@@ -128,18 +156,6 @@ impl SessionStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let dir = self.get_sessions_dir();
-        if let Err(e) = fs::create_dir_all(&dir) {
-            logger::warn(
-                "SESSION",
-                &format!(
-                    "Failed to create sessions dir '{}' for lifetime energy: {}",
-                    dir.display(),
-                    e
-                ),
-            );
-            return false;
-        }
-
         let path = dir.join(LIFETIME_ENERGY_FILENAME);
         let mut store = read_lifetime_energy_store(&path);
         if side == 2 {
@@ -148,36 +164,7 @@ impl SessionStore {
             store.side_1_wh = if force { wh } else { store.side_1_wh.max(wh) };
         }
 
-        let Ok(payload) = serde_json::to_string_pretty(&store) else {
-            return false;
-        };
-
-        let tmp_path = dir.join(format!("{}.tmp", LIFETIME_ENERGY_FILENAME));
-        if let Err(e) = fs::write(&tmp_path, payload.as_bytes()) {
-            logger::warn(
-                "SESSION",
-                &format!(
-                    "Failed to write temp lifetime energy file '{}': {}",
-                    tmp_path.display(),
-                    e
-                ),
-            );
-            return false;
-        }
-        if let Err(e) = fs::rename(&tmp_path, &path) {
-            logger::warn(
-                "SESSION",
-                &format!(
-                    "Failed to rename '{}' -> '{}': {}",
-                    tmp_path.display(),
-                    path.display(),
-                    e
-                ),
-            );
-            let _ = fs::remove_file(&tmp_path);
-            return false;
-        }
-        true
+        write_lifetime_energy_store(&dir, &store)
     }
 }
 
@@ -197,6 +184,83 @@ struct LifetimeEnergyStore {
     side_1_wh: f64,
     #[serde(default)]
     side_2_wh: f64,
+}
+
+fn write_lifetime_energy_store(dir: &Path, store: &LifetimeEnergyStore) -> bool {
+    if let Err(e) = fs::create_dir_all(dir) {
+        logger::warn(
+            "SESSION",
+            &format!(
+                "Failed to create sessions dir '{}' for lifetime energy: {}",
+                dir.display(),
+                e
+            ),
+        );
+        return false;
+    }
+
+    let path = dir.join(LIFETIME_ENERGY_FILENAME);
+    let Ok(payload) = serde_json::to_string_pretty(store) else {
+        return false;
+    };
+
+    let tmp_path = dir.join(format!("{}.tmp", LIFETIME_ENERGY_FILENAME));
+    if let Err(e) = fs::write(&tmp_path, payload.as_bytes()) {
+        logger::warn(
+            "SESSION",
+            &format!(
+                "Failed to write temp lifetime energy file '{}': {}",
+                tmp_path.display(),
+                e
+            ),
+        );
+        return false;
+    }
+    if let Err(e) = fs::rename(&tmp_path, &path) {
+        logger::warn(
+            "SESSION",
+            &format!(
+                "Failed to rename '{}' -> '{}': {}",
+                tmp_path.display(),
+                path.display(),
+                e
+            ),
+        );
+        let _ = fs::remove_file(&tmp_path);
+        return false;
+    }
+    true
+}
+
+fn sum_saved_sessions_energy_wh(dir: &Path) -> (f64, f64, usize) {
+    let mut side_1_wh = 0.0;
+    let mut side_2_wh = 0.0;
+    let mut count = 0usize;
+
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Some(file_name) = path.file_name().and_then(|f| f.to_str()) {
+                if file_name.starts_with("session_") && file_name.ends_with(".txt") {
+                    if let Some(summary) = parse_session_summary_from_txt(&path) {
+                        count += 1;
+                        if summary.total_energy_kwh.is_finite() && summary.total_energy_kwh > 0.0 {
+                            let wh = summary.total_energy_kwh * 1000.0;
+                            if summary.side == 2 {
+                                side_2_wh += wh;
+                            } else {
+                                side_1_wh += wh;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let side_1_wh = (side_1_wh * 10.0).round() / 10.0;
+    let side_2_wh = (side_2_wh * 10.0).round() / 10.0;
+    (side_1_wh, side_2_wh, count)
 }
 
 fn read_lifetime_energy_store(path: &Path) -> LifetimeEnergyStore {
