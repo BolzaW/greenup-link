@@ -96,7 +96,13 @@ async fn run_mqtt_loop(station: SharedStation, config: MqttConfig, api_token: Op
                         format!("{}/connector/+/control/charge/set", base_topic_el),
                         format!("{}/connector/+/control/setpoint_amps/set", base_topic_el),
                         format!("{}/station/voltage/set", base_topic_el),
+                        format!("{}/station/voltage_l1/set", base_topic_el),
+                        format!("{}/station/voltage_l2/set", base_topic_el),
+                        format!("{}/station/voltage_l3/set", base_topic_el),
                         format!("{}/connector/+/meter/voltage_v/set", base_topic_el),
+                        format!("{}/connector/+/meter/voltage_l1_v/set", base_topic_el),
+                        format!("{}/connector/+/meter/voltage_l2_v/set", base_topic_el),
+                        format!("{}/connector/+/meter/voltage_l3_v/set", base_topic_el),
                         format!(
                             "{}/connector/+/meter/lifetime_energy_kwh/set",
                             base_topic_el

@@ -121,6 +121,22 @@ tic_pull_interval_secs = 10
 # - false : Disables automatic FM:1 enforcement (for debugging).
 force_fm1 = true
 
+# Automatically use Linky TIC phase voltages (URMS1..3) for power/energy calculations whenever
+# fresh TIC standard telemetry is available and no external voltage override is active.
+# External voltage injected via REST (POST /api/voltage) or MQTT (.../set) always takes priority.
+# Note: requires fresh TIC updates (e.g. `auto_pull_tic = true` on custom firmware).
+# - true  : (Default) Uses fresh URMS1..3 automatically (freshness TTL = max(60s, 3 * tic_pull_interval_secs)).
+# - false : Disables automatic TIC voltage usage (external or default 230V only).
+auto_voltage_from_tic = true
+
+# Mapping from station phases [L1, L2, L3] to Linky TIC phases (1=URMS1, 2=URMS2, 3=URMS3).
+# Useful when:
+#   - a single-phase station is wired on house phase L2 or L3: e.g. `tic_phase_order = [2]` or `[3]`
+#   - a three-phase station (or its L1 domestic socket) has rotated phases relative to the Linky meter:
+#     e.g. `tic_phase_order = [2, 3, 1]` (station L1 -> URMS2, L2 -> URMS3, L3 -> URMS1).
+# Default: [1, 2, 3]
+tic_phase_order = [1, 2, 3]
+
 [mqtt]
 # Enable or disable the MQTT client:
 # - false : (Default) MQTT client is not started.

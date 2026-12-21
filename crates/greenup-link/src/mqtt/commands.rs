@@ -32,18 +32,75 @@ pub fn parse_command_topic(
             Some(MqttCommand::SetCurrentLimit { side, amps })
         }
         ["station", "voltage", "set"] => {
-            parse_voltage_payload(payload).map(|(v, ttl)| MqttCommand::SetVoltage {
+            parse_voltage_payload(payload).map(|(phases, ttl)| MqttCommand::SetVoltage {
                 side: None,
-                voltage: v,
+                phases,
                 ttl_seconds: ttl,
+            })
+        }
+        ["station", "voltage_l1", "set"] => {
+            parse_single_phase_voltage_payload(payload, 0).map(|(phases, ttl)| {
+                MqttCommand::SetVoltage {
+                    side: None,
+                    phases,
+                    ttl_seconds: ttl,
+                }
+            })
+        }
+        ["station", "voltage_l2", "set"] => {
+            parse_single_phase_voltage_payload(payload, 1).map(|(phases, ttl)| {
+                MqttCommand::SetVoltage {
+                    side: None,
+                    phases,
+                    ttl_seconds: ttl,
+                }
+            })
+        }
+        ["station", "voltage_l3", "set"] => {
+            parse_single_phase_voltage_payload(payload, 2).map(|(phases, ttl)| {
+                MqttCommand::SetVoltage {
+                    side: None,
+                    phases,
+                    ttl_seconds: ttl,
+                }
             })
         }
         ["connector", id_str, "meter", "voltage_v", "set"] => {
             let side = id_str.parse::<u8>().ok()?;
-            parse_voltage_payload(payload).map(|(v, ttl)| MqttCommand::SetVoltage {
+            parse_voltage_payload(payload).map(|(phases, ttl)| MqttCommand::SetVoltage {
                 side: Some(side),
-                voltage: v,
+                phases,
                 ttl_seconds: ttl,
+            })
+        }
+        ["connector", id_str, "meter", "voltage_l1_v", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            parse_single_phase_voltage_payload(payload, 0).map(|(phases, ttl)| {
+                MqttCommand::SetVoltage {
+                    side: Some(side),
+                    phases,
+                    ttl_seconds: ttl,
+                }
+            })
+        }
+        ["connector", id_str, "meter", "voltage_l2_v", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            parse_single_phase_voltage_payload(payload, 1).map(|(phases, ttl)| {
+                MqttCommand::SetVoltage {
+                    side: Some(side),
+                    phases,
+                    ttl_seconds: ttl,
+                }
+            })
+        }
+        ["connector", id_str, "meter", "voltage_l3_v", "set"] => {
+            let side = id_str.parse::<u8>().ok()?;
+            parse_single_phase_voltage_payload(payload, 2).map(|(phases, ttl)| {
+                MqttCommand::SetVoltage {
+                    side: Some(side),
+                    phases,
+                    ttl_seconds: ttl,
+                }
             })
         }
         ["connector", id_str, "grid", "operating_mode", "set"] => {
@@ -79,25 +136,74 @@ pub fn parse_command_topic(
     }
 }
 
-/// Helper parsing either raw numeric float string or JSON payload `{"voltage": 235.0, "ttl_seconds": 60}`.
-fn parse_voltage_payload(raw: &str) -> Option<(f32, Option<u64>)> {
+/// Helper parsing scalar numeric float string or JSON payload:
+/// - `{"voltage": 235.0, "ttl_seconds": 60}` (applies globally to all 3 phases)
+/// - `{"voltages": [231.0, 229.5, 232.0], "ttl_seconds": 60}`
+/// - `{"voltage_l1": 231.0, "voltage_l2": 229.5, "ttl_seconds": 60}`
+fn parse_voltage_payload(raw: &str) -> Option<([Option<f32>; 3], Option<u64>)> {
     let raw = raw.trim();
     if raw.starts_with('{') {
         #[derive(serde::Deserialize)]
         struct VoltageJson {
+            voltage: Option<f32>,
+            voltages: Option<[f32; 3]>,
+            voltage_l1: Option<f32>,
+            voltage_l2: Option<f32>,
+            voltage_l3: Option<f32>,
+            ttl_seconds: Option<u64>,
+        }
+        let parsed = serde_json::from_str::<VoltageJson>(raw).ok()?;
+        let has_array = parsed.voltages.is_some();
+        let has_per_phase = parsed.voltage_l1.is_some()
+            || parsed.voltage_l2.is_some()
+            || parsed.voltage_l3.is_some();
+        if (parsed.voltage.is_some() && (has_array || has_per_phase))
+            || (has_array && has_per_phase)
+        {
+            return None;
+        }
+        if let Some(v) = parsed.voltage {
+            return Some(([Some(v), Some(v), Some(v)], parsed.ttl_seconds));
+        }
+        if let Some(vs) = parsed.voltages {
+            return Some(([Some(vs[0]), Some(vs[1]), Some(vs[2])], parsed.ttl_seconds));
+        }
+        if has_per_phase {
+            return Some((
+                [parsed.voltage_l1, parsed.voltage_l2, parsed.voltage_l3],
+                parsed.ttl_seconds,
+            ));
+        }
+        if parsed.ttl_seconds == Some(0) {
+            return Some(([None, None, None], Some(0)));
+        }
+        return None;
+    }
+
+    let v = raw.parse::<f32>().ok()?;
+    Some(([Some(v), Some(v), Some(v)], None))
+}
+
+/// Helper parsing a single-phase voltage topic (`.../voltage_l{1,2,3}_v/set`).
+fn parse_single_phase_voltage_payload(
+    raw: &str,
+    phase_idx: usize,
+) -> Option<([Option<f32>; 3], Option<u64>)> {
+    let raw = raw.trim();
+    let (v, ttl) = if raw.starts_with('{') {
+        #[derive(serde::Deserialize)]
+        struct SingleVoltageJson {
             voltage: f32,
             ttl_seconds: Option<u64>,
         }
-        if let Ok(parsed) = serde_json::from_str::<VoltageJson>(raw) {
-            return Some((parsed.voltage, parsed.ttl_seconds));
-        }
-    }
-
-    if let Ok(v) = raw.parse::<f32>() {
-        return Some((v, None));
-    }
-
-    None
+        let parsed = serde_json::from_str::<SingleVoltageJson>(raw).ok()?;
+        (parsed.voltage, parsed.ttl_seconds)
+    } else {
+        (raw.parse::<f32>().ok()?, None)
+    };
+    let mut phases = [None, None, None];
+    phases[phase_idx] = Some(v);
+    Some((phases, ttl))
 }
 
 /// Parses either a raw numeric string (`force = false`) or a JSON payload:
@@ -258,15 +364,20 @@ pub(super) async fn handle_mqtt_command(station: &SharedStation, command: MqttCo
         }
         MqttCommand::SetVoltage {
             side,
-            voltage,
+            phases,
             ttl_seconds,
         } => {
-            if voltage < 100.0 || voltage > 300.0 {
+            if phases.iter().flatten().any(|&v| {
+                !v.is_finite()
+                    || !(crate::telemetry::MIN_VALID_VOLTAGE_V
+                        ..=crate::telemetry::MAX_VALID_VOLTAGE_V)
+                        .contains(&v)
+            }) {
                 logger::warn(
                     "MQTT",
                     &format!(
-                        "Rejecting out of bounds external voltage via MQTT: {:.1}V",
-                        voltage
+                        "Rejecting out of bounds external voltage via MQTT: {:?}",
+                        phases
                     ),
                 );
                 return;
@@ -276,15 +387,15 @@ pub(super) async fn handle_mqtt_command(station: &SharedStation, command: MqttCo
             logger::trace(
                 "MQTT",
                 &format!(
-                    "External grid voltage updated via MQTT → {:.1}V (TTL: {}s)",
-                    voltage, ttl
+                    "External grid voltage updated via MQTT → {:?} (TTL: {}s)",
+                    phases, ttl
                 ),
             );
 
             // Apply to Point 1 if target is side 1 or global
             if side.is_none() || side == Some(1) {
                 if let Ok(mut tel) = station.point1.telemetry.lock() {
-                    tel.set_external_voltage(voltage, ttl);
+                    tel.set_external_phase_voltages(phases, ttl);
                 }
             }
 
@@ -292,7 +403,7 @@ pub(super) async fn handle_mqtt_command(station: &SharedStation, command: MqttCo
             if side.is_none() || side == Some(2) {
                 if let Some(ref p2) = *station.point2.read().unwrap_or_else(|e| e.into_inner()) {
                     if let Ok(mut tel) = p2.telemetry.lock() {
-                        tel.set_external_voltage(voltage, ttl);
+                        tel.set_external_phase_voltages(phases, ttl);
                     }
                 }
             }

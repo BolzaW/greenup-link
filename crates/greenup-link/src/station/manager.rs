@@ -44,6 +44,8 @@ impl StationManager {
         p2.set_custom_firmware_enabled(self.point1.custom_firmware_enabled());
         p2.set_tic_pull_interval_secs(self.point1.tic_pull_interval_secs());
         p2.set_force_fm1(self.point1.force_fm1());
+        p2.set_auto_voltage_from_tic(self.point1.auto_voltage_from_tic());
+        p2.set_tic_phase_order(self.point1.tic_phase_order());
         let mut guard = self.point2.write().unwrap_or_else(|e| e.into_inner());
         *guard = Some(p2);
     }
@@ -86,6 +88,24 @@ impl StationManager {
         let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
         if let Some(ref p2) = *guard {
             p2.set_force_fm1(enabled);
+        }
+    }
+
+    /// Configures automatic TIC `URMS1..3` voltage usage on all active charge points.
+    pub fn set_auto_voltage_from_tic(&self, enabled: bool) {
+        self.point1.set_auto_voltage_from_tic(enabled);
+        let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref p2) = *guard {
+            p2.set_auto_voltage_from_tic(enabled);
+        }
+    }
+
+    /// Configures Linky TIC phase order mapping `[L1, L2, L3] -> URMS{1..3}` on all active charge points.
+    pub fn set_tic_phase_order(&self, order: [u8; 3]) {
+        self.point1.set_tic_phase_order(order);
+        let guard = self.point2.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref p2) = *guard {
+            p2.set_tic_phase_order(order);
         }
     }
 
@@ -152,6 +172,9 @@ impl StationManager {
                                 station.point1.tic_pull_interval_secs(),
                             );
                             app_state_2.set_force_fm1(station.point1.force_fm1());
+                            app_state_2
+                                .set_auto_voltage_from_tic(station.point1.auto_voltage_from_tic());
+                            app_state_2.set_tic_phase_order(station.point1.tic_phase_order());
                             app_state_2.start_driver_watcher();
                             station.attach_point2(app_state_2);
                             logger::set_dual_station(true);

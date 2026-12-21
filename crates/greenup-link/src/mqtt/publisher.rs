@@ -174,6 +174,17 @@ pub fn generate_telemetry_topics_with_sessions(
         format!("{}/station/voltage_v", base),
         format!("{:.1}", station_voltage),
     ));
+    let station_voltages = snapshot
+        .connectors
+        .first()
+        .map(|c| c.meter.voltages_v)
+        .unwrap_or([230.0, 0.0, 0.0]);
+    for (idx, v) in station_voltages.iter().enumerate() {
+        topics.push((
+            format!("{}/station/voltage_l{}_v", base, idx + 1),
+            format!("{:.1}", v),
+        ));
+    }
 
     let voltage_source = snapshot
         .connectors
@@ -299,6 +310,18 @@ pub fn generate_telemetry_topics_with_sessions(
         topics.push((
             format!("{}/meter/voltage_v", prefix),
             format!("{:.1}", conn.meter.voltage_v),
+        ));
+        topics.push((
+            format!("{}/meter/voltage_l1_v", prefix),
+            format!("{:.1}", conn.meter.voltages_v[0]),
+        ));
+        topics.push((
+            format!("{}/meter/voltage_l2_v", prefix),
+            format!("{:.1}", conn.meter.voltages_v[1]),
+        ));
+        topics.push((
+            format!("{}/meter/voltage_l3_v", prefix),
+            format!("{:.1}", conn.meter.voltages_v[2]),
         ));
         topics.push((
             format!("{}/meter/voltage_source", prefix),

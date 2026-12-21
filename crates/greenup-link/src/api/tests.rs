@@ -194,8 +194,9 @@ async fn test_set_voltage_endpoint() {
     let res = set_voltage(
         State(station.clone()),
         Json(SetVoltagePayload {
-            voltage: 80.0,
+            voltage: Some(80.0),
             ttl_seconds: Some(60),
+            ..Default::default()
         }),
     )
     .await
@@ -206,20 +207,22 @@ async fn test_set_voltage_endpoint() {
     let res = set_voltage(
         State(station.clone()),
         Json(SetVoltagePayload {
-            voltage: 350.0,
+            voltage: Some(350.0),
             ttl_seconds: Some(60),
+            ..Default::default()
         }),
     )
     .await
     .into_response();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 
-    // 3. Valid voltage -> 200 OK
+    // 3. Valid scalar voltage -> 200 OK
     let res = set_voltage(
         State(station.clone()),
         Json(SetVoltagePayload {
-            voltage: 236.4,
+            voltage: Some(236.4),
             ttl_seconds: Some(120),
+            ..Default::default()
         }),
     )
     .await
@@ -229,16 +232,67 @@ async fn test_set_voltage_endpoint() {
     {
         let tel1 = point1.telemetry.lock().unwrap();
         assert_eq!(tel1.voltage, 236.4);
+        assert_eq!(tel1.voltages, [236.4, 236.4, 236.4]);
         assert_eq!(tel1.voltage_source, "external");
         assert!(tel1.voltage_ttl_remaining_s.is_some());
     }
 
-    // 4. Reset voltage with ttl=0 -> falls back to default 230V
+    // 4. Mixing scalar + per-phase fields -> 400 Bad Request
     let res = set_voltage(
         State(station.clone()),
         Json(SetVoltagePayload {
-            voltage: 230.0,
+            voltage: Some(230.0),
+            voltage_l1: Some(232.0),
+            ttl_seconds: Some(60),
+            ..Default::default()
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // 5. Three-phase array update -> 200 OK
+    let res = set_voltage(
+        State(station.clone()),
+        Json(SetVoltagePayload {
+            voltages: Some([231.0, 229.0, 233.0]),
+            ttl_seconds: Some(60),
+            ..Default::default()
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res.status(), StatusCode::OK);
+    {
+        let tel1 = point1.telemetry.lock().unwrap();
+        assert_eq!(tel1.voltages, [231.0, 229.0, 233.0]);
+        assert_eq!(tel1.voltage_sources, ["external", "external", "external"]);
+    }
+
+    // 6. Partial per-phase update keeps untouched phases intact -> 200 OK
+    let res = set_voltage(
+        State(station.clone()),
+        Json(SetVoltagePayload {
+            voltage_l2: Some(240.0),
+            ttl_seconds: Some(60),
+            ..Default::default()
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res.status(), StatusCode::OK);
+    {
+        let tel1 = point1.telemetry.lock().unwrap();
+        assert_eq!(tel1.voltages, [231.0, 240.0, 233.0]);
+    }
+
+    // 7. Reset voltage with ttl=0 -> falls back to default 230V
+    let res = set_voltage(
+        State(station.clone()),
+        Json(SetVoltagePayload {
+            voltage: Some(230.0),
             ttl_seconds: Some(0),
+            ..Default::default()
         }),
     )
     .await
@@ -248,8 +302,34 @@ async fn test_set_voltage_endpoint() {
     {
         let tel1 = point1.telemetry.lock().unwrap();
         assert_eq!(tel1.voltage, 230.0);
+        assert_eq!(tel1.voltages, [230.0, 230.0, 230.0]);
         assert_eq!(tel1.voltage_source, "default");
         assert_eq!(tel1.voltage_ttl_remaining_s, None);
+    }
+
+    // 8. Global reset with ttl=0 and no voltage fields -> falls back to default 230V
+    let _ = set_voltage(
+        State(station.clone()),
+        Json(SetVoltagePayload {
+            voltage: Some(235.0),
+            ttl_seconds: Some(60),
+            ..Default::default()
+        }),
+    )
+    .await;
+    let res = set_voltage(
+        State(station.clone()),
+        Json(SetVoltagePayload {
+            ttl_seconds: Some(0),
+            ..Default::default()
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(res.status(), StatusCode::OK);
+    {
+        let tel1 = point1.telemetry.lock().unwrap();
+        assert_eq!(tel1.voltage_source, "default");
     }
 }
 
@@ -437,8 +517,9 @@ async fn test_sniffer_mode_command_guards() {
     let res_voltage = set_voltage(
         State(station.clone()),
         Json(SetVoltagePayload {
-            voltage: 235.0,
+            voltage: Some(235.0),
             ttl_seconds: Some(60),
+            ..Default::default()
         }),
     )
     .await

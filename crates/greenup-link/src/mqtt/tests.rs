@@ -118,7 +118,7 @@ fn test_parse_command_topic() {
         v1,
         Some(MqttCommand::SetVoltage {
             side: None,
-            voltage: 234.5,
+            phases: [Some(234.5), Some(234.5), Some(234.5)],
             ttl_seconds: None
         })
     );
@@ -132,7 +132,7 @@ fn test_parse_command_topic() {
         v2,
         Some(MqttCommand::SetVoltage {
             side: None,
-            voltage: 238.0,
+            phases: [Some(238.0), Some(238.0), Some(238.0)],
             ttl_seconds: Some(120)
         })
     );
@@ -143,8 +143,66 @@ fn test_parse_command_topic() {
         v3,
         Some(MqttCommand::SetVoltage {
             side: Some(2),
-            voltage: 230.0,
+            phases: [Some(230.0), Some(230.0), Some(230.0)],
             ttl_seconds: None
+        })
+    );
+
+    // Per-phase array and partial JSON payloads
+    let v_arr = parse_command_topic(
+        base,
+        "greenup/station/voltage/set",
+        r#"{"voltages": [231.0, 229.5, 232.0], "ttl_seconds": 90}"#,
+    );
+    assert_eq!(
+        v_arr,
+        Some(MqttCommand::SetVoltage {
+            side: None,
+            phases: [Some(231.0), Some(229.5), Some(232.0)],
+            ttl_seconds: Some(90)
+        })
+    );
+    let v_partial = parse_command_topic(
+        base,
+        "greenup/station/voltage/set",
+        r#"{"voltage_l2": 228.5, "ttl_seconds": 45}"#,
+    );
+    assert_eq!(
+        v_partial,
+        Some(MqttCommand::SetVoltage {
+            side: None,
+            phases: [None, Some(228.5), None],
+            ttl_seconds: Some(45)
+        })
+    );
+    // Reject mixed scalar + per-phase JSON
+    assert_eq!(
+        parse_command_topic(
+            base,
+            "greenup/station/voltage/set",
+            r#"{"voltage": 230.0, "voltage_l1": 231.0}"#
+        ),
+        None
+    );
+    // Single-phase topic commands
+    assert_eq!(
+        parse_command_topic(base, "greenup/station/voltage_l2/set", "229.0"),
+        Some(MqttCommand::SetVoltage {
+            side: None,
+            phases: [None, Some(229.0), None],
+            ttl_seconds: None
+        })
+    );
+    assert_eq!(
+        parse_command_topic(
+            base,
+            "greenup/connector/1/meter/voltage_l3_v/set",
+            r#"{"voltage": 233.5, "ttl_seconds": 30}"#
+        ),
+        Some(MqttCommand::SetVoltage {
+            side: Some(1),
+            phases: [None, None, Some(233.5)],
+            ttl_seconds: Some(30)
         })
     );
 
@@ -215,7 +273,13 @@ fn test_generate_telemetry_topics() {
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.0,
+                voltages_v: [230.0, 0.0, 0.0],
                 voltage_source: "default".to_string(),
+                voltage_sources: [
+                    "default".to_string(),
+                    "default".to_string(),
+                    "default".to_string(),
+                ],
                 voltage_ttl_remaining_s: None,
                 frequency_hz: 50.0,
             },
@@ -379,7 +443,13 @@ fn test_generate_ha_discovery_payloads() {
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.0,
+                voltages_v: [230.0, 0.0, 0.0],
                 voltage_source: "default".to_string(),
+                voltage_sources: [
+                    "default".to_string(),
+                    "default".to_string(),
+                    "default".to_string(),
+                ],
                 voltage_ttl_remaining_s: None,
                 frequency_hz: 50.0,
             },
@@ -522,7 +592,13 @@ fn test_generate_ha_discovery_payloads_fallback_to_model() {
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.0,
+                voltages_v: [230.0, 0.0, 0.0],
                 voltage_source: "default".to_string(),
+                voltage_sources: [
+                    "default".to_string(),
+                    "default".to_string(),
+                    "default".to_string(),
+                ],
                 voltage_ttl_remaining_s: None,
                 frequency_hz: 50.0,
             },
@@ -622,7 +698,13 @@ fn test_custom_mqtt_topics_and_commands_isolated_from_stock() {
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.0,
+                voltages_v: [230.0, 0.0, 0.0],
                 voltage_source: "default".to_string(),
+                voltage_sources: [
+                    "default".to_string(),
+                    "default".to_string(),
+                    "default".to_string(),
+                ],
                 voltage_ttl_remaining_s: None,
                 frequency_hz: 50.0,
             },
@@ -764,7 +846,13 @@ fn test_mqtt_rest_full_mirror_parity_and_ha_discovery() {
                 current_a: 16.0,
                 currents_a: [16.1, 15.9, 16.0],
                 voltage_v: 231.5,
+                voltages_v: [231.5, 230.0, 233.0],
                 voltage_source: "external".to_string(),
+                voltage_sources: [
+                    "external".to_string(),
+                    "default".to_string(),
+                    "tic".to_string(),
+                ],
                 voltage_ttl_remaining_s: Some(42),
                 frequency_hz: 50.0,
             },
@@ -1075,4 +1163,150 @@ fn test_parse_lifetime_energy_command_topics() {
         ),
         None
     );
+}
+
+#[test]
+fn test_three_phase_voltage_topics_and_ha_discovery() {
+    let mut caps = crate::hardware_specs::HardwareCapabilities::from_reference("058002");
+    assert_eq!(caps.phases, 3);
+
+    let make_snap = |capabilities: crate::hardware_specs::HardwareCapabilities| StationSnapshot {
+        station: StationData {
+            vendor: "Legrand".to_string(),
+            model: capabilities.reference.clone(),
+            serial_number: "TRI12345".to_string(),
+            hardware_version: "V02.01.00".to_string(),
+            firmware_version: "V00.11.90".to_string(),
+            link_version: "2.4.0".to_string(),
+            serial_connection: SerialConnection {
+                status: SerialStatus::UsbConnected,
+                port: "/dev/ttyUSB0".to_string(),
+                sniffer_mode: false,
+                message: "OK".to_string(),
+                last_rx_secs_ago: Some(0),
+            },
+            is_dual: false,
+            available_connectors: vec![1],
+            production_date: None,
+            bluetooth_enabled: None,
+            mac_address: None,
+            capabilities: Some(capabilities),
+            board_code: None,
+            custom_firmware_active: Some(true),
+            custom_firmware_about: None,
+            update: crate::update::UpdateInfo::initial("2.4.0"),
+        },
+        connectors: vec![ConnectorData {
+            id: 1,
+            status: ConnectorStatus {
+                ocpp: OcppChargePointStatus::Available,
+                iec: "A".to_string(),
+                raw_code: "A".to_string(),
+                active_socket: "none".to_string(),
+                vehicle_connected: false,
+                charging: false,
+                session_stopped: false,
+                charge_complete: false,
+                local_override: false,
+                error_code: "0000".to_string(),
+                error_description: None,
+            },
+            control: ConnectorControl {
+                setpoint_amps: 16,
+                setpoint_amps_f: None,
+                applied_limit_amps: 16,
+                min_allowed_amps: 6,
+                max_hardware_amps: 32,
+                charge_authorized: true,
+                local_override: false,
+                pilot_voltage: Some(12),
+            },
+            meter: ConnectorMeter {
+                power_w: 0.0,
+                energy_kwh: 0.0,
+                energy_total_wh: 0.0,
+                lifetime_energy_kwh: 0.0,
+                lifetime_energy_wh: 0.0,
+                current_a: 0.0,
+                currents_a: [0.0, 0.0, 0.0],
+                voltage_v: 230.7,
+                voltages_v: [231.2, 229.8, 231.1],
+                voltage_source: "tic".to_string(),
+                voltage_sources: ["tic".to_string(), "tic".to_string(), "tic".to_string()],
+                voltage_ttl_remaining_s: Some(55),
+                frequency_hz: 50.0,
+            },
+            grid: ConnectorGrid {
+                tic_connected: true,
+                tic_mode: "standard".to_string(),
+                tic_baud_rate: Some(9600),
+                operating_mode: None,
+                telemetry: None,
+            },
+        }],
+    };
+
+    // 1. Telemetry topics expose L1/L2/L3 voltages at both station and connector levels
+    let snap_tri = make_snap(caps.clone());
+    let topics: HashMap<String, String> = generate_telemetry_topics("greenup", &snap_tri)
+        .into_iter()
+        .collect();
+    assert_eq!(
+        topics
+            .get("greenup/station/voltage_l1_v")
+            .map(String::as_str),
+        Some("231.2")
+    );
+    assert_eq!(
+        topics
+            .get("greenup/station/voltage_l2_v")
+            .map(String::as_str),
+        Some("229.8")
+    );
+    assert_eq!(
+        topics
+            .get("greenup/station/voltage_l3_v")
+            .map(String::as_str),
+        Some("231.1")
+    );
+    assert_eq!(
+        topics
+            .get("greenup/connector/1/meter/voltage_l1_v")
+            .map(String::as_str),
+        Some("231.2")
+    );
+    assert_eq!(
+        topics
+            .get("greenup/connector/1/meter/voltage_l2_v")
+            .map(String::as_str),
+        Some("229.8")
+    );
+    assert_eq!(
+        topics
+            .get("greenup/connector/1/meter/voltage_l3_v")
+            .map(String::as_str),
+        Some("231.1")
+    );
+
+    // 2. HA Discovery exposes read-only Voltage L1..L3 sensors on 3-phase (no per-phase numbers)
+    let ha_tri = generate_ha_discovery_payloads("greenup", &snap_tri);
+    let ha_tri_topics: Vec<&str> = ha_tri.iter().map(|(t, _)| t.as_str()).collect();
+    for p in 1..=3 {
+        assert!(ha_tri_topics.contains(
+            &format!(
+                "homeassistant/sensor/greenup_TRI12345/point_1_voltage_l{}/config",
+                p
+            )
+            .as_str()
+        ));
+        assert!(!ha_tri_topics.iter().any(|t| {
+            t.starts_with("homeassistant/number/") && t.contains(&format!("voltage_l{}", p))
+        }));
+    }
+
+    // 3. Single-phase station must NOT expose Voltage L1..L3 sensors
+    caps.phases = 1;
+    let snap_mono = make_snap(caps);
+    let ha_mono = generate_ha_discovery_payloads("greenup", &snap_mono);
+    assert!(!ha_mono.iter().any(|(t, _)| t.contains("point_1_voltage_l")));
 }
