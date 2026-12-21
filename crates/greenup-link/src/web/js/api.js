@@ -761,7 +761,7 @@ async function fetchTelemetry() {
             valVoltage.title = '';
             valCurrent.innerText = '--';
             valPower.innerText = '--';
-            valEnergy.innerText = '--';
+            renderEnergyCard(conn);
             if (typeof updateAppliedLimitBadge === 'function') {
                 updateAppliedLimitBadge(null, null);
             }
@@ -779,7 +779,7 @@ async function fetchTelemetry() {
             }
             valCurrent.innerText = conn.meter.current_a.toFixed(1);
             valPower.innerText = (conn.meter.power_w).toFixed(0);
-            valEnergy.innerText = (conn.meter.energy_total_wh).toFixed(0);
+            renderEnergyCard(conn);
         }
 
         if (conn.status.error_code && conn.status.error_code !== "0000" && conn.status.error_code !== "") {
@@ -1136,7 +1136,62 @@ async function triggerManualUpdateCheck() {
     }
 }
 
+window.energyDisplayMode = localStorage.getItem('greenup_energy_display_mode') === 'lifetime' ? 'lifetime' : 'session';
+
+function formatLifetimeEnergyKwh(kwh) {
+    if (kwh == null || !isFinite(kwh)) return '--';
+    if (kwh < 100) return kwh.toFixed(2);
+    if (kwh < 10000) return kwh.toFixed(1);
+    return Math.round(kwh).toString();
+}
+
+function updateEnergyToggleUi() {
+    const lblSession = document.getElementById('toggleEnergySessionLabel');
+    const lblLifetime = document.getElementById('toggleEnergyLifetimeLabel');
+    const isLifetime = window.energyDisplayMode === 'lifetime';
+    if (lblSession) lblSession.classList.toggle('active', !isLifetime);
+    if (lblLifetime) lblLifetime.classList.toggle('active', isLifetime);
+}
+
+function renderEnergyCard(conn) {
+    updateEnergyToggleUi();
+    if (!valEnergy) return;
+    const isLifetime = window.energyDisplayMode === 'lifetime';
+    const unitEl = valEnergyUnit || document.getElementById('valEnergyUnit');
+
+    if (isLifetime) {
+        if (unitEl) unitEl.textContent = 'kWh';
+        const kwh = conn && conn.meter ? conn.meter.lifetime_energy_kwh : null;
+        valEnergy.textContent = formatLifetimeEnergyKwh(kwh);
+        valEnergy.setAttribute('data-i18n-title', 'telemetry.energy_lifetime_tooltip');
+        valEnergy.title = window.t ? t('telemetry.energy_lifetime_tooltip') : 'Cumulative lifetime energy across sessions';
+    } else {
+        if (unitEl) unitEl.textContent = 'Wh';
+        if (!window.isUsbConnected || !conn || !conn.meter || conn.meter.energy_total_wh == null) {
+            valEnergy.textContent = '--';
+        } else {
+            valEnergy.textContent = conn.meter.energy_total_wh.toFixed(0);
+        }
+        valEnergy.setAttribute('data-i18n-title', 'telemetry.energy_tooltip');
+        valEnergy.title = window.t ? t('telemetry.energy_tooltip') : 'Integrated calculated energy';
+    }
+}
+
+function setEnergyDisplayMode(mode) {
+    window.energyDisplayMode = mode === 'lifetime' ? 'lifetime' : 'session';
+    localStorage.setItem('greenup_energy_display_mode', window.energyDisplayMode);
+    renderEnergyCard(window.lastConnector || null);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    updateEnergyToggleUi();
+    const btnEnergyToggle = document.getElementById('btnEnergyModeToggle');
+    if (btnEnergyToggle) {
+        btnEnergyToggle.addEventListener('click', () => {
+            setEnergyDisplayMode(window.energyDisplayMode === 'lifetime' ? 'session' : 'lifetime');
+        });
+    }
+
     const btnHdr = document.getElementById('btnHdrUpdate');
     const btnSys = document.getElementById('btnSysUpdate');
     const btnClose = document.getElementById('btnUpdateModalClose');

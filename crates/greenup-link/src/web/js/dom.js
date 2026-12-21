@@ -9,6 +9,7 @@ const valVoltageUnit = document.getElementById('valVoltageUnit');
 const valCurrent = document.getElementById('valCurrent');
 const valPower = document.getElementById('valPower');
 const valEnergy = document.getElementById('valEnergy');
+const valEnergyUnit = document.getElementById('valEnergyUnit');
 const slider = document.getElementById('currentSlider');
 const lblSlider = document.getElementById('lblSlider');
 const btnEnableDisable = document.getElementById('btnEnableDisable');

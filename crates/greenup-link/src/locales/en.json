@@ -68,7 +68,11 @@
     "power": "Power",
     "power_tooltip": "Calculated power (P = V × I)",
     "energy": "Energy",
-    "energy_tooltip": "Integrated calculated energy"
+    "energy_tooltip": "Integrated calculated energy for the current session",
+    "energy_lifetime_tooltip": "Cumulative lifetime energy persisted across sessions",
+    "energy_mode_session": "Sess",
+    "energy_mode_lifetime": "Total",
+    "energy_toggle_title": "Toggle display between session energy (Wh) and cumulative lifetime energy (kWh)"
   },
   "controls": {
     "charge_params": "Charge parameters",
