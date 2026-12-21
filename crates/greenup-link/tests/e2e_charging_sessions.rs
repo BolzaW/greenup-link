@@ -226,3 +226,93 @@ async fn test_e2e_dual_concurrent_sessions_and_local_override_lock() {
 
     rig.shutdown();
 }
+
+#[tokio::test]
+async fn test_e2e_lifetime_energy_backfill_on_startup_without_json() {
+    use common::TempDirGuard;
+    use greenup_driver::DriverHandle;
+    use greenup_link::config::HttpConfig;
+    use greenup_link::session::SessionStore;
+    use greenup_link::station::{AppState, StationManager};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let temp = TempDirGuard::new("lifetime_backfill");
+    let dir = &temp.sessions_dir;
+
+    let write_txt = |name: &str, side_label: &str, energy_kwh: &str| {
+        let content = format!(
+            "Session ID:           {name}\n\
+             Charge Point:         {side_label}\n\
+             Start Time:           2026-10-20 08:00:00\n\
+             End Time:             2026-10-20 11:00:00\n\
+             Total Energy:         {energy_kwh} kWh\n"
+        );
+        std::fs::write(dir.join(format!("{name}.txt")), content).unwrap();
+    };
+
+    write_txt(
+        "session_side1_2026-10-20_08-00-00",
+        "Side 1 (Right)",
+        "18.500",
+    );
+    write_txt(
+        "session_side1_2026-10-21_09-00-00",
+        "Side 1 (Right)",
+        "22.250",
+    );
+    write_txt(
+        "session_side2_2026-10-22_14-00-00",
+        "Side 2 (Left)",
+        "11.200",
+    );
+
+    assert!(!dir.join("lifetime_energy.json").exists());
+
+    let sessions = SessionStore::new_isolated(dir.clone(), true);
+    let (tx1, _rx1) = tokio::sync::mpsc::channel(8);
+    let (tx2, _rx2) = tokio::sync::mpsc::channel(8);
+    let driver1 = Arc::new(DriverHandle::new_with_side(1, tx1));
+    let driver2 = Arc::new(DriverHandle::new_with_side(2, tx2));
+
+    let p1 = Arc::new(AppState::from_driver_with_sessions(
+        driver1,
+        env!("CARGO_PKG_VERSION"),
+        sessions.clone(),
+    ));
+    let p2 = Arc::new(AppState::from_driver_with_sessions(
+        driver2,
+        env!("CARGO_PKG_VERSION"),
+        sessions.clone(),
+    ));
+    let station = Arc::new(StationManager::new(p1, Some(p2)));
+
+    // lifetime_energy.json was automatically created during startup backfill
+    assert!(dir.join("lifetime_energy.json").exists());
+
+    // Verify exposed values through the real HTTP REST router
+    let router = greenup_link::api::build_router(station, HttpConfig::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    async fn get_json(addr: std::net::SocketAddr, path: &str) -> serde_json::Value {
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut buf = String::new();
+        stream.read_to_string(&mut buf).await.unwrap();
+        let body = buf.split("\r\n\r\n").nth(1).expect("HTTP response body");
+        serde_json::from_str::<serde_json::Value>(body).expect("valid JSON body")
+    }
+
+    let m1 = get_json(addr, "/api/connectors/1/meter").await;
+    let m2 = get_json(addr, "/api/connectors/2/meter").await;
+
+    server.abort();
+
+    assert!((m1["lifetime_energy_kwh"].as_f64().unwrap() - 40.75).abs() < 0.001);
+    assert!((m2["lifetime_energy_kwh"].as_f64().unwrap() - 11.20).abs() < 0.001);
+}

@@ -1016,3 +1016,96 @@ timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh,current
     assert_eq!(legacy.max_currents_a, None);
     assert_eq!(legacy.avg_currents_a, None);
 }
+
+#[test]
+fn test_lifetime_energy_backfill_from_saved_sessions_dual_side() {
+    let (store, dir, _guard) = setup_test_env();
+    store.set_session_files_enabled(true);
+
+    let write_summary = |name: &str, side_label: &str, energy_kwh: &str| {
+        let content = format!(
+            "Session ID:           {name}\n\
+             Charge Point:         {side_label}\n\
+             Start Time:           2026-10-25 10:00:00\n\
+             End Time:             2026-10-25 12:00:00\n\
+             Total Energy:         {energy_kwh} kWh\n"
+        );
+        fs::write(dir.join(format!("{name}.txt")), content).unwrap();
+    };
+
+    write_summary(
+        "session_side1_2026-10-25_10-00-00",
+        "Side 1 (Right)",
+        "12.345",
+    );
+    write_summary(
+        "session_side1_2026-10-26_10-00-00",
+        "Side 1 (Right)",
+        "25.500",
+    );
+    write_summary(
+        "session_side2_2026-10-27_10-00-00",
+        "Side 2 (Left)",
+        "9.100",
+    );
+    // Negative energy in a corrupted summary must be ignored during backfill
+    write_summary(
+        "session_side1_2026-10-28_10-00-00",
+        "Side 1 (Right)",
+        "-3.000",
+    );
+
+    assert!(!dir.join(LIFETIME_ENERGY_FILENAME).exists());
+
+    // First load backfills both sides atomically and creates lifetime_energy.json
+    let s1 = store.load_lifetime_energy_wh(1);
+    assert!((s1 - 37_845.0).abs() < 0.1, "expected 37845.0 Wh, got {s1}");
+    assert!(dir.join(LIFETIME_ENERGY_FILENAME).exists());
+
+    let s2 = store.load_lifetime_energy_wh(2);
+    assert!((s2 - 9_100.0).abs() < 0.1, "expected 9100.0 Wh, got {s2}");
+
+    // Even if old session files are pruned afterwards, persisted totals remain intact
+    fs::remove_file(dir.join("session_side1_2026-10-25_10-00-00.txt")).unwrap();
+    assert!((store.load_lifetime_energy_wh(1) - 37_845.0).abs() < 0.1);
+    assert!((store.load_lifetime_energy_wh(2) - 9_100.0).abs() < 0.1);
+
+    // An existing file (even explicitly reset to 0.0 Wh) must NOT be overwritten by backfill
+    assert!(store.set_lifetime_energy_wh(1, 0.0, true));
+    assert_eq!(store.load_lifetime_energy_wh(1), 0.0);
+    assert!((store.load_lifetime_energy_wh(2) - 9_100.0).abs() < 0.1);
+}
+
+#[test]
+fn test_lifetime_energy_backfill_empty_orphan_and_disabled() {
+    let (store, dir, _guard) = setup_test_env();
+    store.set_session_files_enabled(true);
+
+    // Empty sessions dir returns 0.0 without creating lifetime_energy.json
+    assert_eq!(store.load_lifetime_energy_wh(1), 0.0);
+    assert!(!dir.join(LIFETIME_ENERGY_FILENAME).exists());
+
+    // Orphan CSV (no .txt summary) is reconciled and included in backfill
+    let orphan_csv = "\
+timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh
+2026-11-01 10:00:00,0,B,0.0,16.0,230.0,0.0,0.000
+2026-11-01 10:01:00,60,E,16.0,16.0,230.0,3680.0,1.250
+";
+    fs::write(
+        dir.join("session_side1_2026-11-01_10-00-00.csv"),
+        orphan_csv,
+    )
+    .unwrap();
+
+    // When session files are disabled, backfill does not run or write anything
+    store.set_session_files_enabled(false);
+    assert_eq!(store.load_lifetime_energy_wh(1), 0.0);
+    assert!(!dir.join(LIFETIME_ENERGY_FILENAME).exists());
+
+    // Re-enabling triggers reconciliation + backfill
+    store.set_session_files_enabled(true);
+    let wh = store.load_lifetime_energy_wh(1);
+    assert!((wh - 1_250.0).abs() < 0.1, "expected 1250.0 Wh, got {wh}");
+    assert!(dir.join(LIFETIME_ENERGY_FILENAME).exists());
+    assert!(dir.join("session_side1_2026-11-01_10-00-00.txt").exists());
+}
