@@ -17,6 +17,8 @@ pub(super) struct SessionTxtFields<'a> {
     pub plug_type: &'a str,
     pub max_current_a: f32,
     pub avg_current_a: f32,
+    pub max_currents_a: Option<[f32; 3]>,
+    pub avg_currents_a: Option<[f32; 3]>,
     pub max_power_w: f32,
     pub avg_power_w: f64,
     pub ticket: &'a str,
@@ -31,6 +33,20 @@ pub(super) fn format_side_label(side: u8) -> &'static str {
 }
 
 pub(super) fn render_session_summary_txt(f: &SessionTxtFields<'_>) -> String {
+    let mut per_phase_lines = String::new();
+    if let Some([l1, l2, l3]) = f.max_currents_a {
+        per_phase_lines.push_str(&format!(
+            "Max Current (L1/L2/L3):     {:.2} / {:.2} / {:.2} A\n",
+            l1, l2, l3
+        ));
+    }
+    if let Some([l1, l2, l3]) = f.avg_currents_a {
+        per_phase_lines.push_str(&format!(
+            "Average Current (L1/L2/L3): {:.2} / {:.2} / {:.2} A\n",
+            l1, l2, l3
+        ));
+    }
+
     format!(
         "================================================================================
 GREENUP-LINK CHARGING SESSION SUMMARY
@@ -56,7 +72,7 @@ Phase Detection:      {}
 Plug Type:            {}
 Max Current:          {:.2} A
 Average Current:      {:.2} A
-Max Power:            {:.0} W
+{}Max Power:            {:.0} W
 Average Active Power: {:.0} W
 
 --------------------------------------------------------------------------------
@@ -81,6 +97,7 @@ RAW LEGRAND TICKET
         f.plug_type,
         f.max_current_a,
         f.avg_current_a,
+        per_phase_lines,
         f.max_power_w,
         f.avg_power_w,
         f.ticket
@@ -109,6 +126,18 @@ fn extract_first_float(s: &str) -> f64 {
     num_str.parse::<f64>().unwrap_or(0.0)
 }
 
+fn parse_triplet_floats(s: &str) -> Option<[f32; 3]> {
+    let parts: Vec<&str> = s.split('/').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    Some([
+        extract_first_float(parts[0].trim()) as f32,
+        extract_first_float(parts[1].trim()) as f32,
+        extract_first_float(parts[2].trim()) as f32,
+    ])
+}
+
 /// Parses a companion `.txt` summary file into a structured `SessionSummary`.
 pub fn parse_session_summary_from_txt(txt_path: &Path) -> Option<SessionSummary> {
     let content = fs::read_to_string(txt_path).ok()?;
@@ -125,6 +154,8 @@ pub fn parse_session_summary_from_txt(txt_path: &Path) -> Option<SessionSummary>
     let mut plug_type = "Type 2".to_string();
     let mut max_current_a = 0.0f32;
     let mut avg_current_a = 0.0f32;
+    let mut max_currents_a: Option<[f32; 3]> = None;
+    let mut avg_currents_a: Option<[f32; 3]> = None;
     let mut max_power_w = 0.0f32;
     let mut avg_power_w = 0.0f32;
 
@@ -152,6 +183,8 @@ pub fn parse_session_summary_from_txt(txt_path: &Path) -> Option<SessionSummary>
                     let p = val.to_lowercase();
                     phase = if p.contains('3') {
                         "3-phase".to_string()
+                    } else if p.contains('2') {
+                        "2-phase".to_string()
                     } else {
                         "1-phase".to_string()
                     };
@@ -161,6 +194,8 @@ pub fn parse_session_summary_from_txt(txt_path: &Path) -> Option<SessionSummary>
                 "Average Current" | "Courant moyen" => {
                     avg_current_a = extract_first_float(val) as f32
                 }
+                "Max Current (L1/L2/L3)" => max_currents_a = parse_triplet_floats(val),
+                "Average Current (L1/L2/L3)" => avg_currents_a = parse_triplet_floats(val),
                 "Max Power" => max_power_w = extract_first_float(val) as f32,
                 "Average Active Power" => avg_power_w = extract_first_float(val) as f32,
                 _ => {}
@@ -202,6 +237,8 @@ pub fn parse_session_summary_from_txt(txt_path: &Path) -> Option<SessionSummary>
         plug_type,
         max_current_a,
         avg_current_a,
+        max_currents_a,
+        avg_currents_a,
         max_power_w,
         avg_power_w,
         has_csv,

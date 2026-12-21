@@ -9,9 +9,10 @@ mod tests;
 use std::time::Duration;
 
 pub use model::{
-    format_duration, is_charging_state, is_connected_state, is_domestic_state,
-    is_immediate_termination_state, is_session_start_state, is_valid_session_id, ActiveSession,
-    ActiveSessionSummary, SessionSummary,
+    aggregate_current, classify_session_phase, effective_currents, effective_power_w,
+    effective_voltages, format_duration, is_charging_state, is_connected_state, is_domestic_state,
+    is_drawing_current, is_immediate_termination_state, is_session_start_state,
+    is_valid_session_id, ActiveSession, ActiveSessionSummary, SessionSummary,
 };
 pub use store::SessionStore;
 pub use summary_txt::parse_session_summary_from_txt;

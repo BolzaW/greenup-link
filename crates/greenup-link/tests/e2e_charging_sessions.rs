@@ -65,31 +65,51 @@ async fn test_e2e_t2s_charge_suspend_resume_and_session_files() {
         .await;
 
     // Wait briefly until saved session appears in /api/sessions
-    let mut saved_id = None;
+    let mut saved_session = None;
     for _ in 0..20 {
         let s: serde_json::Value = rig.http_get("/api/sessions").await.json();
         if let Some(arr) = s["sessions"].as_array() {
             if !arr.is_empty() {
-                saved_id = arr[0]["id"].as_str().map(|v| v.to_string());
+                saved_session = Some(arr[0].clone());
                 break;
             }
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let session_id = saved_id.expect("Persisted session in /api/sessions after > 0.02 kWh charge");
+    let saved = saved_session.expect("Persisted session in /api/sessions after > 0.02 kWh charge");
+    let session_id = saved["id"].as_str().unwrap().to_string();
+    assert_eq!(saved["phase"], "3-phase");
+    let max_currents = saved["max_currents_a"]
+        .as_array()
+        .expect("3-phase session must expose max_currents_a");
+    let avg_currents = saved["avg_currents_a"]
+        .as_array()
+        .expect("3-phase session must expose avg_currents_a");
+    assert_eq!(max_currents.len(), 3);
+    assert_eq!(avg_currents.len(), 3);
+    for idx in 0..3 {
+        assert!(max_currents[idx].as_f64().unwrap() > 1.0);
+        assert!(avg_currents[idx].as_f64().unwrap() > 1.0);
+    }
 
     // 6. Export CSV, TXT, and ZIP formats
     let csv_resp = rig
         .http_get(&format!("/api/sessions/{}/export?format=csv", session_id))
         .await;
     assert_eq!(csv_resp.status, 200);
-    assert!(csv_resp.text().contains("timestamp"));
+    let csv_text = csv_resp.text();
+    assert!(csv_text.starts_with(
+        "timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh,current_l1_a,current_l2_a,current_l3_a,voltage_l1_v,voltage_l2_v,voltage_l3_v\n"
+    ));
 
     let txt_resp = rig
         .http_get(&format!("/api/sessions/{}/export?format=txt", session_id))
         .await;
     assert_eq!(txt_resp.status, 200);
-    assert!(txt_resp.text().contains("kWh"));
+    let txt_text = txt_resp.text();
+    assert!(txt_text.contains("kWh"));
+    assert!(txt_text.contains("Max Current (L1/L2/L3):"));
+    assert!(txt_text.contains("Average Current (L1/L2/L3):"));
 
     let zip_resp = rig
         .http_get(&format!("/api/sessions/{}/export?format=zip", session_id))

@@ -4,44 +4,152 @@ use std::path::PathBuf;
 
 use greenup_driver::logger;
 
-use super::model::{format_duration, is_charging_state, is_domestic_state};
+use super::model::{
+    aggregate_current, classify_session_phase, format_duration, is_charging_state,
+    is_domestic_state, is_drawing_current,
+};
 use super::store::SessionStore;
 use super::summary_txt::{render_session_summary_txt, SessionTxtFields};
+
+struct CsvColumnMap {
+    timestamp: usize,
+    elapsed_s: usize,
+    state: usize,
+    current_a: usize,
+    limit_a: usize,
+    voltage_v: usize,
+    power_w: usize,
+    energy_kwh: usize,
+    current_l1_a: Option<usize>,
+    current_l2_a: Option<usize>,
+    current_l3_a: Option<usize>,
+    voltage_l1_v: Option<usize>,
+    voltage_l2_v: Option<usize>,
+    voltage_l3_v: Option<usize>,
+}
+
+impl Default for CsvColumnMap {
+    fn default() -> Self {
+        Self {
+            timestamp: 0,
+            elapsed_s: 1,
+            state: 2,
+            current_a: 3,
+            limit_a: 4,
+            voltage_v: 5,
+            power_w: 6,
+            energy_kwh: 7,
+            current_l1_a: None,
+            current_l2_a: None,
+            current_l3_a: None,
+            voltage_l1_v: None,
+            voltage_l2_v: None,
+            voltage_l3_v: None,
+        }
+    }
+}
+
+impl CsvColumnMap {
+    fn from_header(header_line: &str) -> Self {
+        let mut map = Self::default();
+        for (idx, raw) in header_line.split(',').enumerate() {
+            match raw.trim().to_ascii_lowercase().as_str() {
+                "timestamp" => map.timestamp = idx,
+                "elapsed_s" | "elapsed" => map.elapsed_s = idx,
+                "state" => map.state = idx,
+                "current_a" | "current" => map.current_a = idx,
+                "limit_a" | "limit" => map.limit_a = idx,
+                "voltage_v" | "voltage" => map.voltage_v = idx,
+                "power_w" | "power" => map.power_w = idx,
+                "energy_kwh" | "energy" => map.energy_kwh = idx,
+                "current_l1_a" => map.current_l1_a = Some(idx),
+                "current_l2_a" => map.current_l2_a = Some(idx),
+                "current_l3_a" => map.current_l3_a = Some(idx),
+                "voltage_l1_v" => map.voltage_l1_v = Some(idx),
+                "voltage_l2_v" => map.voltage_l2_v = Some(idx),
+                "voltage_l3_v" => map.voltage_l3_v = Some(idx),
+                _ => {}
+            }
+        }
+        map
+    }
+}
 
 struct CsvSample {
     timestamp_str: String,
     elapsed_s: u64,
     state: String,
     current_a: f32,
+    currents_l1_l2_l3: Option<[f32; 3]>,
     #[allow(dead_code)]
     limit_a: u32,
     #[allow(dead_code)]
     voltage_v: f32,
+    voltages_l1_l2_l3: Option<[f32; 3]>,
     power_w: f32,
     energy_kwh: f64,
 }
 
-fn parse_csv_line(line: &str) -> Option<CsvSample> {
+fn parse_csv_line(line: &str, cols: &CsvColumnMap) -> Option<CsvSample> {
     let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
     if parts.len() < 8 {
         return None;
     }
-    let timestamp_str = parts[0].to_string();
-    let elapsed_s = parts[1].parse::<u64>().ok()?;
-    let state = parts[2].to_string();
-    let current_a = parts[3].parse::<f32>().ok()?;
-    let limit_a = parts[4].parse::<u32>().unwrap_or(0);
-    let voltage_v = parts[5].parse::<f32>().unwrap_or(230.0);
-    let power_w = parts[6].parse::<f32>().unwrap_or(0.0);
-    let energy_kwh = parts[7].parse::<f64>().ok()?;
+    let timestamp_str = parts.get(cols.timestamp)?.to_string();
+    let elapsed_s = parts.get(cols.elapsed_s)?.parse::<u64>().ok()?;
+    let state = parts.get(cols.state)?.to_string();
+    let current_a = parts.get(cols.current_a)?.parse::<f32>().ok()?;
+    let limit_a = parts
+        .get(cols.limit_a)
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    let voltage_v = parts
+        .get(cols.voltage_v)
+        .and_then(|s| s.parse::<f32>().ok())
+        .unwrap_or(230.0);
+    let power_w = parts
+        .get(cols.power_w)
+        .and_then(|s| s.parse::<f32>().ok())
+        .unwrap_or(0.0);
+    let energy_kwh = parts.get(cols.energy_kwh)?.parse::<f64>().ok()?;
+
+    let currents_l1_l2_l3 = match (cols.current_l1_a, cols.current_l2_a, cols.current_l3_a) {
+        (Some(i1), Some(i2), Some(i3)) => {
+            if let (Some(s1), Some(s2), Some(s3)) = (parts.get(i1), parts.get(i2), parts.get(i3)) {
+                match (s1.parse::<f32>(), s2.parse::<f32>(), s3.parse::<f32>()) {
+                    (Ok(l1), Ok(l2), Ok(l3)) => Some([l1, l2, l3]),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    let voltages_l1_l2_l3 = match (cols.voltage_l1_v, cols.voltage_l2_v, cols.voltage_l3_v) {
+        (Some(i1), Some(i2), Some(i3)) => {
+            if let (Some(s1), Some(s2), Some(s3)) = (parts.get(i1), parts.get(i2), parts.get(i3)) {
+                match (s1.parse::<f32>(), s2.parse::<f32>(), s3.parse::<f32>()) {
+                    (Ok(v1), Ok(v2), Ok(v3)) => Some([v1, v2, v3]),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
 
     Some(CsvSample {
         timestamp_str,
         elapsed_s,
         state,
         current_a,
+        currents_l1_l2_l3,
         limit_a,
         voltage_v,
+        voltages_l1_l2_l3,
         power_w,
         energy_kwh,
     })
@@ -160,13 +268,18 @@ impl SessionStore {
                 }
             };
 
+            let mut col_map = CsvColumnMap::default();
             let mut samples = Vec::new();
             for line in content.lines() {
                 let trimmed = line.trim();
-                if trimmed.is_empty() || trimmed.starts_with("timestamp") {
+                if trimmed.is_empty() {
                     continue;
                 }
-                if let Some(sample) = parse_csv_line(trimmed) {
+                if trimmed.starts_with("timestamp") {
+                    col_map = CsvColumnMap::from_header(trimmed);
+                    continue;
+                }
+                if let Some(sample) = parse_csv_line(trimmed, &col_map) {
                     samples.push(sample);
                 }
             }
@@ -197,18 +310,63 @@ impl SessionStore {
 
             let mut active_charging_duration_secs = 0u64;
             let mut cumulative_current_a_secs = 0.0f64;
+            let mut cumulative_currents_a_secs = [0.0f64; 3];
             let mut max_current = 0.0f32;
+            let mut max_currents = [0.0f32; 3];
             let mut max_power = 0.0f32;
             let mut final_energy_kwh = 0.0f64;
             let mut is_domestic = false;
+            let mut active_phases_seen = [false; 3];
 
             for i in 0..samples.len() {
                 let s = &samples[i];
-                if s.current_a > max_current {
-                    max_current = s.current_a;
+                let sample_currents = s.currents_l1_l2_l3.unwrap_or([s.current_a, 0.0, 0.0]);
+                let agg_current = if s.currents_l1_l2_l3.is_some() {
+                    aggregate_current(sample_currents)
+                } else {
+                    s.current_a
+                };
+                if agg_current > max_current {
+                    max_current = agg_current;
                 }
-                if s.power_w > max_power {
-                    max_power = s.power_w;
+                if let Some(c) = s.currents_l1_l2_l3 {
+                    for p in 0..3 {
+                        if c[p] > max_currents[p] {
+                            max_currents[p] = c[p];
+                        }
+                        if is_charging_state(&s.state) && c[p] > 0.5 {
+                            active_phases_seen[p] = true;
+                        }
+                    }
+                }
+                let sample_power = if s.power_w > 0.0 {
+                    s.power_w
+                } else if is_charging_state(&s.state) {
+                    if let (Some(c), Some(v)) = (s.currents_l1_l2_l3, s.voltages_l1_l2_l3) {
+                        let fallback_v = if s.voltage_v > 50.0 {
+                            s.voltage_v
+                        } else {
+                            230.0
+                        };
+                        (0..3)
+                            .map(|p| {
+                                let vp = if v[p] > 50.0 { v[p] } else { fallback_v };
+                                vp * c[p]
+                            })
+                            .sum()
+                    } else {
+                        let fallback_v = if s.voltage_v > 50.0 {
+                            s.voltage_v
+                        } else {
+                            230.0
+                        };
+                        fallback_v * agg_current
+                    }
+                } else {
+                    0.0
+                };
+                if sample_power > max_power {
+                    max_power = sample_power;
                 }
                 if s.energy_kwh > final_energy_kwh {
                     final_energy_kwh = s.energy_kwh;
@@ -217,14 +375,19 @@ impl SessionStore {
                     is_domestic = true;
                 }
 
-                if is_charging_state(&s.state) && s.current_a > 0.05 {
+                if is_charging_state(&s.state) && is_drawing_current(sample_currents) {
                     let dt = if i + 1 < samples.len() {
                         samples[i + 1].elapsed_s.saturating_sub(s.elapsed_s)
                     } else {
                         1
                     };
                     active_charging_duration_secs += dt;
-                    cumulative_current_a_secs += (s.current_a as f64) * (dt as f64);
+                    cumulative_current_a_secs += (agg_current as f64) * (dt as f64);
+                    if let Some(c) = s.currents_l1_l2_l3 {
+                        for p in 0..3 {
+                            cumulative_currents_a_secs[p] += (c[p] as f64) * (dt as f64);
+                        }
+                    }
                 }
             }
 
@@ -264,7 +427,21 @@ impl SessionStore {
             };
 
             let plug_type_str = if is_domestic { "Schuko" } else { "Type 2" };
-            let phase_str = "1-phase";
+            let phase_str = classify_session_phase(plug_type_str, active_phases_seen, "");
+            let max_currents_a = if phase_str != "1-phase" {
+                Some(max_currents)
+            } else {
+                None
+            };
+            let avg_currents_a = if phase_str != "1-phase" && active_charging_duration_secs > 0 {
+                Some([
+                    (cumulative_currents_a_secs[0] / active_charging_duration_secs as f64) as f32,
+                    (cumulative_currents_a_secs[1] / active_charging_duration_secs as f64) as f32,
+                    (cumulative_currents_a_secs[2] / active_charging_duration_secs as f64) as f32,
+                ])
+            } else {
+                None
+            };
             let reason = "Session interrupted (unexpected stop / power loss)";
             let ticket_str = "N/A (Ticket not emitted)";
 
@@ -282,6 +459,8 @@ impl SessionStore {
                 plug_type: plug_type_str,
                 max_current_a: max_current,
                 avg_current_a: avg_active_current_a,
+                max_currents_a,
+                avg_currents_a,
                 max_power_w: max_power,
                 avg_power_w: avg_active_power_w,
                 ticket: ticket_str,

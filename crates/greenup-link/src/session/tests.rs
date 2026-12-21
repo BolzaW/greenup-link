@@ -51,13 +51,16 @@ fn test_adaptive_sampling_logic() {
         start_time: Local::now(),
         start_instant: now,
         last_sample_instant: Some(now - Duration::from_millis(950)),
-        last_sample_current: 16.0,
+        last_sample_currents: [16.0, 0.0, 0.0],
         last_sample_state: "D".into(),
         max_current: 16.0,
+        max_currents: [16.0, 0.0, 0.0],
         max_power: 3680.0,
         cumulative_energy_wh: 100.0,
         active_charging_duration_secs_f64: 60.0,
         cumulative_current_a_secs: 960.0,
+        cumulative_currents_a_secs: [960.0, 0.0, 0.0],
+        active_phases_seen: [true, false, false],
         last_tick_instant: now,
         phase: "Mono".into(),
         plug_type: "Type 2".into(),
@@ -70,17 +73,21 @@ fn test_adaptive_sampling_logic() {
     };
 
     // 1. State change -> immediate sample
-    assert!(session.should_sample("B", 16.0, now));
+    assert!(session.should_sample("B", [16.0, 0.0, 0.0], now));
 
-    // 2. Current variation > 0.8A with >= 900ms elapsed -> sample
-    assert!(session.should_sample("D", 16.9, now));
+    // 2. Current variation > 0.8A on L1 with >= 900ms elapsed -> sample
+    assert!(session.should_sample("D", [16.9, 0.0, 0.0], now));
 
-    // 3. Current variation <= 0.8A and elapsed < 60s -> DO NOT sample
-    assert!(!session.should_sample("D", 16.6, now));
+    // 2b. Current variation > 0.8A on L2 or L3 with >= 900ms elapsed -> sample
+    assert!(session.should_sample("D", [16.0, 1.0, 0.0], now));
+    assert!(session.should_sample("D", [16.0, 0.0, 1.2], now));
+
+    // 3. Current variation <= 0.8A across all phases and elapsed < 60s -> DO NOT sample
+    assert!(!session.should_sample("D", [16.6, 0.5, 0.4], now));
 
     // 4. Stable current after 60s -> sample
     let now_60s = now + Duration::from_secs(61);
-    assert!(session.should_sample("D", 16.1, now_60s));
+    assert!(session.should_sample("D", [16.1, 0.0, 0.0], now_60s));
 }
 
 #[test]
@@ -147,8 +154,9 @@ fn test_valid_session_creates_csv_and_txt() {
         .unwrap();
 
     let csv_content = fs::read_to_string(csv_entry.path()).unwrap();
-    assert!(csv_content
-        .starts_with("timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh"));
+    assert!(csv_content.starts_with(
+        "timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh,current_l1_a,current_l2_a,current_l3_a,voltage_l1_v,voltage_l2_v,voltage_l3_v\n"
+    ));
     assert!(csv_content.contains(",B,") || csv_content.contains(",D,"));
 
     let txt_content = fs::read_to_string(txt_entry.path()).unwrap();
@@ -791,4 +799,220 @@ fn test_set_lifetime_energy_force_override_and_reset() {
     // Disabled disk recording returns false even with force=true
     store.set_session_files_enabled(false);
     assert!(!store.set_lifetime_energy_wh(1, 3000.0, true));
+}
+
+#[test]
+fn test_domestic_state_includes_p_and_schuko_forced_single_phase() {
+    assert!(is_domestic_state("F"));
+    assert!(is_domestic_state("G"));
+    assert!(is_domestic_state("H"));
+    assert!(is_domestic_state("O"));
+    assert!(is_domestic_state("P"));
+    assert!(!is_domestic_state("D"));
+
+    // Domestic socket stays 1-phase even if active_phases_seen or raw_phase report multi-phase
+    assert_eq!(
+        classify_session_phase("Schuko", [true, true, true], "Tri"),
+        "1-phase"
+    );
+    assert_eq!(
+        classify_session_phase("Domestique", [true, true, false], "Tri"),
+        "1-phase"
+    );
+    // Type 2 classifies based on active phases drawing current (> 0.5 A)
+    assert_eq!(
+        classify_session_phase("Type 2", [true, true, true], "Mono"),
+        "3-phase"
+    );
+    assert_eq!(
+        classify_session_phase("Type 2", [false, true, true], "Mono"),
+        "2-phase"
+    );
+    assert_eq!(
+        classify_session_phase("Type 2", [true, false, false], "Tri"),
+        "3-phase"
+    );
+}
+
+#[test]
+fn test_three_phase_unbalanced_session_csv_and_txt_roundtrip() {
+    let (store, dir, _guard) = setup_test_env();
+    let mut tel = Telemetry {
+        greenup_state: "B".into(),
+        is_three_phase: true,
+        voltage: 230.0,
+        voltages: [231.0, 232.0, 229.0],
+        limit_amps: 16,
+        ..Default::default()
+    };
+
+    store.start_session("B", &tel);
+
+    // Charging with unbalanced 3-phase currents and power = 0 (forces U1*I1 + U2*I2 + U3*I3 fallback)
+    tel.greenup_state = "E".into();
+    tel.current = 15.8;
+    tel.current_l1 = 15.8;
+    tel.current_l2 = 12.0;
+    tel.current_l3 = 10.5;
+    tel.power = 0.0;
+    store.on_state_change("E", &tel);
+
+    if let Some(ref mut session) = store.active_sessions.lock().unwrap()[0] {
+        session.last_tick_instant = Instant::now() - Duration::from_secs(1);
+    }
+    store.on_telemetry_tick(&tel);
+
+    // Ensure session clears discard threshold and verify weighted averages
+    if let Some(ref mut session) = store.active_sessions.lock().unwrap()[0] {
+        session.active_charging_duration_secs_f64 = 100.0;
+        session.cumulative_current_a_secs = 1580.0;
+        session.cumulative_currents_a_secs = [1580.0, 1200.0, 1050.0];
+        session.cumulative_energy_wh = 500.0;
+    }
+
+    let expected_power = 231.0 * 15.8 + 232.0 * 12.0 + 229.0 * 10.5;
+    let active = store.get_active_session_summary(&tel).unwrap();
+    assert_eq!(active.phase, "3-phase");
+    assert!((active.power_w - expected_power).abs() < 1.0);
+    assert!((active.current_a - 15.8).abs() < 0.01);
+    assert_eq!(active.max_currents_a, Some([15.8, 12.0, 10.5]));
+
+    store.end_session("Session stopped (State: A > 60s)", &tel);
+
+    let saved = store.list_saved_sessions();
+    assert_eq!(saved.len(), 1);
+    let s = &saved[0];
+    assert_eq!(s.phase, "3-phase");
+    assert!((s.max_current_a - 15.8).abs() < 0.05);
+    assert!((s.avg_current_a - 15.8).abs() < 0.05);
+    assert!((s.max_power_w - expected_power).abs() < 2.0);
+    let max_arr = s.max_currents_a.expect("max_currents_a present in TXT");
+    let avg_arr = s.avg_currents_a.expect("avg_currents_a present in TXT");
+    assert!((max_arr[0] - 15.8).abs() < 0.05);
+    assert!((max_arr[1] - 12.0).abs() < 0.05);
+    assert!((max_arr[2] - 10.5).abs() < 0.05);
+    assert!((avg_arr[0] - 15.8).abs() < 0.05);
+    assert!((avg_arr[1] - 12.0).abs() < 0.05);
+    assert!((avg_arr[2] - 10.5).abs() < 0.05);
+
+    // Check CSV contains 14 columns with per-phase voltages and currents
+    let csv_content = fs::read_to_string(dir.join(format!("{}.csv", s.id))).unwrap();
+    assert!(csv_content.contains(",15.80,16,230.0,"));
+    assert!(csv_content.contains(",15.80,12.00,10.50,231.0,232.0,229.0"));
+}
+
+#[test]
+fn test_two_phase_l2_l3_only_counts_duration_and_not_discarded() {
+    let (store, _dir, _guard) = setup_test_env();
+    let mut tel = Telemetry {
+        greenup_state: "E".into(),
+        is_three_phase: true,
+        voltage: 230.0,
+        voltages: [230.0, 231.0, 229.0],
+        current: 0.0,
+        current_l1: 0.0,
+        current_l2: 16.0,
+        current_l3: 15.0,
+        power: 0.0,
+        limit_amps: 16,
+        ..Default::default()
+    };
+
+    store.start_session("E", &tel);
+
+    // Simulate 16 seconds of ticking where L1 is 0 A and only L2/L3 draw current
+    for _ in 0..16 {
+        if let Some(ref mut session) = store.active_sessions.lock().unwrap()[0] {
+            session.last_tick_instant = Instant::now() - Duration::from_secs(1);
+        }
+        store.on_telemetry_tick(&tel);
+    }
+
+    let active = store.get_active_session_summary(&tel).unwrap();
+    assert_eq!(active.phase, "2-phase");
+    assert!(active.charging_duration_seconds >= 15);
+    assert!((active.current_a - 16.0).abs() < 0.01);
+    let expected_p = 231.0 * 16.0 + 229.0 * 15.0;
+    assert!((active.power_w - expected_p).abs() < 1.0);
+
+    // End session with 0 energy (< 0.02 kWh) — must NOT be discarded because active duration >= 15s
+    tel.energy = 0.0;
+    store.end_session("Test complete", &tel);
+
+    let saved = store.list_saved_sessions();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].phase, "2-phase");
+    assert!(saved[0].charging_duration_seconds >= 15);
+    assert_eq!(saved[0].max_currents_a, Some([0.0, 16.0, 15.0]));
+}
+
+#[test]
+fn test_reconcile_orphan_multiphase_and_legacy_8col_csv() {
+    let (store, dir, _guard) = setup_test_env();
+
+    // 1. Legacy 8-column CSV -> recovered as 1-phase
+    let legacy_csv = dir.join("session_side1_2026-11-01_10-00-00.csv");
+    fs::write(
+        &legacy_csv,
+        "\
+timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh\n\
+2026-11-01T10:00:00+01:00,0,B,0.00,16,230.0,0,0.000\n\
+2026-11-01T10:00:10+01:00,10,D,16.00,16,230.0,3680,0.010\n\
+2026-11-01T10:01:10+01:00,70,D,16.00,16,230.0,3680,0.070\n",
+    )
+    .unwrap();
+
+    // 2. 14-column 3-phase unbalanced CSV -> recovered as 3-phase with per-phase stats
+    let tri_csv = dir.join("session_side1_2026-11-02_10-00-00.csv");
+    fs::write(
+        &tri_csv,
+        "\
+timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh,current_l1_a,current_l2_a,current_l3_a,voltage_l1_v,voltage_l2_v,voltage_l3_v\n\
+2026-11-02T10:00:00+01:00,0,B,0.00,16,230.0,0,0.000,0.00,0.00,0.00,230.0,231.0,229.0\n\
+2026-11-02T10:00:10+01:00,10,E,15.50,16,230.0,9900,0.030,15.50,14.00,13.50,230.0,231.0,229.0\n\
+2026-11-02T10:01:10+01:00,70,E,15.50,16,230.0,9900,0.195,15.50,14.00,13.50,230.0,231.0,229.0\n",
+    )
+    .unwrap();
+
+    // 3. 14-column 2-phase CSV (L1 = 0, L2/L3 active) -> recovered as 2-phase (not discarded!)
+    let bi_csv = dir.join("session_side1_2026-11-03_10-00-00.csv");
+    fs::write(
+        &bi_csv,
+        "\
+timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh,current_l1_a,current_l2_a,current_l3_a,voltage_l1_v,voltage_l2_v,voltage_l3_v\n\
+2026-11-03T10:00:00+01:00,0,E,0.00,16,230.0,0,0.000,0.00,16.00,12.00,230.0,230.0,230.0\n\
+2026-11-03T10:00:30+01:00,30,E,0.00,16,230.0,0,0.000,0.00,16.00,12.00,230.0,230.0,230.0\n",
+    )
+    .unwrap();
+
+    assert_eq!(store.reconcile_orphan_sessions(), 3);
+
+    let saved = store.list_saved_sessions();
+    assert_eq!(saved.len(), 3);
+
+    let bi = saved
+        .iter()
+        .find(|s| s.id == "session_side1_2026-11-03_10-00-00")
+        .unwrap();
+    assert_eq!(bi.phase, "2-phase");
+    assert!(bi.charging_duration_seconds >= 30);
+    assert!((bi.max_current_a - 16.0).abs() < 0.05);
+    assert_eq!(bi.max_currents_a, Some([0.0, 16.0, 12.0]));
+    assert!((bi.max_power_w - 6440.0).abs() < 2.0);
+
+    let tri = saved
+        .iter()
+        .find(|s| s.id == "session_side1_2026-11-02_10-00-00")
+        .unwrap();
+    assert_eq!(tri.phase, "3-phase");
+    assert_eq!(tri.max_currents_a, Some([15.5, 14.0, 13.5]));
+    assert_eq!(tri.avg_currents_a, Some([15.5, 14.0, 13.5]));
+
+    let legacy = saved
+        .iter()
+        .find(|s| s.id == "session_side1_2026-11-01_10-00-00")
+        .unwrap();
+    assert_eq!(legacy.phase, "1-phase");
+    assert_eq!(legacy.max_currents_a, None);
+    assert_eq!(legacy.avg_currents_a, None);
 }

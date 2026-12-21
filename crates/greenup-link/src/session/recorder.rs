@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use greenup_driver::logger;
 
 use super::model::{
-    format_duration, is_charging_state, is_domestic_state, is_session_start_state, ActiveSession,
+    aggregate_current, classify_session_phase, effective_currents, effective_power_w,
+    format_duration, is_charging_state, is_domestic_state, is_drawing_current,
+    is_session_start_state, ActiveSession,
 };
 use super::store::{side_to_idx, SessionStore};
 use super::summary_txt::{render_session_summary_txt, SessionTxtFields};
@@ -116,10 +118,9 @@ impl SessionStore {
                 }
             };
 
-            // Write standard CSV header (strictly numerical and time data, no metadata header)
+            // Write standard 14-column CSV header (uniform for mono & 3-phase)
             if let Some(ref mut f) = file_writer {
-                let header =
-                    "timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh\n";
+                let header = "timestamp,elapsed_s,state,current_a,limit_a,voltage_v,power_w,energy_kwh,current_l1_a,current_l2_a,current_l3_a,voltage_l1_v,voltage_l2_v,voltage_l3_v\n";
                 let _ = f.write_all(header.as_bytes());
                 let _ = f.flush();
             }
@@ -152,19 +153,35 @@ impl SessionStore {
             "Type 2"
         };
 
+        let initial_currents = effective_currents(tel);
+        let initial_agg_current = aggregate_current(initial_currents);
+        let initial_power = effective_power_w(tel);
+        let initial_active_phases = if is_charging_state(initial_state) {
+            [
+                initial_currents[0] > 0.5,
+                initial_currents[1] > 0.5,
+                initial_currents[2] > 0.5,
+            ]
+        } else {
+            [false; 3]
+        };
+
         let mut session = ActiveSession {
             side,
             session_id,
             start_time: now_local,
             start_instant: now_instant,
             last_sample_instant: None,
-            last_sample_current: tel.current,
+            last_sample_currents: initial_currents,
             last_sample_state: initial_state.to_string(),
-            max_current: tel.current,
-            max_power: tel.power,
+            max_current: initial_agg_current,
+            max_currents: initial_currents,
+            max_power: initial_power,
             cumulative_energy_wh: 0.0,
             active_charging_duration_secs_f64: 0.0,
             cumulative_current_a_secs: 0.0,
+            cumulative_currents_a_secs: [0.0; 3],
+            active_phases_seen: initial_active_phases,
             last_tick_instant: now_instant,
             phase: "Mono".to_string(),
             plug_type: initial_plug_type.to_string(),
@@ -205,18 +222,41 @@ impl SessionStore {
             // If transitioning away from an active charge state, update active duration & sync energy
             // from the single trapezoidal 3-phase integrator in `station.rs` (`tel.energy`).
             let was_charging = is_charging_state(&session.last_sample_state);
-            if was_charging && session.last_sample_current > 0.05 {
+            if was_charging && is_drawing_current(session.last_sample_currents) {
                 let dt = now_instant
                     .duration_since(session.last_tick_instant)
                     .as_secs_f64()
                     .min(2.0);
                 session.active_charging_duration_secs_f64 += dt;
-                session.cumulative_current_a_secs += (session.last_sample_current as f64) * dt;
+                session.cumulative_current_a_secs +=
+                    (aggregate_current(session.last_sample_currents) as f64) * dt;
+                for i in 0..3 {
+                    session.cumulative_currents_a_secs[i] +=
+                        (session.last_sample_currents[i] as f64) * dt;
+                }
             }
             if tel.energy.is_finite() && tel.energy > 0.0 {
                 session.cumulative_energy_wh = session.cumulative_energy_wh.max(tel.energy as f64);
             }
             session.last_tick_instant = now_instant;
+
+            let currents = effective_currents(tel);
+            let agg_current = aggregate_current(currents);
+            let live_power = effective_power_w(tel);
+            if agg_current > session.max_current {
+                session.max_current = agg_current;
+            }
+            for i in 0..3 {
+                if currents[i] > session.max_currents[i] {
+                    session.max_currents[i] = currents[i];
+                }
+                if is_charging_state(new_state) && currents[i] > 0.5 {
+                    session.active_phases_seen[i] = true;
+                }
+            }
+            if live_power > session.max_power {
+                session.max_power = live_power;
+            }
 
             if new_state == "A" {
                 if session.pending_state_a_since.is_none() {
@@ -316,22 +356,23 @@ impl SessionStore {
             }
 
             let is_charging = is_charging_state(&tel.greenup_state);
-            let effective_voltage = if tel.voltage > 50.0 {
-                tel.voltage
-            } else {
-                230.0
-            };
-            let live_power = if tel.power > 0.0 {
-                tel.power
-            } else if is_charging {
-                effective_voltage * tel.current
-            } else {
-                0.0
-            };
+            let currents = effective_currents(tel);
+            let agg_current = aggregate_current(currents);
+            let live_power = effective_power_w(tel);
 
-            if is_charging && tel.current > 0.05 {
+            if is_charging && is_drawing_current(currents) {
                 session.active_charging_duration_secs_f64 += dt;
-                session.cumulative_current_a_secs += (tel.current as f64) * dt;
+                session.cumulative_current_a_secs += (agg_current as f64) * dt;
+                for i in 0..3 {
+                    session.cumulative_currents_a_secs[i] += (currents[i] as f64) * dt;
+                }
+            }
+            if is_charging {
+                for i in 0..3 {
+                    if currents[i] > 0.5 {
+                        session.active_phases_seen[i] = true;
+                    }
+                }
             }
             // Keep session energy synced to the single trapezoidal 3-phase integrator (`tel.energy`)
             if tel.energy.is_finite() && tel.energy > 0.0 {
@@ -339,15 +380,20 @@ impl SessionStore {
             }
 
             // 2. Track peak metrics
-            if tel.current > session.max_current {
-                session.max_current = tel.current;
+            if agg_current > session.max_current {
+                session.max_current = agg_current;
+            }
+            for i in 0..3 {
+                if currents[i] > session.max_currents[i] {
+                    session.max_currents[i] = currents[i];
+                }
             }
             if live_power > session.max_power {
                 session.max_power = live_power;
             }
 
             // 3. Adaptive sampling check
-            if session.should_sample(&tel.greenup_state, tel.current, now_instant) {
+            if session.should_sample(&tel.greenup_state, currents, now_instant) {
                 session.record_sample(tel, now_instant, now_local);
             }
         }
@@ -479,14 +525,8 @@ impl SessionStore {
             &session.plug_type
         };
 
-        let phase_str = if plug_type_str == "Domestique" || plug_type_str == "Schuko" {
-            "1-phase"
-        } else {
-            match session.phase.as_str() {
-                "3-phase" | "Tri" | "3" => "3-phase",
-                _ => "1-phase",
-            }
-        };
+        let phase_str =
+            classify_session_phase(plug_type_str, session.active_phases_seen, &session.phase);
 
         let avg_active_power_w = if active_duration_secs > 0 && final_energy_kwh > 0.0 {
             (final_energy_kwh * 1000.0) / (active_duration_secs as f64 / 3600.0)
@@ -500,6 +540,21 @@ impl SessionStore {
             } else {
                 0.0
             };
+
+        let max_currents_a = if phase_str != "1-phase" {
+            Some(session.max_currents)
+        } else {
+            None
+        };
+        let avg_currents_a = if phase_str != "1-phase" && active_duration_secs > 0 {
+            Some([
+                (session.cumulative_currents_a_secs[0] / active_duration_secs as f64) as f32,
+                (session.cumulative_currents_a_secs[1] / active_duration_secs as f64) as f32,
+                (session.cumulative_currents_a_secs[2] / active_duration_secs as f64) as f32,
+            ])
+        } else {
+            None
+        };
 
         let ticket_str = session
             .legrand_ticket
@@ -522,6 +577,8 @@ impl SessionStore {
             plug_type: plug_type_str,
             max_current_a: session.max_current,
             avg_current_a: avg_active_current_a,
+            max_currents_a,
+            avg_currents_a,
             max_power_w: session.max_power,
             avg_power_w: avg_active_power_w,
             ticket: ticket_str,

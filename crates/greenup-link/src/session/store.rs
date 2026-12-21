@@ -8,7 +8,8 @@ use std::time::Instant;
 use greenup_driver::logger;
 
 use super::model::{
-    is_charging_state, is_valid_session_id, ActiveSession, ActiveSessionSummary, SessionSummary,
+    aggregate_current, classify_session_phase, effective_currents, effective_power_w,
+    is_valid_session_id, ActiveSession, ActiveSessionSummary, SessionSummary,
 };
 use super::summary_txt::parse_session_summary_from_txt;
 use crate::telemetry::Telemetry;
@@ -279,18 +280,8 @@ impl SessionStore {
             let charging = s.active_charging_duration_secs_f64.round() as u64;
             let energy_kwh = s.get_total_energy_kwh(tel);
 
-            let effective_voltage = if tel.voltage > 50.0 {
-                tel.voltage
-            } else {
-                230.0
-            };
-            let live_power = if tel.power > 0.0 {
-                tel.power
-            } else if is_charging_state(&tel.greenup_state) {
-                effective_voltage * tel.current
-            } else {
-                0.0
-            };
+            let currents = effective_currents(tel);
+            let live_power = effective_power_w(tel);
 
             let avg_power = if charging > 0 && energy_kwh > 0.0 {
                 ((energy_kwh * 1000.0) / (charging as f64 / 3600.0)) as f32
@@ -303,6 +294,29 @@ impl SessionStore {
                 0.0
             };
 
+            let plug_type_str = if s.plug_type.is_empty() {
+                "Type 2"
+            } else {
+                &s.plug_type
+            };
+            let phase_str = classify_session_phase(plug_type_str, s.active_phases_seen, &s.phase);
+            let max_currents_a = if phase_str != "1-phase" {
+                Some(s.max_currents)
+            } else {
+                None
+            };
+            let avg_currents_a = if phase_str != "1-phase"
+                && s.active_charging_duration_secs_f64 > 0.0
+            {
+                Some([
+                    (s.cumulative_currents_a_secs[0] / s.active_charging_duration_secs_f64) as f32,
+                    (s.cumulative_currents_a_secs[1] / s.active_charging_duration_secs_f64) as f32,
+                    (s.cumulative_currents_a_secs[2] / s.active_charging_duration_secs_f64) as f32,
+                ])
+            } else {
+                None
+            };
+
             ActiveSessionSummary {
                 session_id: s.session_id.clone(),
                 side: s.side,
@@ -310,27 +324,18 @@ impl SessionStore {
                 elapsed_seconds: elapsed,
                 charging_duration_seconds: charging,
                 total_energy_kwh: energy_kwh,
-                current_a: tel.current,
+                current_a: aggregate_current(currents),
                 power_w: live_power,
                 max_current_a: s.max_current,
                 avg_current_a: avg_current,
+                max_currents_a,
+                avg_currents_a,
                 max_power_w: s.max_power,
                 avg_power_w: avg_power,
                 state: tel.greenup_state.clone(),
                 iec_state: tel.iec_state.clone(),
-                phase: if s.plug_type == "Domestique" || s.plug_type == "Schuko" {
-                    "1-phase".to_string()
-                } else {
-                    match s.phase.as_str() {
-                        "3-phase" | "Tri" | "3" => "3-phase".to_string(),
-                        _ => "1-phase".to_string(),
-                    }
-                },
-                plug_type: if s.plug_type.is_empty() {
-                    "Type 2".to_string()
-                } else {
-                    s.plug_type.clone()
-                },
+                phase: phase_str.to_string(),
+                plug_type: plug_type_str.to_string(),
                 has_csv: s.csv_writer.is_some(),
             }
         })
