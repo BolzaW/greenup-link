@@ -45,7 +45,7 @@ Queries reporting the real-time electrical state, IEC 61851-1 state transitions,
 | Command (TX) | Expected Reply Prefix (RX) | Explanation |
 | :--- | :--- | :--- |
 | `State?` | `State:` | Returns the current state of the main charging finite-state machine (`State:A` through `State:Z`). *See `STATE_MACHINE.md` for the complete transition diagram.* |
-| `E?` | `E:` | Returns the current system error code (`E:0000` = No fault, `E:0001` to `E:0015` = Hardware faults such as lock timeout, diode missing, residual current, overcurrent, mains drop). |
+| `E?` | `E:` | Returns the current system error code (`E:0000` = No fault; emitted codes are `0001`, `0002`, `0003`, `0004`, `0007`, `0008`, `0009`, `0010`, `0011`, `0012`, `0015`). |
 | `CP?` | `CP:<volts>` | **Control Pilot Voltage**: Peak voltage measured on the CP line without units (`12` = Standby/Unplugged, `9` = Connected/Waiting, `6` = Charging, `3` = Ventilated charge, `0` = Disconnected/Fault). |
 | `PP?` | `PP:<amps>` | **Proximity Pilot Current**: Sensed cable ampacity without units (`0` = No cable, `13`, `20`, `32`, `63`). |
 | `CCCa?` | `CCCa:` | Cable Current Capacity: Query returning the maximum current allowed by the physical cable currently plugged in. |
@@ -71,9 +71,9 @@ Commands to query and modulate charging limits across hardware, supervisor, clou
 | `CC?` | `CC:<val>` | Queries the final consolidated charging limit currently applied to the vehicle (in Amperes). |
 | `CC:<val>` | `CC:<val>` | **Direct Supervisor Current Limit (Volatile RAM)**: Sets the volatile supervisor setpoint in RAM (2-digit format `XX` required, e.g., `CC:16`), with **zero EEPROM wear**. Recalculates PWM immediately if charging is active (`C`/`D`/`E`/`I`, emits `CC:<effective>`). Reset to `CCS` on reboot or `FM:x` mode changes. Recommended method for dynamic power modulation. |
 | `CCS?` | `CCS:<val>` | **Station / Socket Current Limit**: Queries the station maximum current limit (initialized at boot from DIP switches 3 & 4: 16A, 20A, 25A, or 32A). |
-| `CCS:<val>` | `CCS:<val>` | Sets the station maximum current limit. |
+| `CCS:<val>` | `CCS:<val>` | Sets the station maximum current limit (2-digit format `XX` required, e.g., `CCS:16`). |
 | `CCEl?` | `CCEl:<val>` | Queries the Eco-Logic / Eliot Current limit. |
-| `CCEl:<val>` | `CCEl:<val>` | **Eco-Logic / Eliot Current Limit (Persistent EEPROM)**: Writes the current limit into non-volatile EEPROM via `EEPROM.put` (`EERef::update`, e.g., `CCEl:16`). Never overwritten by background routines, but **avoid for dynamic modulation** due to ATmega2560 EEPROM wear (~100,000 cycles). |
+| `CCEl:<val>` | `CCEl:<val>` | **Eco-Logic / Eliot Current Limit (Persistent EEPROM)**: Writes the current limit into non-volatile EEPROM via `EEPROM.put` (`EERef::update`, 2-digit format `XX` required, e.g., `CCEl:16`). Never overwritten by background routines, but **avoid for dynamic modulation** due to ATmega2560 EEPROM wear (~100,000 cycles). |
 | `CCCo?` | `CCCo:<val>` | Queries the volatile supervisor setpoint register (the value written by `CC:<val>` or Modbus load-shedding). |
 | `CCTIC?` | `CCTIC:<val>` | Queries the dynamic current cap calculated from the Enedis Linky TIC input. Returns `CCS` when TIC is absent or outside an active session. |
 | `CCSL1?` .. `CCSL4?`| `CCSL1:` .. `CCSL4:` | **Sub-Line / Cluster Current Levels**: Queries the 4 current step levels in descending order (`CCSL1` = maximum/`CCS`, `CCSL4` = minimum). |
@@ -96,7 +96,7 @@ Commands to independently inspect, enable, force, or unlock the power receptacle
 | `T2FOK` / `T2FNOK` | `T2F:1` / `T2F:0` | **Force Type 2 Socket**: Overrides schedule/standby to force power onto the Type 2 contactor. |
 | `2PF?` | `2PF:<0/1>` | Queries whether charging is currently forced on the domestic socket. |
 | `2PFOK` / `2PFNOK` | `2PF:1` / `2PF:0` | **Force Domestic Socket**: Overrides schedule/standby to force power onto the domestic relay. |
-| `Unlock` | `Unlock` then `State:A` (or `E:0002` + `State:R`) | **Cable Unlock**: If charging (`State:D`/`State:E`), cleanly stops the charge (CP to +12V, emits `State:W`, waits up to 6.1 s for the vehicle to drop 6V, opens contactor, closes session), fires a 120 ms unlock pulse to retract the T2S pin, and emits `Unlock` followed by `State:A` (or `E:0002` + `State:R` if mechanically jammed). |
+| `Unlock` | `Unlock` then `State:A` (or `E:0002` + `State:R`) | **Cable Unlock**: If charging (`State:D`/`State:E`), cleanly stops the charge (CP to +12V, emits `State:W`, waits up to 6.1 s for the vehicle to drop 6V, opens contactor, closes session), fires a 120 ms unlock pulse to retract the T2S pin, and emits `Unlock` followed by `State:A` (plus `RFIDAF:3` in `FM:6`; or `E:0002` + `State:R` if mechanically jammed). |
 
 ---
 
@@ -123,7 +123,7 @@ Commands to inspect and configure deferred charging, operating modes, schedules,
 | `Dec:<min>` | `Dec:<min>` | **Set Deferred Start Delay** *(Mode `FM:1` only)*: Configures deferred charging delay quantized in 3-hour steps (`0`, `180` for 1..180, `360` for 181..360, `540` for 361..540; values > 540 are ignored). Ignored outside `FM:1` (returns `Dec:0`). When the timer expires, charging starts if authorized (still blocked if Linky TIC is in Peak Hours without `DOK`). |
 | `Slp?` | `Slp:<0/1>` | **Sleep Query**: Checks if the station is currently in sleep mode (`1` if `State:Y`). |
 | `SOK` / `SNOK` | `Slp:1` then `State:Y` / `Slp:0` then `State:A` | **Sleep Mode Toggle**: `SOK` stops any active charge (via `State:W`), unlocks T2S, and enters sleep mode (`State:Y`); `SNOK` wakes the station and returns to `State:A`. |
-| `FM?` | `FM:<val>` | **Functioning Mode Query (Dynamic State Calculation)**: Dynamically computes the active mode from internal state flags:<br>• **`FM:1`**: Direct Mode (Nominal) — returned when no conditioning, schedule, Modbus, or OCPP flag is active.<br>• **`FM:2`**: Contact Conditioning Active — returned when `FM2:1`, `FM2:2`, or `FM2:3` is active.<br>• **`FM:4`**: Weekly Calendar / Planning mode (Bluetooth schedule).<br>• **`FM:5`**: Modbus RTU Slave mode (RS485 `Serial3`).<br>• **`FM:6`**: Remote OCPP Cloud supervisor.<br>*Note: Mode 3 does not exist; sending `FM:3` falls back to `FM:1`.* |
+| `FM?` | `FM:<val>` | **Functioning Mode Query (Dynamic State Calculation)**: Dynamically computes the active mode from internal state flags:<br>• **`FM:1`**: Direct Mode (Nominal) — returned when no conditioning, schedule, Modbus, or OCPP flag is active.<br>• **`FM:2`**: Contact Conditioning Active — returned when `FM2:1`, `FM2:2`, or `FM2:3` is active.<br>• **`FM:4`**: Weekly Calendar / Planning mode (Bluetooth schedule).<br>• **`FM:5`**: Modbus RTU Slave mode (RS485 `Serial3`).<br>• **`FM:6`**: Remote OCPP Cloud supervisor (sets `CAU = 0`, disables BT in EEPROM, resets `ModbusDLMA = 0` while keeping `ModbusEMA`).<br>*Note: Mode 3 does not exist; sending `FM:3` falls back to `FM:1`.* |
 | `FM:<val>` | `FM:<val>` | Requests switching operating mode profile (`FM:1` recommended for `greenup-link`). Mode `FM:3` aliases to `FM:1`. Note: sending `FM:2` when `FM2:0` is set outputs `FM:2` / `FM2:0`, leaving `FM?` at `1` until `FM2:1..3` is set. |
 | `FM2?` | `FM2:<0..3>` / `FM2F:0` | **Forcing Sub-Mode Query**: Returns the current 2-bit dry contact conditioning mask. In `FM:4`, `FM:5`, or `FM:6`, clears conditioning and returns `FM2F:0`. |
 | `FM2:<0..3\|x>` | `FM2:<val>` / `FM2F:0` | **Forcing Sub-Mode (2-Bit Mask)**:<br>• **`FM2:0` (`00`)** or **`FM2:x`**: Direct / Nominal Mode (charges in `State:E` / `State:H`). `FM2:x` replies `FM2F:0`.<br>• **`FM2:1` (`01`)**: Contact 1 Conditioning (Off-Peak simulation / HP lock; charges in `State:D` / `State:G`). Ideal for `greenup-link` to inhibit automatic charge on plug-in until `DOK` or contact closure.<br>• **`FM2:2` (`10`)**: Contact 2 conditioning (not overridable by `DOK`).<br>• **`FM2:3` (`11`)**: Combined Contact 1 and Contact 2 conditioning. |
@@ -165,10 +165,10 @@ Commands managing user authentication, RFID reader hardware, and OCPP sessions.
 | `RFIDUM?` | `RFIDUM:<0/1>` | **RFID User Management Mode**: Checks whether RFID access control is local (`0`) or delegated to the supervisor (`1`). |
 | `RFIDUMOK` / `RFIDUMNOK` | `RFIDUM:1` / `RFIDUM:0` | Enables (`RFIDUMOK`) or disables (`RFIDUMNOK`) online supervisor badge validation. |
 | `RFIDA?` | `RFIDA:<0..5>` | Queries the current RFID authorization state (`0`=Refused, `1`=Accepted, `2`=Idle, `3`=Reset, `4`=Stop with cable locked, `5`=Pending). |
-| `RFIDA:<0..5>` | `RFIDA:<val>` / `RFIDAF:<val>` | Sets the RFID authorization state (`0`=Refuse, `1`=Accept, `2`=Idle, `3`=Reset/Cancel, `4`=Stop keeping cable locked in `State:K`/`State:O`, `5`=Pending animation). |
-| `RFIDId:<hex>` | `RFIDId:<hex>` | Transmits a badge UID (hex string) to validate authorization and store it in the active badge registers. |
+| `RFIDA:<0..5>` | `RFIDA:<val>` / `RFIDAF:<val>` | Sets the RFID authorization state (`0`=Refuse, `1`=Accept, `2`=Idle, `3`=Reset/Cancel, `4`=Stop keeping cable locked in `State:K`/`State:O`, `5`=Pending animation). Outside `State:A`, only `RFIDA:4` returns `RFIDAF:4`; any other value resets the RFID state and emits `RFIDAF:3`. |
+| `RFIDId:<hex>` | `RFIDId:<hex>` | Transmits a badge UID (hex string) to validate authorization and store it in the active badge registers. With `RFIDUM=1`, a UID shorter than 3 characters cancels the badge and emits `RFIDAF:2`. |
 | `RFIDIdLP:<hex>` | `RFIDIdLP:<hex>` | Transmits a badge UID (hex string) read in `State:A` to trigger badge presentation handling. |
-| `OCPPPS?` | `OCPPStatus:` | **OCPP Power Status**: Returns the standardized OCPP 1.6 status: `Available`, `Preparing-T2S`, `Preparing-DOM`, `Charging`, `SuspendedEVSE`, `SuspendedEV`, `Faulted`, or `Unavailable`. |
+| `OCPPPS?` | `OCPPStatus:` | **OCPP Power Status**: Returns `Available`, `Preparing-T2S`, `Preparing-DOM`, `Charging`, `SuspendedEVSE`, `SuspendedEV`, `Faulted`, or `Unavailable` (note: `Preparing` without suffix is emitted spontaneously when a badge is accepted before plug-in; `OCPPPS?` never returns `Finishing` — states `K`/`M`/`O`/`P` return `Faulted`). |
 | `OCPPPACOK` / `NOK` | *(no reply)* | **OCPP Plug and Charge**: Enables or disables plug-and-charge handling under OCPP supervision (produces no serial reply). |
 | `OCPPCTO:<ms>` | `OCPPCTO:<ms>` | **OCPP Connection Timeout**: Configures the badge-to-plug connection timeout window in **milliseconds**. |
 
@@ -181,8 +181,8 @@ Controls the integrated Bluetooth transceiver (used for mobile pairing) to elimi
 | Command (TX) | Expected Reply Prefix (RX) | Explanation |
 | :--- | :--- | :--- |
 | `BT?` | `BT:<0/1>` | Returns `BT:1` if the Bluetooth module is powered and active, or `BT:0` if powered off. |
-| `BTOK` | `BT:1` | Powers on and initializes the Bluetooth module. |
-| `BTNOK` | `BT:0` | Cuts power to the Bluetooth module to avoid RF or serial contention. |
+| `BTOK` | `BT:1` | Powers on and initializes the Bluetooth module. **Warning:** triggers a factory EEPROM reset (clears operating mode, schedule, pairing data, and resets `CCEl` to `CCS`). |
+| `BTNOK` | `BT:0` | Cuts power to the Bluetooth module to avoid RF or serial contention. **Warning:** triggers a factory EEPROM reset (clears operating mode, schedule, pairing data, and resets `CCEl` to `CCS`). |
 | `MacAdr?` | `MacAdr:<12-hex>` | Returns the 12-character MAC address of the Bluetooth radio when active (`BT:1`), or twelve zeros when off (`MacAdr:000000000000`). *Note: In patched firmware builds, this vector returns Linky TIC diagnostic flags.* |
 
 ---
@@ -215,7 +215,7 @@ Controls the integrated Bluetooth transceiver (used for mobile pairing) to elimi
 | `HardwareVersion:<6-digits>`| `HardwareVersion:Vxx.yy.zz` | Writes the 6-digit hardware revision code (sent without `V` or dots, e.g., `020101`) to EEPROM. |
 | `WeekYearProduction:<4-digits>`| `WeekYearProduction:<xxWyy>` | Writes the 4-digit manufacturing date code (sent without `W`, e.g., `4220`) to EEPROM. |
 | `SerialNumber:<sn>` | `SerialNumber:<sn>` | Writes the 6-digit serial number to EEPROM. |
-| `Side:<0/1>` | `Side:<48/49>` | Configures the socket side identifier (`0` = Left, `1` = Right) in EEPROM. |
+| `Side:<48/49>` | `Side:<48/49>` | Configures the socket side identifier in EEPROM (`48` = ASCII `'0'` = Left, `49` = ASCII `'1'` = Right in supervisor mode; sending literal `0` falls back to `49`). Literal `0`/`1` is only used in `prodMode`. |
 | `coefPh1..3:<val>` | `<val>*` *(prodMode only)* | *(Production bench mode only)* Calibrates Phase 1..3 current ADC multiplier factors in EEPROM. Not available in supervisor mode. |
 | `SoftwareVersion:<6-digits>` | `<ver>*` *(prodMode only)* | *(Production bench mode only)* Writes the 6-digit software version to EEPROM. Not available in supervisor mode. |
 | `UpdateAuth:<code>` | `UpdateCodeOK` / `UpdateCodeNOK` | **Firmware Update Authorization**: Validates the update authorization code before entering bootloader update mode. |
@@ -265,7 +265,7 @@ The ATmega2560 broadcasts asynchronous notifications on `TX1`:
 | `FCS:1` | 20 min in `State:I` | Emitted after 20 continuous minutes in `State:I` (vehicle suspended charge). |
 | `Dec:<min>` / `Dec:0` | Deferred Start | Emitted on front-button release when adjusting deferred delay, on timer expiration, or at session close. |
 | `EM:<mask>` | Input Change (`FM:2` + `RaspberryPiModeOK`) | Emitted spontaneously only in `FM:2` (`FM2:1..3`) with supervisor active: `EM:1XX`/`0XX` (Contact 2), `EM:X1X`/`X0X` (Contact 1), `EM:XX1`/`XX0` (Derogation). |
-| `E:<0000..0015>` | Error Event / Boot | Emitted upon boot (`E:0000`) and whenever a hardware fault occurs or clears. |
+| `E:<code4>` | Error Event / Boot | Emitted upon boot (`E:0000`) and whenever a hardware fault occurs or clears (`0000`, `0001`, `0002`, `0003`, `0004`, `0007`, `0008`, `0009`, `0010`, `0011`, `0012`, `0015`). |
 | `SBF:1` / `SBF:0` | Session Start / Stop / Button | Signals that `SB` has been forced to `1` (plug-in / start) or `0` (unplug / stop / short front-button press). |
 | `FM2F:0` | Forced Conditioning Clear | Emitted when `FM2:x` is sent or when `FM2?` is queried in `FM:4`/`FM:5`/`FM:6`. |
 | `WT:<h>:<m>:<s>:CT:<h>:<m>:<s>:<EVplug\|DOMplug>:<HP_W>:<HC_W>:` | Charge Session End | **Session Ticket**: Summarizes Waiting Time (`WT`), Charging Time (`CT`), socket (`EVplug` or `DOMplug`), and average power in Watts during Peak (`HP`) and Off-Peak (`HC`) periods as determined by the physical Contact 1 input (not Linky TIC). |
