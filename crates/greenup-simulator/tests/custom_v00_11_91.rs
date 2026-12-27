@@ -59,6 +59,7 @@ fn test_custom_fw_float_current_and_6a_floor_triphase() {
     eng.event_plug();
     eng.advance(Duration::from_secs(5));
     eng.event_charge();
+    eng.advance(Duration::from_secs(3));
     assert_eq!(eng.state.state, 'E');
 
     let f_run = eng.advance(Duration::from_secs(12));
@@ -179,4 +180,20 @@ fn test_c4_tic_info_reports_meter_phases_not_station_phases() {
     });
     let info_forced = mono_station.handle_command("TICInfo?");
     assert!(info_forced[0].contains("URMS1:230;URMS2:231;URMS3:229"));
+}
+
+#[test]
+fn test_m6_custom_update_auth_requires_strict_5_digits() {
+    let mut eng = new_custom_engine("058001");
+    // 4-digit code must be rejected with UpdateCodeNOK (no CRC16 fallback)
+    assert_eq!(eng.handle_command("UpdateAuth:1234"), vec!["UpdateCodeNOK"]);
+    assert!(!eng.board.update_auth_armed);
+    // Exact CRC16 formatted as 4 digits (if < 10000) or non-digit 5 chars also rejected
+    assert_eq!(
+        eng.handle_command("UpdateAuth:1234a"),
+        vec!["UpdateCodeNOK"]
+    );
+    // Any 5 ASCII digits succeeds
+    assert_eq!(eng.handle_command("UpdateAuth:12345"), vec!["UpdateCodeOK"]);
+    assert!(eng.board.update_auth_armed);
 }

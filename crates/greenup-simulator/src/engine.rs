@@ -256,11 +256,7 @@ impl AtmegaEngine {
     /// Event: Set mains power supply presence (`true` = 230V present).
     pub fn set_mains_present(&mut self, present: bool) -> Vec<String> {
         self.board.physics.mains_present = present;
-        let frames = if present {
-            self.board.advance_ms(0)
-        } else {
-            self.board.advance_ms(400)
-        };
+        let frames = self.board.advance_ms(0);
         self.sync_snapshot();
         frames
     }
@@ -287,7 +283,11 @@ impl AtmegaEngine {
                 return self.set_diode_ok(false);
             }
             "0012" => {
-                return self.set_mains_present(false);
+                self.board.physics.mains_present = false;
+                let mut frames = self.board.advance_ms(0);
+                frames.extend(self.board.advance_ms(400));
+                self.sync_snapshot();
+                return frames;
             }
             "0015" => {
                 self.board.physics.rcd_6ma_fault = true;
@@ -391,8 +391,9 @@ mod tests {
         assert!(frames_c.contains(&"State:C".to_string()));
         assert_eq!(engine.state.state, 'C');
 
-        // 3. Vehicle requests power (CP=6V) -> State:E (Contactor 1 closed)
-        let frames_charge = engine.event_charge();
+        // 3. Vehicle requests power (CP=6V) -> State:E (after 2.4s RCD 6mA selftest)
+        let mut frames_charge = engine.event_charge();
+        frames_charge.extend(engine.advance(Duration::from_secs(3)));
         assert!(frames_charge.contains(&"State:E".to_string()));
         assert_eq!(engine.state.state, 'E');
         assert!(engine.state.contactor_closed);
@@ -419,10 +420,10 @@ mod tests {
         assert!(!engine.state.contactor_closed);
         assert_eq!(engine.state.measured_current, 0.0);
 
-        // 7. User resumes (SBOK) -> State:B -> State:C -> State:E
+        // 7. User resumes (SBOK) -> State:A -> State:B -> State:C -> State:E (4.5s + 2.4s selftest)
         engine.handle_command("SBOK");
         assert_eq!(engine.state.state, 'B');
-        engine.advance(Duration::from_secs(6));
+        engine.advance(Duration::from_secs(8));
         assert_eq!(engine.state.state, 'E');
 
         // 8. Vehicle unplugged -> State:L -> WT:... -> State:A

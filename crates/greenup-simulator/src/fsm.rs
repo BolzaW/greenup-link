@@ -78,6 +78,8 @@ pub struct BoardState {
     pub ble_tm: bool,
     pub dry_ct_tm: bool,
     pub cph_logged: bool,
+    pub cph_elapsed_s: u32,
+    pub last_cc_publish_ms: u64,
 
     // --- Session & Timers ---
     pub t2s_session_active: bool,
@@ -111,7 +113,11 @@ pub struct BoardState {
     pub last_rpi_probe_ms: u64,
     pub prev_em_bits: [bool; 3],
     pub w_started_ms: Option<u64>,
+    pub w_from_state: char,
     pub w_target_state: char,
+    pub u_started_ms: Option<u64>,
+    pub selftest_c_started_ms: Option<u64>,
+    pub selftest_f_started_ms: Option<u64>,
 }
 
 impl BoardState {
@@ -130,7 +136,20 @@ impl BoardState {
             config.seed,
         );
         let tic = TicRuntimeState::new(ccs, config.has_tic);
-        let op_mode = eeprom.op_mode;
+        // board_setup.cpp:481-502 & charge_controller.cpp:176-197: DIP3/DIP4 set FM2 at boot
+        let mut op_mode = eeprom.op_mode;
+        let (charge_authorized_fm2, onoff_contact_mode) = if op_mode == OpMode::DirectCharge {
+            let fm2_hc = config.dip_switches[2];
+            let fm2_onoff = config.dip_switches[3];
+            if fm2_hc || fm2_onoff {
+                op_mode = OpMode::RemoteControl;
+            }
+            (fm2_hc, fm2_onoff)
+        } else {
+            (false, false)
+        };
+        let mut eeprom = eeprom;
+        eeprom.op_mode = op_mode;
 
         let mut st = Self {
             config,
@@ -169,8 +188,8 @@ impl BoardState {
             deferred_ref_ms: 0,
             pa: false,
             pafc: false,
-            charge_authorized_fm2: false,
-            onoff_contact_mode: false,
+            charge_authorized_fm2,
+            onoff_contact_mode,
             modbus_limit_flag: op_mode == OpMode::Modbus,
             external_mode: false,
             ocpp_mode: op_mode == OpMode::Ocpp,
@@ -187,6 +206,8 @@ impl BoardState {
             ble_tm: false,
             dry_ct_tm: false,
             cph_logged: false,
+            cph_elapsed_s: 0,
+            last_cc_publish_ms: 0,
             t2s_session_active: false,
             dom_session_active: false,
             t2s_wait_cumul_ms: 0,
@@ -215,9 +236,13 @@ impl BoardState {
             last_1s_ms: 0,
             sec_counter: 0,
             last_rpi_probe_ms: 0,
-            prev_em_bits: [true, true, false],
+            prev_em_bits: [false, false, false],
             w_started_ms: None,
+            w_from_state: 'E',
             w_target_state: 'B',
+            u_started_ms: None,
+            selftest_c_started_ms: None,
+            selftest_f_started_ms: None,
         };
 
         if st.eeprom.sleep_mode {
@@ -338,7 +363,10 @@ impl BoardState {
         if self.t2f {
             return true;
         }
-        if self.tic.enabled && (self.tic.overload_125pct || self.tic.t2s_shed_active) {
+        if self.tic.enabled
+            && !self.tic.test_mode
+            && (self.tic.overload_125pct || self.tic.t2s_shed_active)
+        {
             return false;
         }
         if !self.charge_authorized_fm2 && !self.onoff_contact_mode {
@@ -346,6 +374,14 @@ impl BoardState {
                 return self.dom_charge_auth;
             }
             if self.modbus_limit_flag {
+                if self.tic.enabled
+                    && !self.tic.test_mode
+                    && self.tic.frame_seen
+                    && !self.tic.tic_is_hc
+                    && !self.aux_relay
+                {
+                    return false;
+                }
                 return (self.pa || self.pafc) && self.dom_charge_auth;
             }
             // FM:1 direct mode
@@ -353,7 +389,12 @@ impl BoardState {
                 return false;
             }
             // In FM:1 with TIC active, Peak Hours (HP) without DOK blocks start unless TIC disabled
-            if self.tic.enabled && self.tic.frame_seen && !self.tic.tic_is_hc && !self.aux_relay {
+            if self.tic.enabled
+                && !self.tic.test_mode
+                && self.tic.frame_seen
+                && !self.tic.tic_is_hc
+                && !self.aux_relay
+            {
                 return false;
             }
             return self.sb
@@ -375,12 +416,23 @@ impl BoardState {
         if self.dom_2pf {
             return true;
         }
-        if self.tic.enabled && (self.tic.dom_shed_active || self.tic.overload_125pct) {
+        if self.tic.enabled
+            && !self.tic.test_mode
+            && (self.tic.dom_shed_active || self.tic.overload_125pct)
+        {
             return false;
         }
         if !self.charge_authorized_fm2 && !self.onoff_contact_mode {
             if self.external_mode || self.ocpp_mode {
                 return self.t2s_charge_auth;
+            }
+            if self.tic.enabled
+                && !self.tic.test_mode
+                && self.tic.frame_seen
+                && !self.tic.tic_is_hc
+                && !self.aux_relay
+            {
+                return false;
             }
             if self.modbus_limit_flag {
                 return (self.pa || self.pafc) && self.t2s_charge_auth;
@@ -429,6 +481,7 @@ impl BoardState {
         self.pwm_advertised_amps = res.pwm_advertised_amps;
 
         if emit {
+            self.last_cc_publish_ms = self.now_ms;
             vec![self.format_cc()]
         } else {
             vec![]
@@ -524,15 +577,6 @@ impl BoardState {
         self.last_1s_ms += 1000;
         self.sec_counter = self.sec_counter.wrapping_add(1);
 
-        // Periodic RaspberryPi? probe before handshake
-        if !self.kit_com
-            && !matches!(self.state, 'V' | 'Y' | 'Z')
-            && self.now_ms.saturating_sub(self.last_rpi_probe_ms) >= 10_000
-        {
-            self.last_rpi_probe_ms = self.now_ms;
-            out.push("RaspberryPi?".to_string());
-        }
-
         // Dry contact test trace
         if self.dry_ct_tm {
             let hc = if self.physics.dry_contact_hc {
@@ -546,25 +590,6 @@ impl BoardState {
                 "OPEN"
             };
             out.push(format!("DryContactP:HP/HC {}+ON/OFF {}", hc, onoff));
-        }
-
-        // Spontaneous EM: frames in FM:2 + KitCom
-        if self.kit_com && self.computed_fm_code() == 2 {
-            let cur_bits = [
-                self.physics.dry_contact_onoff,
-                self.physics.dry_contact_hc,
-                self.aux_relay,
-            ];
-            if cur_bits[0] != self.prev_em_bits[0] {
-                out.push(format!("EM:{}XX", if cur_bits[0] { '1' } else { '0' }));
-            }
-            if cur_bits[1] != self.prev_em_bits[1] {
-                out.push(format!("EM:X{}X", if cur_bits[1] { '1' } else { '0' }));
-            }
-            if cur_bits[2] != self.prev_em_bits[2] {
-                out.push(format!("EM:XX{}", if cur_bits[2] { '1' } else { '0' }));
-            }
-            self.prev_em_bits = cur_bits;
         }
 
         // TIC baud detection & periodic evaluation
@@ -596,6 +621,7 @@ impl BoardState {
                 self.tic.evaluate_stock(
                     self.now_ms,
                     self.config.phases == 1,
+                    self.physics.single_phase_detected,
                     avg_a,
                     self.t2s_session_active || self.dom_session_active,
                     self.is_dom_charge(),
@@ -637,7 +663,9 @@ impl BoardState {
                 out.push(cph.to_string());
                 self.cph_logged = true;
             }
-            if self.sec_counter.is_multiple_of(60) {
+            self.cph_elapsed_s = self.cph_elapsed_s.wrapping_add(1);
+            if self.cph_elapsed_s >= 60 {
+                self.cph_elapsed_s = 0;
                 self.cph_logged = false;
             }
 
@@ -853,20 +881,52 @@ impl BoardState {
             return;
         }
 
-        // Mains loss supervision (400 ms debounce -> U -> V)
-        if !self.physics.mains_present && !matches!(self.state, 'U' | 'V' | 'Y') {
+        // Immediate spontaneous EM: frames in FM:2 + KitCom (main_loop.cpp:263-296)
+        if self.kit_com && self.computed_fm_code() == 2 {
+            let cur_bits = [
+                self.physics.dry_contact_onoff,
+                self.physics.dry_contact_hc,
+                self.aux_relay,
+            ];
+            if cur_bits[0] != self.prev_em_bits[0] {
+                out.push(format!("EM:{}XX", if cur_bits[0] { '1' } else { '0' }));
+            }
+            if cur_bits[1] != self.prev_em_bits[1] {
+                out.push(format!("EM:X{}X", if cur_bits[1] { '1' } else { '0' }));
+            }
+            if cur_bits[2] != self.prev_em_bits[2] {
+                out.push(format!("EM:XX{}", if cur_bits[2] { '1' } else { '0' }));
+            }
+            self.prev_em_bits = cur_bits;
+        }
+
+        // Unconditional periodic CC:xx publication every 10s in B/C/D/E/I/J
+        if matches!(self.state, 'B' | 'C' | 'D' | 'E' | 'I' | 'J')
+            && self.now_ms.saturating_sub(self.last_cc_publish_ms) >= 10_000
+        {
+            out.extend(self.recompute_setpoint(true));
+        }
+
+        // Mains loss supervision (400 ms debounce; mains_monitor.cpp:46-80 & main_loop.cpp:649-727)
+        if !self.physics.mains_present && !matches!(self.state, 'U' | 'V') {
             match self.physics.mains_loss_since_ms {
                 None => self.physics.mains_loss_since_ms = Some(self.now_ms),
                 Some(since) if self.now_ms.saturating_sub(since) >= 400 => {
-                    self.physics.contactor1_closed = false;
-                    self.physics.contactor2_closed = false;
-                    self.physics.cp_pwm_ocr = 255;
-                    self.physics.measured_currents = [0.0; 3];
                     self.error_code = "0012".to_string();
-                    self.state = 'V';
                     out.push("E:0012".to_string());
-                    out.push("State:U".to_string());
-                    out.push("State:V".to_string());
+                    if matches!(self.state, 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I') {
+                        // mainsHandleLossKeepLeds -> State:U (CP +12V, decelerate up to 6.1s)
+                        self.physics.cp_pwm_ocr = 255;
+                        self.cp_direct_request = false;
+                        self.u_started_ms = Some(self.now_ms);
+                        self.state = 'U';
+                        out.push("State:U".to_string());
+                    } else {
+                        // mainsHandleLossLedsOff -> directly State:V (no State:U)
+                        self.physics.contactor1_closed = false;
+                        self.physics.measured_currents = [0.0; 3];
+                        self.enter_state_v(out);
+                    }
                     return;
                 }
                 _ => {}
@@ -880,6 +940,14 @@ impl BoardState {
             }
         }
 
+        if self.state == 'U' {
+            self.step_state_u(out);
+            return;
+        }
+        if self.state == 'V' {
+            return;
+        }
+
         // Critical faults checked globally
         if !matches!(self.state, 'R' | 'S' | 'T' | 'U' | 'V' | 'Y' | 'Z') {
             if self.physics.cp_level == CpLevel::V0 {
@@ -891,12 +959,16 @@ impl BoardState {
                 out.push("State:T".to_string());
                 return;
             }
-            if self.physics.stop_input_fault || self.physics.rcd_6ma_fault {
+            if self.config.hw_has_rcd_6ma_sensor()
+                && (self.physics.stop_input_fault || self.physics.rcd_6ma_fault)
+            {
                 self.physics.contactor1_closed = false;
                 self.physics.contactor2_closed = false;
                 self.physics.cp_pwm_ocr = 255;
+                self.physics.t2s_locked = false;
                 self.error_code = "0015".to_string();
                 self.state = 'S';
+                out.push("SBF:0".to_string());
                 out.push("E:0015".to_string());
                 out.push("State:S".to_string());
                 return;
@@ -904,8 +976,10 @@ impl BoardState {
             if (self.physics.contactor1_stuck && !self.is_t2s_charge())
                 || (self.physics.contactor2_stuck && !self.is_dom_charge())
             {
+                self.physics.t2s_locked = false;
                 self.error_code = "0007".to_string();
                 self.state = 'S';
+                out.push("SBF:0".to_string());
                 out.push("E:0007".to_string());
                 out.push("State:S".to_string());
                 return;
@@ -960,33 +1034,80 @@ impl BoardState {
                     out.push("State:A".to_string());
                 }
             }
-            'M' => {
-                if !self.physics.ev_plugged {
-                    self.close_t2s_session(out);
-                    self.state = 'A';
+            'K' => {
+                // main_loop.cpp:319-345: hold locked T2S cable until unplugged or RFIDInhibitUnlock cleared
+                if !self.physics.ev_plugged || !self.rfid_inhibit_unlock {
                     out.push("SBF:0".to_string());
-                    out.push("State:A".to_string());
-                } else if self.sb && self.t2c {
-                    if !self.t2s_session_active {
-                        self.eeprom.session_count += 1;
-                        self.t2s_session_active = true;
-                        self.t2s_charge_start_ms = self.now_ms;
-                        self.deferred_ref_ms = self.now_ms;
-                        self.cc_ca = self.physics.cable_pp_amps;
+                    self.sb = false;
+                    self.physics.cp_pwm_ocr = 255;
+                    if self.physics.lock_jammed {
+                        self.error_code = "0002".to_string();
+                        self.state = 'R';
+                        self.fault_latched = true;
+                        self.fault_time_ms = self.now_ms;
+                        out.push("E:0002".to_string());
+                        out.push("State:R".to_string());
+                    } else {
+                        self.physics.t2s_locked = false;
+                        self.t2s_session_active = false;
+                        self.state = 'A';
+                        out.push("State:A".to_string());
                     }
-                    self.state = 'B';
-                    out.push("State:B".to_string());
+                }
+            }
+            'O' => {
+                // main_loop.cpp:444-467: hold DOM finish under RFID until unplugged or RFIDInhibitUnlock cleared
+                if !self.physics.dom_plug_present || !self.rfid_inhibit_unlock {
+                    self.state = 'A';
+                    self.cp_wakeup_done = false;
+                    if !self.physics.ev_plugged {
+                        self.aux_relay = false;
+                    }
+                    out.push("State:A".to_string());
+                    if !self.physics.ev_plugged {
+                        self.sb = false;
+                        out.push("SBF:0".to_string());
+                    }
+                }
+            }
+            'M' => {
+                // main_loop.cpp:384-417: resume via State:A; unplug does NOT emit SBF:0
+                if self.sb && self.t2c {
+                    self.state = 'A';
+                    out.push("State:A".to_string());
+                    self.step_state_a(out);
+                } else if !self.physics.ev_plugged {
+                    self.close_t2s_session(out);
+                    if self.config.has_schuko && self.physics.dom_plug_present {
+                        self.dom_session_active = true;
+                        self.dom_charge_start_ms = self.now_ms;
+                        self.state = 'P';
+                        out.push("State:P".to_string());
+                    } else {
+                        self.sb = false;
+                        self.aux_relay = false;
+                        self.state = 'A';
+                        out.push("State:A".to_string());
+                    }
                 }
             }
             'P' => {
-                if !self.physics.dom_plug_present {
-                    self.close_dom_session(out);
+                // main_loop.cpp:469-529: resume via State:A; unplug does NOT emit SBF:0
+                if self.sb && self.dom_2pc {
                     self.state = 'A';
-                    out.push("SBF:0".to_string());
                     out.push("State:A".to_string());
-                } else if self.sb && self.dom_2pc {
-                    self.state = 'F';
-                    out.push("State:F".to_string());
+                    self.step_state_a(out);
+                } else if !self.physics.dom_plug_present {
+                    self.close_dom_session(out);
+                    if self.physics.ev_plugged {
+                        self.state = 'M';
+                        out.push("State:M".to_string());
+                    } else {
+                        self.sb = false;
+                        self.aux_relay = false;
+                        self.state = 'A';
+                        out.push("State:A".to_string());
+                    }
                 }
             }
             'N' => {
@@ -998,6 +1119,14 @@ impl BoardState {
                 } else if self.physics.cp_level != CpLevel::V3 {
                     self.state = 'B';
                     out.push("State:B".to_string());
+                } else if self.config.has_schuko && self.physics.dom_plug_present {
+                    // main_loop.cpp:429-438: fallback to domestic socket in State:N
+                    if !self.dom_session_active {
+                        self.dom_charge_start_ms = self.now_ms;
+                        self.dom_session_active = true;
+                    }
+                    self.state = 'F';
+                    out.push("State:F".to_string());
                 }
             }
             _ => {}
@@ -1075,8 +1204,7 @@ impl BoardState {
         }
 
         if !self.sb || !self.t2c {
-            self.state = 'M';
-            out.push("State:M".to_string());
+            self.enter_t2s_stop(out);
             return;
         }
 
@@ -1141,8 +1269,16 @@ impl BoardState {
         }
 
         if self.physics.cp_level == CpLevel::V6 {
-            let since = *self.cp_v6_since_ms.get_or_insert(self.now_ms);
-            if self.now_ms.saturating_sub(since) >= 500 || self.cp_direct_request {
+            let ready = if self.config.hw_has_rcd_6ma_sensor() {
+                // faultSelftestStopInput() runs 1.2s HIGH + 1.2s LOW (2400ms) non-blocking selftest
+                let started = *self.selftest_c_started_ms.get_or_insert(self.now_ms);
+                self.now_ms.saturating_sub(started) >= 2400
+            } else {
+                // Legacy boards without 6mA sensor wait 500ms from SetpointTime (charge_states.cpp:1394)
+                self.now_ms.saturating_sub(self.setpoint_time_ms) >= 500
+            };
+            if ready {
+                self.selftest_c_started_ms = None;
                 if self.physics.contactor1_stuck {
                     self.error_code = "0008".to_string();
                     self.state = 'R';
@@ -1157,7 +1293,9 @@ impl BoardState {
                 self.physics.contactor1_closed = true;
                 self.physics.overcurrent_sec_count = 0;
                 self.cph_logged = false;
+                self.cph_elapsed_s = 0;
                 out.push(self.format_cc());
+                self.last_cc_publish_ms = self.now_ms;
                 let next_st = if self.is_conditioning_active() {
                     'D'
                 } else {
@@ -1168,6 +1306,31 @@ impl BoardState {
             }
         } else {
             self.cp_v6_since_ms = None;
+            self.selftest_c_started_ms = None;
+            // 30s CP wakeup cycle (charge_states.cpp:1483, charge_sequence.cpp:35-56)
+            if self.physics.cp_level == CpLevel::V9
+                && !self.cp_wakeup_done
+                && self.now_ms.saturating_sub(self.setpoint_time_ms) >= 30_000
+            {
+                self.cp_wakeup_done = true;
+                out.extend(self.recompute_setpoint(true));
+            }
+            // charge_states.cpp:1470-1497: fallback C -> F after wakeup if domestic plug present
+            if self.cp_wakeup_done
+                && !self.rfid_e
+                && self.config.has_schuko
+                && self.physics.dom_plug_present
+                && self.dom_2pc
+                && self.t2s_charge_auth
+            {
+                if !self.dom_session_active {
+                    self.dom_charge_start_ms = self.now_ms;
+                    self.dom_session_active = true;
+                }
+                self.physics.cp_pwm_ocr = 255;
+                self.state = 'F';
+                out.push("State:F".to_string());
+            }
         }
     }
 
@@ -1230,8 +1393,77 @@ impl BoardState {
         }
     }
 
+    fn step_state_u(&mut self, out: &mut Vec<String>) {
+        // main_loop.cpp:649-672: keep CP at +12V, wait up to 6100ms while CP == 6V,
+        // then open contactor 1, accumulate T2S charge time, and enter State:V.
+        let elapsed = self
+            .u_started_ms
+            .map(|s| self.now_ms.saturating_sub(s))
+            .unwrap_or(6101);
+        if self.physics.cp_level != CpLevel::V6 || elapsed >= 6101 {
+            self.physics.contactor1_closed = false;
+            self.physics.measured_currents = [0.0; 3];
+            if self.t2s_session_active {
+                self.t2s_charge_cumul_ms += self.now_ms.saturating_sub(self.t2s_charge_start_ms);
+                self.t2s_charge_start_ms = self.now_ms;
+            }
+            self.u_started_ms = None;
+            self.enter_state_v(out);
+        }
+    }
+
+    fn enter_state_v(&mut self, out: &mut Vec<String>) {
+        // main_loop.cpp:674-683: open contactor 2, unlock T2S, close T2S session with WT: ticket.
+        self.state = 'V';
+        out.push("State:V".to_string());
+        self.physics.contactor2_closed = false;
+        self.physics.measured_currents = [0.0; 3];
+        if self.physics.t2s_locked {
+            self.physics.t2s_locked = false;
+        }
+        self.close_t2s_session(out);
+        self.physics.cp_pwm_ocr = 0;
+    }
+
+    fn enter_t2s_stop(&mut self, out: &mut Vec<String>) {
+        // charge_stop.cpp:259-297: unlock unless RFIDInhibitUnlock holds the cable in State:K
+        self.close_t2s_session(out);
+        if self.rfid_inhibit_unlock {
+            self.sb = true;
+            self.state = 'K';
+            out.push("State:K".to_string());
+            return;
+        }
+        if self.physics.lock_jammed {
+            self.error_code = "0002".to_string();
+            self.state = 'R';
+            self.fault_latched = true;
+            self.fault_time_ms = self.now_ms;
+            out.push("E:0002".to_string());
+            out.push("State:R".to_string());
+            return;
+        }
+        self.physics.t2s_locked = false;
+        self.state = 'M';
+        out.push("State:M".to_string());
+    }
+
+    fn enter_dom_stop(&mut self, out: &mut Vec<String>) {
+        // charge_stop.cpp:103-123, 165-185: enter State:O when RFIDInhibitUnlock is active
+        self.close_dom_session(out);
+        if self.rfid_e && self.rfid_a != 1 && self.rfid_inhibit_unlock {
+            self.sb = true;
+            self.state = 'O';
+            out.push("State:O".to_string());
+        } else {
+            self.state = 'P';
+            out.push("State:P".to_string());
+        }
+    }
+
     pub fn enter_w_deceleration(&mut self, target: char, out: &mut Vec<String>) {
         self.physics.cp_pwm_ocr = 255;
+        self.w_from_state = self.state;
         self.w_started_ms = Some(self.now_ms);
         self.w_target_state = target;
         self.state = 'W';
@@ -1251,20 +1483,10 @@ impl BoardState {
             self.w_started_ms = None;
 
             let target = self.w_target_state;
+            let from = self.w_from_state;
             self.state = target;
             if target == 'M' {
-                self.close_t2s_session(out);
-                if self.physics.lock_jammed {
-                    self.error_code = "0002".to_string();
-                    self.state = 'R';
-                    self.fault_latched = true;
-                    self.fault_time_ms = self.now_ms;
-                    out.push("E:0002".to_string());
-                    out.push("State:R".to_string());
-                    return;
-                }
-                self.physics.t2s_locked = false;
-                out.push("State:M".to_string());
+                self.enter_t2s_stop(out);
             } else if target == 'A' {
                 self.close_t2s_session(out);
                 if self.physics.lock_jammed {
@@ -1284,6 +1506,10 @@ impl BoardState {
                 self.physics.t2s_locked = false;
                 out.push("State:Y".to_string());
             } else {
+                // charge_states.cpp:898-904: State:D -> State:W -> State:B emits SBF:1 before State:B
+                if target == 'B' && from == 'D' {
+                    out.push("SBF:1".to_string());
+                }
                 out.push(format!("State:{}", target));
             }
         }
@@ -1324,6 +1550,29 @@ impl BoardState {
             self.fcs = true;
             out.push("FCS:1".to_string());
         }
+        // 30s CP wakeup cycle in State:I (charge_states.cpp:353)
+        if self.physics.cp_level == CpLevel::V9
+            && !self.cp_wakeup_done
+            && self.now_ms.saturating_sub(self.setpoint_time_ms) >= 30_000
+        {
+            self.cp_wakeup_done = true;
+            out.extend(self.recompute_setpoint(true));
+        }
+        // charge_states.cpp:300-310: fallback to domestic socket when EV is suspended in State:I
+        if !self.rfid_e
+            && self.config.has_schuko
+            && self.physics.dom_plug_present
+            && self.dom_2pc
+            && self.t2s_charge_auth
+        {
+            if !self.dom_session_active {
+                self.dom_charge_start_ms = self.now_ms;
+                self.dom_session_active = true;
+            }
+            self.physics.cp_pwm_ocr = 255;
+            self.state = 'F';
+            out.push("State:F".to_string());
+        }
     }
 
     fn step_state_j(&mut self, out: &mut Vec<String>) {
@@ -1340,8 +1589,18 @@ impl BoardState {
             return;
         }
         if !self.sb || !self.t2c {
-            self.state = 'M';
-            out.push("State:M".to_string());
+            self.enter_t2s_stop(out);
+            return;
+        }
+        // charge_states.cpp:153-162: fallback to domestic socket when T2S is paused in State:J
+        if !self.rfid_e && self.config.has_schuko && self.physics.dom_plug_present {
+            if !self.dom_session_active {
+                self.dom_charge_start_ms = self.now_ms;
+                self.dom_session_active = true;
+            }
+            self.physics.cp_pwm_ocr = 255;
+            self.state = 'F';
+            out.push("State:F".to_string());
             return;
         }
         if self.is_charge_allowed_t2s() {
@@ -1351,19 +1610,37 @@ impl BoardState {
         }
     }
 
+    fn preempt_dom_for_t2s(&mut self, out: &mut Vec<String>) {
+        // state_f_handler.cpp:213-229: keep DOM session active while 2P+T remains plugged;
+        // check lock_jammed -> E:0001 + State:R.
+        self.physics.contactor2_closed = false;
+        self.physics.measured_currents = [0.0; 3];
+        self.selftest_f_started_ms = None;
+        if self.physics.lock_jammed {
+            self.error_code = "0001".to_string();
+            self.state = 'R';
+            self.fault_latched = true;
+            self.fault_time_ms = self.now_ms;
+            out.push("E:0001".to_string());
+            out.push("State:R".to_string());
+            return;
+        }
+        self.physics.t2s_locked = true;
+        self.physics.cp_pwm_ocr = 255;
+        self.cc_ca = self.physics.cable_pp_amps;
+        self.eeprom.session_count += 1;
+        self.t2s_session_active = true;
+        self.t2s_charge_start_ms = self.now_ms;
+        self.deferred_ref_ms = self.now_ms;
+        self.recompute_setpoint(false);
+        self.state = 'B';
+        out.push("State:B".to_string());
+    }
+
     fn step_state_f(&mut self, out: &mut Vec<String>) {
         // Type 2 preemption over domestic socket
         if self.physics.ev_plugged && self.t2c {
-            self.dom_charge_cumul_ms += self.now_ms.saturating_sub(self.dom_charge_start_ms);
-            self.close_dom_session(out);
-            self.physics.t2s_locked = true;
-            self.cc_ca = self.physics.cable_pp_amps;
-            self.eeprom.session_count += 1;
-            self.t2s_session_active = true;
-            self.t2s_charge_start_ms = self.now_ms;
-            self.recompute_setpoint(false);
-            self.state = 'B';
-            out.push("State:B".to_string());
+            self.preempt_dom_for_t2s(out);
             return;
         }
 
@@ -1378,12 +1655,18 @@ impl BoardState {
         }
 
         if !self.sb || !self.dom_2pc {
-            self.state = 'P';
-            out.push("State:P".to_string());
+            self.enter_dom_stop(out);
             return;
         }
 
         if self.is_charge_allowed_dom() {
+            if self.config.hw_has_rcd_6ma_sensor() {
+                let started = *self.selftest_f_started_ms.get_or_insert(self.now_ms);
+                if self.now_ms.saturating_sub(started) < 2400 {
+                    return;
+                }
+            }
+            self.selftest_f_started_ms = None;
             if self.physics.contactor2_stuck {
                 self.error_code = "0006".to_string();
                 self.state = 'R';
@@ -1406,24 +1689,16 @@ impl BoardState {
             };
             self.state = next_st;
             out.push(format!("State:{}", next_st));
+        } else {
+            self.selftest_f_started_ms = None;
         }
     }
 
     fn step_state_g_h(&mut self, out: &mut Vec<String>) {
         // Type 2 preemption cuts domestic charge immediately
         if self.physics.ev_plugged && self.t2c {
-            self.physics.contactor2_closed = false;
-            self.physics.measured_currents = [0.0; 3];
             self.dom_charge_cumul_ms += self.now_ms.saturating_sub(self.dom_charge_start_ms);
-            self.close_dom_session(out);
-            self.physics.t2s_locked = true;
-            self.cc_ca = self.physics.cable_pp_amps;
-            self.eeprom.session_count += 1;
-            self.t2s_session_active = true;
-            self.t2s_charge_start_ms = self.now_ms;
-            self.recompute_setpoint(false);
-            self.state = 'B';
-            out.push("State:B".to_string());
+            self.preempt_dom_for_t2s(out);
             return;
         }
 
@@ -1443,8 +1718,7 @@ impl BoardState {
                 self.sb = false;
                 out.push("State:A".to_string());
             } else if !self.sb || !self.dom_2pc {
-                self.state = 'P';
-                out.push("State:P".to_string());
+                self.enter_dom_stop(out);
             } else {
                 self.state = 'F';
                 out.push("State:F".to_string());
