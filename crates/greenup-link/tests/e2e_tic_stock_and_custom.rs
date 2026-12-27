@@ -559,7 +559,7 @@ async fn test_e2e_stock_tic_low_capacity_shedding_and_fm2_disable_during_hc() {
     .await;
 
     // Must shed cleanly to State B with NO fault (E:0000) instead of crashing into E:0010
-    rig.wait_connector_state(1, "B", Duration::from_secs(10))
+    rig.wait_connector_state(1, "B", Duration::from_secs(15))
         .await;
     let shed_snap = rig.snapshot();
     assert_eq!(shed_snap.connectors[0].status.raw_code, "B");

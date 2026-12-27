@@ -194,6 +194,7 @@ impl HardwarePhysics {
         is_dom_charge: bool,
         phases: u8,
         pwm_advertised_amps: f32,
+        decelerating: bool,
     ) {
         if (!is_t2s_charge && !is_dom_charge)
             || (!self.contactor1_closed && !self.contactor2_closed)
@@ -202,8 +203,11 @@ impl HardwarePhysics {
             return;
         }
 
-        let targets =
-            self.compute_target_currents(is_t2s_charge, is_dom_charge, phases, pwm_advertised_amps);
+        let targets = if decelerating {
+            [0.0, 0.0, 0.0]
+        } else {
+            self.compute_target_currents(is_t2s_charge, is_dom_charge, phases, pwm_advertised_amps)
+        };
 
         for i in 0..3 {
             let target = targets[i];

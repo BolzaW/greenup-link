@@ -157,7 +157,15 @@ impl AtmegaEngine {
     }
 
     /// Event: Vehicle cable plugged with explicit PP cable rating (13, 20, 32, 63 A).
+    /// Matches `proximity_pilot.cpp:54-100`: any other resistance keeps `EVPlugged = 0`.
     pub fn event_plug_with_cable(&mut self, pp_amps: u8) -> Vec<String> {
+        if !matches!(pp_amps, 13 | 20 | 32 | 63) {
+            self.board.physics.ev_plugged = false;
+            self.board.physics.cable_pp_amps = 0;
+            let frames = self.board.advance_ms(0);
+            self.sync_snapshot();
+            return frames;
+        }
         self.board.physics.ev_plugged = true;
         self.board.physics.cable_pp_amps = pp_amps;
         if self.board.physics.cp_level == CpLevel::V12 {
@@ -264,6 +272,23 @@ impl AtmegaEngine {
     /// Event: Update simulated Linky TIC grid feed.
     pub fn set_tic_grid(&mut self, grid: TicGridInput) {
         self.board.tic.grid = grid;
+    }
+
+    /// Event: Short press on the physical front button (toggles `SB`, emits `SBF:1/0`).
+    pub fn event_button_short(&mut self) -> Vec<String> {
+        self.board.sb = !self.board.sb;
+        let mut frames = vec![format!("SBF:{}", if self.board.sb { 1 } else { 0 })];
+        frames.extend(self.board.advance_ms(0));
+        self.sync_snapshot();
+        frames
+    }
+
+    /// Event: Long press on the physical front button (toggles `AuxRelay` / derogation).
+    pub fn event_button_long(&mut self) -> Vec<String> {
+        self.board.aux_relay = !self.board.aux_relay;
+        let frames = self.board.advance_ms(0);
+        self.sync_snapshot();
+        frames
     }
 
     /// Event: Hardware fault injection (`0001`..`0015`).
