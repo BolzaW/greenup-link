@@ -319,7 +319,7 @@ impl TicRuntimeState {
         is_single_phase_or_detected: bool,
         aux_relay: bool,
     ) {
-        if !matches!(state, 'B'..='J') {
+        if !matches!(state, 'B'..='J' | 'W') {
             self.reset_t2s_shed_state();
             return;
         }
