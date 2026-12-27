@@ -53,6 +53,9 @@ pub struct TicGridInput {
     pub irms1: u16,
     /// Standard mode `SINSTS1..3` (VA) or `SINSTS` (VA on mono).
     pub sinsts: [u16; 3],
+    /// Optional override specifying whether the Linky meter itself is three-phase
+    /// (`None` infers from non-zero L2/L3 currents/powers, independent of board phases).
+    pub three_phase_meter: Option<bool>,
     /// Whether the meter reports Off-Peak (`HC` / `CREUSE`).
     pub is_hc: bool,
     // --- Extended domotic fields for Custom FW `TICInfo?` ---
@@ -84,6 +87,7 @@ impl Default for TicGridInput {
             irms: [5, 0, 0],
             irms1: 5,
             sinsts: [1150, 0, 0],
+            three_phase_meter: None,
             is_hc: true,
             sinsti: None,
             east: None,
@@ -116,6 +120,10 @@ pub struct TicRuntimeState {
     pub cc_tic: u8,
     pub tic_is_hc: bool,
     pub overload_125pct: bool,
+    pub t2s_shed_active: bool,
+    pub t2s_shed_resume_pending: bool,
+    pub t2s_shed_resume_running: bool,
+    pub t2s_shed_resume_start_ms: Option<u64>,
     pub dom_shed_active: bool,
     pub dom_shed_resume_at_ms: Option<u64>,
     pub dom_hold_samples: [f32; 5],
@@ -138,6 +146,10 @@ impl TicRuntimeState {
             cc_tic: initial_ccs,
             tic_is_hc: true,
             overload_125pct: false,
+            t2s_shed_active: false,
+            t2s_shed_resume_pending: false,
+            t2s_shed_resume_running: false,
+            t2s_shed_resume_start_ms: None,
             dom_shed_active: false,
             dom_shed_resume_at_ms: None,
             dom_hold_samples: [0.0; 5],
@@ -286,6 +298,98 @@ impl TicRuntimeState {
         }
     }
 
+    /// Resets the T2S dynamic load-shedding latch and 10-minute recovery timer.
+    pub fn reset_t2s_shed_state(&mut self) {
+        self.t2s_shed_active = false;
+        self.t2s_shed_resume_pending = false;
+        self.t2s_shed_resume_running = false;
+        self.t2s_shed_resume_start_ms = None;
+    }
+
+    /// Mirrors `ticShedDomesticSocket(threshold)` (`tic_load_shedding.cpp:67-127, 205-235`),
+    /// which governs **T2S** states `'B'`, `'C'`, `'D'`, `'E'`, `'I'`, `'J'` (`DOMChargeAuth`).
+    ///
+    /// Threshold is `8 A` on single-phase (or when `SinglePhaseDetected == 1`),
+    /// and `13 A` on active three-phase T2S charging.
+    /// After shedding, recovery in `'B'`/`'J'` requires `CCTIC >= threshold` for `600_000 ms` (10 min).
+    pub fn update_t2s_shedding(
+        &mut self,
+        now_ms: u64,
+        state: char,
+        is_single_phase_or_detected: bool,
+        aux_relay: bool,
+    ) {
+        if !matches!(state, 'B'..='J') {
+            self.reset_t2s_shed_state();
+            return;
+        }
+        if !self.enabled || self.test_mode {
+            return;
+        }
+        if matches!(
+            self.tic_op_mode,
+            TicOperatingMode::Disabled
+                | TicOperatingMode::HcHpOnly
+                | TicOperatingMode::TelemetryOnly
+        ) {
+            self.reset_t2s_shed_state();
+            return;
+        }
+
+        let threshold: u8 = if is_single_phase_or_detected { 8 } else { 13 };
+        let allowed_by_tariff = self.tic_is_hc || aux_relay;
+
+        if (state == 'B' || state == 'J')
+            && self.cc_tic >= threshold
+            && !self.overload_125pct
+            && !self.t2s_shed_resume_pending
+            && !self.t2s_shed_resume_running
+            && allowed_by_tariff
+        {
+            self.t2s_shed_active = false;
+        } else if matches!(state, 'C' | 'D' | 'E' | 'I')
+            && !self.overload_125pct
+            && !self.t2s_shed_resume_pending
+            && !self.t2s_shed_resume_running
+            && allowed_by_tariff
+        {
+            if self.cc_tic < threshold {
+                self.t2s_shed_active = true;
+                self.t2s_shed_resume_pending = true;
+            }
+        } else if self.overload_125pct {
+            self.t2s_shed_active = true;
+            self.t2s_shed_resume_pending = true;
+        } else if !allowed_by_tariff {
+            self.t2s_shed_active = true;
+        }
+
+        if (state == 'B' || state == 'J')
+            && self.cc_tic >= threshold
+            && self.t2s_shed_resume_pending
+        {
+            self.t2s_shed_resume_start_ms = Some(now_ms);
+            self.t2s_shed_resume_pending = false;
+            self.t2s_shed_resume_running = true;
+        }
+
+        if (state == 'B' || state == 'J')
+            && self.cc_tic >= threshold
+            && self.t2s_shed_resume_running
+        {
+            if let Some(start) = self.t2s_shed_resume_start_ms {
+                if now_ms.saturating_sub(start) >= 600_000 {
+                    self.t2s_shed_resume_pending = false;
+                    self.t2s_shed_resume_running = false;
+                    self.t2s_shed_resume_start_ms = None;
+                    if allowed_by_tariff && !self.overload_125pct {
+                        self.t2s_shed_active = false;
+                    }
+                }
+            }
+        }
+    }
+
     /// Applies `TICMode:<0..4>` effects for Custom FW `V00.11.91`.
     pub fn set_custom_mode(&mut self, mode: TicOperatingMode) {
         self.tic_op_mode = mode;
@@ -301,6 +405,7 @@ impl TicRuntimeState {
             self.cc_tic = 63;
             self.overload_125pct = false;
             self.overload_start_ms = None;
+            self.reset_t2s_shed_state();
         }
         if matches!(
             mode,
@@ -438,6 +543,7 @@ impl TicRuntimeState {
             self.cc_tic = 63;
             self.overload_start_ms = None;
             self.overload_125pct = false;
+            self.reset_t2s_shed_state();
         }
 
         if in_dom_charge && want_shed {
@@ -462,7 +568,9 @@ impl TicRuntimeState {
     }
 
     /// Formats `TICInfo:...` response for Custom FW `V00.11.91`.
-    pub fn format_tic_info(&self, is_mono: bool) -> String {
+    /// Per `custom_commands.cpp:527-567`, emitted phase registers depend on what
+    /// the Linky meter sent, NOT on whether the charging station itself is mono or 3-phase.
+    pub fn format_tic_info(&self, _is_mono: bool) -> String {
         if !self.frame_seen
             || self.tic_op_mode == TicOperatingMode::Disabled
             || self.grid.feed_mode == TicFeedMode::Absent
@@ -473,9 +581,15 @@ impl TicRuntimeState {
         let mut out = String::from("TICInfo:");
         match self.grid.feed_mode {
             TicFeedMode::Standard9600 => {
+                let meter_is_tri = self.grid.three_phase_meter.unwrap_or(
+                    self.grid.sinsts[1] > 0
+                        || self.grid.sinsts[2] > 0
+                        || self.grid.irms[1] > 0
+                        || self.grid.irms[2] > 0,
+                );
                 out.push_str("STANDARD");
                 out.push_str(&format!(";URMS1:{}", self.grid.urms[0]));
-                if !is_mono {
+                if meter_is_tri {
                     out.push_str(&format!(
                         ";URMS2:{};URMS3:{}",
                         self.grid.urms[1], self.grid.urms[2]
@@ -487,20 +601,20 @@ impl TicRuntimeState {
                     self.grid.irms1
                 };
                 out.push_str(&format!(";IRMS1:{}", irms1));
-                if !is_mono {
+                if meter_is_tri {
                     out.push_str(&format!(
                         ";IRMS2:{};IRMS3:{}",
                         self.grid.irms[1], self.grid.irms[2]
                     ));
                 }
                 out.push_str(&format!(";PREF:{}", self.grid.pref_kva));
-                if is_mono {
-                    out.push_str(&format!(";SINSTS:{}", self.grid.sinsts[0]));
-                } else {
+                if meter_is_tri {
                     out.push_str(&format!(
                         ";SINSTS1:{};SINSTS2:{};SINSTS3:{}",
                         self.grid.sinsts[0], self.grid.sinsts[1], self.grid.sinsts[2]
                     ));
+                } else {
+                    out.push_str(&format!(";SINSTS:{}", self.grid.sinsts[0]));
                 }
                 if let Some(v) = self.grid.sinsti {
                     out.push_str(&format!(";SINSTI:{}", v));
@@ -531,9 +645,13 @@ impl TicRuntimeState {
                 out.push_str(&format!(";LTARF:{}", ltarf));
             }
             TicFeedMode::Historic1200 => {
+                let meter_is_tri = self
+                    .grid
+                    .three_phase_meter
+                    .unwrap_or(self.grid.iinst[1] > 0 || self.grid.iinst[2] > 0);
                 out.push_str("HISTORIQUE");
                 out.push_str(&format!(";IINST:{}", self.grid.iinst[0]));
-                if !is_mono {
+                if meter_is_tri {
                     out.push_str(&format!(
                         ";IINST2:{};IINST3:{}",
                         self.grid.iinst[1], self.grid.iinst[2]

@@ -5,7 +5,7 @@ use crate::tic::TicOperatingMode;
 
 /// Processes a single ASCII command line received on `Serial1` (`V01.19.02` protocol).
 pub fn handle_serial_command(st: &mut BoardState, raw_cmd: &str) -> Vec<String> {
-    let cmd = raw_cmd.trim_end_matches(&['\r', '\n'][..]);
+    let cmd = raw_cmd.trim_end_matches('\r');
     if cmd.is_empty() {
         return vec![];
     }
@@ -255,7 +255,7 @@ fn handle_query(st: &mut BoardState, q: &str) -> Vec<String> {
             }
             vec![st.tic.format_tic_info(st.config.phases == 1)]
         }
-        _ => vec![format!("Default:{}", q)],
+        _ => vec![format!("Default:{}?", q)],
     }
 }
 
