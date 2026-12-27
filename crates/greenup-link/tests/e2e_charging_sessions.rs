@@ -316,3 +316,43 @@ async fn test_e2e_lifetime_energy_backfill_on_startup_without_json() {
     assert!((m1["lifetime_energy_kwh"].as_f64().unwrap() - 40.75).abs() < 0.001);
     assert!((m2["lifetime_energy_kwh"].as_f64().unwrap() - 11.20).abs() < 0.001);
 }
+
+#[tokio::test]
+async fn test_e2e_local_stop_state_m_and_resume_via_state_a() {
+    // M3: Local stop (State:M) sets session_stopped=true; resuming goes M -> A -> B -> C -> E
+    // cleanly without leaving stale stopped flags.
+    let mut rig = TestRig::start(TestRigOptions::stock("058001")).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    rig.trigger_p1(UserEvent::Plug).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
+    rig.trigger_p1(UserEvent::Charge).await;
+    rig.wait_connector_charging(1, Duration::from_secs(9)).await;
+
+    // Short press on front button -> decelerates through W -> State:M (session_stopped)
+    rig.trigger_p1(UserEvent::ButtonShort).await;
+    let stopped_snap = rig
+        .wait_snapshot(Duration::from_secs(10), "State:M local stop", |s| {
+            s.connectors[0].status.raw_code == "M"
+        })
+        .await;
+    assert!(stopped_snap.connectors[0].status.session_stopped);
+    assert!(!stopped_snap.connectors[0].status.charging);
+
+    // Short press again -> resumes via State:A -> State:B -> State:C -> State:E
+    rig.trigger_p1(UserEvent::ButtonShort).await;
+    let resumed_snap = rig
+        .wait_snapshot(
+            Duration::from_secs(11),
+            "Resumed charging after State:M",
+            |s| s.connectors[0].status.charging && !s.connectors[0].status.session_stopped,
+        )
+        .await;
+    assert_eq!(resumed_snap.connectors[0].status.raw_code, "E");
+
+    rig.trigger_p1(UserEvent::Unplug).await;
+    rig.wait_connector_state(1, "A", Duration::from_secs(4))
+        .await;
+    rig.shutdown();
+}
