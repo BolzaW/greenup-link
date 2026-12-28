@@ -301,6 +301,11 @@ pub async fn execute_charge_action(
             if raw_atmega.dec.is_some_and(|d| d > 0) {
                 cmds.push(Command::SetDeferredStartDelay(0));
             }
+            if raw_atmega.rfide == Some(true)
+                || matches!(raw_atmega.state.as_deref(), Some("K") | Some("O"))
+            {
+                cmds.push(Command::SetRfidEnabled(false));
+            }
 
             // Preserve CC setpoint if FM:1 had to be issued (since FM:1 resets CC to CCS internally)
             if exited_special_fm {

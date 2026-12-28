@@ -426,6 +426,72 @@ async fn test_standalone_action_conditional_reset() {
     assert_eq!(outcome, ChargeActionOutcome::Executed);
     assert_eq!(rx.recv().await.unwrap(), Command::SetSleep(false));
     assert!(rx.try_recv().is_err());
+
+    // 4. RFID active or trapped in State:K -> sends RFIDENOK
+    state.driver.update_raw(|raw| {
+        raw.state = Some("K".to_string());
+        raw.rfide = Some(true);
+    });
+    state.sync_from_driver();
+    while rx.try_recv().is_ok() {}
+    let outcome = execute_charge_action(&state, ChargeAction::Standalone, "TEST").await;
+    assert_eq!(outcome, ChargeActionOutcome::Executed);
+    assert_eq!(rx.recv().await.unwrap(), Command::SetRfidEnabled(false));
+    assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn test_rfid_auto_disable_enforcement_and_guards() {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    let state = AppState::new_with_side(1, tx);
+    state.driver.update_usb(|u| {
+        u.status = SerialStatus::UsbConnected;
+        u.init_completed = true;
+    });
+
+    // 1. RFIDE:0 in State:A -> no RFIDENOK sent
+    state.driver.update_raw(|raw| {
+        raw.state = Some("A".to_string());
+        raw.fm = Some("1".to_string());
+        raw.cc_el = Some(32);
+        raw.cau = Some(true);
+        raw.rfide = Some(false);
+    });
+    state.sync_from_driver();
+    assert!(rx.try_recv().is_err());
+
+    // 2. RFIDE:1 with force_fm1 = true -> automatically sends RFIDENOK
+    state.driver.update_raw(|raw| {
+        raw.rfide = Some(true);
+    });
+    state.sync_from_driver();
+    assert_eq!(rx.recv().await.unwrap(), Command::SetRfidEnabled(false));
+    assert!(rx.try_recv().is_err());
+
+    // 3. RFIDE:0 clears cooldown; force_fm1 = false inhibits automatic RFIDENOK
+    state.driver.update_raw(|raw| {
+        raw.rfide = Some(false);
+    });
+    state.sync_from_driver();
+    state.set_force_fm1(false);
+    state.driver.update_raw(|raw| {
+        raw.rfide = Some(true);
+        raw.state = Some("K".to_string());
+    });
+    state.sync_from_driver();
+    assert!(
+        rx.try_recv().is_err(),
+        "force_fm1 = false must not auto-send RFIDENOK"
+    );
+
+    // 4. Re-enabling force_fm1 in State:K triggers RFIDENOK even if rfide was unknown
+    state.set_force_fm1(true);
+    state.driver.update_raw(|raw| {
+        raw.rfide = None;
+        raw.state = Some("K".to_string());
+    });
+    state.sync_from_driver();
+    assert_eq!(rx.recv().await.unwrap(), Command::SetRfidEnabled(false));
 }
 
 #[tokio::test]

@@ -24,6 +24,7 @@ pub(super) struct SyncCursor {
     auto_tic_triggered: bool,
     last_cc_el_reset_attempt: Option<std::time::Instant>,
     last_fm_reset_attempt: Option<std::time::Instant>,
+    last_rfid_reset_attempt: Option<std::time::Instant>,
     last_lifetime_energy_persisted_wh: f64,
     last_lifetime_energy_persisted_at: Option<std::time::Instant>,
 }
@@ -697,6 +698,43 @@ impl AppState {
                         {
                             let _ = self.serial_tx.try_send(cmd);
                         }
+                    }
+                }
+            }
+
+            // Ensure RFID badge gating stays disabled (`RFIDE:0`) when `force_fm1` is enabled:
+            // On stock Legrand firmware, booting from OCPP (`FM:6`) arms `RFIDE=1` in RAM and
+            // switching back to `FM:1` does NOT clear it, leaving the board trapped in badge-wait
+            // states (`State:K` / `State:O`). `RFIDENOK` is RAM-only (zero EEPROM wear) and
+            // clears `RFIDInhibitUnlock`, releasing any cable held in `State:K` / `State:O`.
+            let rfid_trapped_state = matches!(raw.state.as_deref(), Some("K") | Some("O"));
+            if raw.rfide == Some(false) && !rfid_trapped_state {
+                cursor.last_rfid_reset_attempt = None;
+            } else if self.force_fm1()
+                && !usb.sniffer_mode
+                && usb.status == SerialStatus::UsbConnected
+                && usb.init_completed
+                && (raw.rfide == Some(true) || rfid_trapped_state)
+            {
+                let should_retry = cursor
+                    .last_rfid_reset_attempt
+                    .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5));
+                if should_retry {
+                    logger::warn(
+                        "SERIAL",
+                        &format!(
+                            "Side {}: RFID gating active (RFIDE={:?}, State={}) -> enforcing RFIDENOK",
+                            side,
+                            raw.rfide,
+                            raw.state.as_deref().unwrap_or("?")
+                        ),
+                    );
+                    if self
+                        .serial_tx
+                        .try_send(Command::SetRfidEnabled(false))
+                        .is_ok()
+                    {
+                        cursor.last_rfid_reset_attempt = Some(std::time::Instant::now());
                     }
                 }
             }

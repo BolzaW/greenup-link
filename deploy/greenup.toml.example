@@ -99,9 +99,10 @@ local_override_disable_lock_secs = 30
 check_updates = true
 
 # Automatically enforce functioning mode FM:1 when the board reports an unsupported mode
-# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging.
-# - true  : (Default) Automatically resets FM:4/5/6 back to FM:1 (preserving CC setpoint).
-# - false : Disables automatic FM:1 enforcement (for debugging).
+# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging, and disable RFID badge gating
+# (`RFIDENOK`, RAM-only) if `RFIDE:1` or a badge-wait state (`State:K`/`O`) is detected.
+# - true  : (Default) Automatically resets FM:4/5/6 -> FM:1 (preserving CC) and clears RFIDE:1 -> RFIDE:0.
+# - false : Disables automatic FM:1 / RFIDENOK enforcement (for low-level debugging).
 force_fm1 = true
 
 # --- Custom Firmware Options (requires custom_firmware = true + V00.X.X) ---
