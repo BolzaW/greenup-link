@@ -159,3 +159,99 @@ async fn test_e2e_mqtt_discovery_telemetry_inbound_commands_and_reconnect() {
     rig.trigger_p1(UserEvent::Unplug).await;
     rig.shutdown();
 }
+
+#[tokio::test]
+async fn test_e2e_mqtt_ha_v00_11_92_lifetime_sessions_and_tic_availability_purge() {
+    use greenup_simulator::tic::{TicFeedMode, TicGridInput};
+
+    let mut opts = TestRigOptions::custom_v00_11_92("058001");
+    opts.initial_eeprom_sessions = 42;
+    opts.initial_eeprom_energy_wh = 120_000;
+    opts.auto_pull_tic = true;
+    opts.tic_pull_interval_secs = 2;
+    opts.enable_mqtt = true;
+    opts.mqtt_base_topic = "greenup_v92".to_string();
+    opts.mqtt_ha_discovery = true;
+
+    let mut rig = TestRig::start(opts).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+    let broker = rig.mqtt_broker.as_ref().unwrap().clone();
+
+    // 1. Lifetime sessions published over MQTT and discovered in Home Assistant
+    let sess_pub = broker
+        .wait_for_publish(Duration::from_secs(8), |m| {
+            m.topic == "greenup_v92/connector/1/meter/lifetime_sessions" && m.payload == "42"
+        })
+        .await;
+    assert_eq!(sess_pub.payload, "42");
+
+    let ha_sess = broker
+        .wait_for_publish(Duration::from_secs(8), |m| {
+            m.topic.starts_with("homeassistant/sensor/greenup_")
+                && m.topic.ends_with("/point_1_lifetime_sessions/config")
+        })
+        .await;
+    let ha_sess_json: serde_json::Value = serde_json::from_str(&ha_sess.payload).unwrap();
+    assert_eq!(
+        ha_sess_json["state_topic"],
+        "greenup_v92/connector/1/meter/lifetime_sessions"
+    );
+
+    // 2. Inject TIC feed -> MQTT publishes TIC fields & HA sensor with dual availability
+    rig.trigger_p1(UserEvent::TicGrid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        is_hc: true,
+        pref_kva: 9,
+        urms: [231, 230, 230],
+        irms: [6, 0, 0],
+        irms1: 6,
+        sinsts: [1386, 0, 0],
+        ..Default::default()
+    }))
+    .await;
+
+    let urms_pub = broker
+        .wait_for_publish(Duration::from_secs(8), |m| {
+            m.topic == "greenup_v92/connector/1/grid/tic/urms1" && m.payload == "231"
+        })
+        .await;
+    assert_eq!(urms_pub.payload, "231");
+
+    let ha_tic = broker
+        .wait_for_publish(Duration::from_secs(8), |m| {
+            m.topic.starts_with("homeassistant/sensor/greenup_")
+                && m.topic.ends_with("/point_1_tic_urms1/config")
+        })
+        .await;
+    let ha_tic_json: serde_json::Value = serde_json::from_str(&ha_tic.payload).unwrap();
+    assert_eq!(ha_tic_json["availability_mode"], "all");
+    let avail = ha_tic_json["availability"].as_array().unwrap();
+    assert_eq!(avail.len(), 2);
+    assert_eq!(avail[0]["topic"], "greenup_v92/availability");
+    assert_eq!(
+        avail[1]["topic"],
+        "greenup_v92/connector/1/grid/tic_connected"
+    );
+
+    // 3. Disable TIC (TICMode:0 -> TICInfo:AUCUN) -> retained TIC field topic is purged with ""
+    let res = rig
+        .http_post_json("/api/tic/mode", r#"{"mode":"disabled"}"#, &[])
+        .await;
+    assert_eq!(res.status, 200);
+
+    let purged = broker
+        .wait_for_publish(Duration::from_secs(8), |m| {
+            m.topic == "greenup_v92/connector/1/grid/tic/urms1" && m.payload.is_empty()
+        })
+        .await;
+    assert!(purged.payload.is_empty());
+
+    let tic_disc = broker
+        .wait_for_publish(Duration::from_secs(6), |m| {
+            m.topic == "greenup_v92/connector/1/grid/tic_connected" && m.payload == "false"
+        })
+        .await;
+    assert_eq!(tic_disc.payload, "false");
+
+    rig.shutdown();
+}

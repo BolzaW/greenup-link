@@ -117,6 +117,9 @@ pub struct TicRuntimeState {
     /// `0` = not detected / Historic 1200, `1` = Standard 9600.
     pub detected_standard_baud: bool,
     pub frame_seen: bool,
+    /// `V00.11.92+` isolated SRAM freshness flag (`S_TIC_DATA_VALID` @ `0x13FE`),
+    /// cleared after 30 s without a valid TIC group while preserving `frame_seen`.
+    pub data_valid: bool,
     pub cc_tic: u8,
     pub tic_is_hc: bool,
     pub overload_125pct: bool,
@@ -143,6 +146,7 @@ impl TicRuntimeState {
             baud_detect_pending: has_tic,
             detected_standard_baud: false,
             frame_seen: false,
+            data_valid: false,
             cc_tic: initial_ccs,
             tic_is_hc: true,
             overload_125pct: false,
@@ -411,11 +415,12 @@ impl TicRuntimeState {
         }
     }
 
-    /// Applies `TICMode:<0..4>` effects for Custom FW `V00.11.91`.
+    /// Applies `TICMode:<0..4>` effects for Custom FW `V00.11.91` / `V00.11.92`.
     pub fn set_custom_mode(&mut self, mode: TicOperatingMode) {
         self.tic_op_mode = mode;
         if mode == TicOperatingMode::Disabled {
             self.frame_seen = false;
+            self.data_valid = false;
         }
         if matches!(
             mode,
@@ -435,6 +440,19 @@ impl TicRuntimeState {
                 | TicOperatingMode::TelemetryOnly
         ) {
             self.tic_is_hc = true;
+        }
+    }
+
+    /// `V00.11.92+`: expires cached TIC SRAM telemetry after `30,000 ms` without a valid TIC group,
+    /// preserving `frame_seen` so native front-panel red-LED behavior is untouched.
+    pub fn check_signal_loss_timeout(&mut self, now_ms: u64) {
+        if !self.frame_seen {
+            self.data_valid = false;
+            return;
+        }
+        if self.data_valid && now_ms.saturating_sub(self.last_frame_ms) >= 30_000 {
+            self.data_valid = false;
+            self.overload_start_ms = None;
         }
     }
 
@@ -460,6 +478,7 @@ impl TicRuntimeState {
         }
 
         self.frame_seen = true;
+        self.data_valid = true;
         self.last_frame_ms = now_ms;
         self.detected_standard_baud = self.grid.feed_mode == TicFeedMode::Standard9600;
 
@@ -507,7 +526,7 @@ impl TicRuntimeState {
                             let pref_p = (self.grid.pref_kva as i32 * 1000) / 3;
                             let mut dispo = 63i32;
                             for ph in 0..3 {
-                                let u = if self.grid.urms[ph] >= 180 {
+                                let u = if (180..=260).contains(&self.grid.urms[ph]) {
                                     self.grid.urms[ph] as i32
                                 } else {
                                     230
@@ -589,19 +608,34 @@ impl TicRuntimeState {
         }
     }
 
-    /// Formats `TICInfo:...` response for Custom FW `V00.11.91`.
-    /// Per `custom_commands.cpp:527-567`, emitted phase registers depend on what
+    /// Formats `TICInfo:...` response for Custom FW `V00.11.91` / `V00.11.92`.
+    /// Per `custom_commands.cpp`, emitted phase registers depend on what
     /// the Linky meter sent, NOT on whether the charging station itself is mono or 3-phase.
-    pub fn format_tic_info(&self, _is_mono: bool) -> String {
-        if !self.frame_seen
+    pub fn format_tic_info(&self, _is_mono: bool, use_data_valid: bool) -> String {
+        let active = if use_data_valid {
+            self.data_valid
+        } else {
+            self.frame_seen
+        };
+        if !active
             || self.tic_op_mode == TicOperatingMode::Disabled
-            || self.grid.feed_mode == TicFeedMode::Absent
+            || (self.grid.feed_mode == TicFeedMode::Absent && !self.data_valid)
         {
             return "TICInfo:AUCUN".to_string();
         }
 
         let mut out = String::from("TICInfo:");
-        match self.grid.feed_mode {
+        let effective_mode = match self.grid.feed_mode {
+            TicFeedMode::Absent => {
+                if self.detected_standard_baud {
+                    TicFeedMode::Standard9600
+                } else {
+                    TicFeedMode::Historic1200
+                }
+            }
+            other => other,
+        };
+        match effective_mode {
             TicFeedMode::Standard9600 => {
                 let meter_is_tri = self.grid.three_phase_meter.unwrap_or(
                     self.grid.sinsts[1] > 0

@@ -32,7 +32,7 @@ It communicates with the charging station's power board via an internal USB cabl
 - Native **MQTT client** with **Home Assistant MQTT Auto-Discovery**: instant plug-and-play integration with sensors, switches, current sliders, and Energy Dashboard without any manual YAML configuration (see [Home Assistant Integration Guide](docs/HOME_ASSISTANT_INTEGRATION.md) and [MQTT Guide](docs/GREENUP_LINK_MQTT.md)).
 - Full compatibility with **EVCC** via MQTT or HTTP REST for solar smart charging and dynamic load balancing (see [EVCC Integration Guide](docs/EVCC_INTEGRATION.md)).
 - **Raspberry Pi OverlayFS support** out of the box through configurable storage options (`max_sessions = 0`, `log_retention_days = 0`, `log_level = "WARN"`) that completely prevent disk writes and avoid RAM saturation on read-only systems.
-- **Optional custom firmware support** (`custom_firmware = true` + `V00.X.X` via `greenup-flash`): unlocks native Linky **TIC Standard** telemetry (`TICInfo?`, `TICMode:0..4`), a **6.0 A PWM floor**, and **0.1 A** current modulation while keeping stock Legrand compatibility 100% intact when disabled (see [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
+- **Optional custom firmware support** (`custom_firmware = true` + `V00.X.X` via `greenup-flash`): unlocks native Linky **TIC Standard** telemetry (`TICInfo?`, `TICMode:0..4`), a **6.0 A PWM floor**, **0.1 A** current modulation, and on **`V00.11.92+`** ATmega2560 EEPROM lifetime counters (`SessionCount?` / startup-only `TotalEnergy?` recovery) plus 30 s TIC signal-loss expiration — while keeping stock Legrand compatibility 100% intact when disabled (see [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
 
 > [!NOTE]
 > **Mobile Apps & Bluetooth Interface:**
@@ -347,7 +347,7 @@ Potential ideas and exploration tracks for future releases:
 - **[`greenup-flash`](https://github.com/BolzaW/greenup-flash)**: Safe backup, zero-proprietary-bytes patching, and flashing utility for the ATmega2560 power board. It is the **officially supported and recommended tool** by this project to flash custom firmware versions safely.
 
 > [!NOTE]
-> **About `greenup-flash` & Custom Firmware (`V00.X.X`):** `greenup-flash` is **entirely optional**. However, if you choose to flash a community-patched custom firmware (`V00.X.X`) to unlock **TIC Standard (9600 bps)**, **6.0 A PWM floor**, **`0.1 A` current setpoints**, **`TICMode`**, and **`TICInfo?`**, Green'Up Link natively supports it when `[station] custom_firmware = true` is enabled in `greenup.toml` (see [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
+> **About `greenup-flash` & Custom Firmware (`V00.X.X`):** `greenup-flash` is **entirely optional**. However, if you choose to flash a community-patched custom firmware (`V00.X.X`) to unlock **TIC Standard (9600 bps)**, **6.0 A PWM floor**, **`0.1 A` current setpoints**, **`TICMode`**, **`TICInfo?`**, and *(on `V00.11.92+`)* **ATmega EEPROM lifetime counters (`SessionCount?` / `TotalEnergy?`)** & **30 s TIC signal-loss expiration**, Green'Up Link natively supports it with version-aware capability gating when `[station] custom_firmware = true` is enabled in `greenup.toml` (see [Custom Firmware Serial Protocol](docs/CUSTOM_FIRMWARE_SERIAL_PROTOCOL.md)).
 
 ---
 

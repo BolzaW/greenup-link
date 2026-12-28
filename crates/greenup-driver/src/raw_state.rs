@@ -66,6 +66,10 @@ pub struct CustomRawState {
     pub tic_info_updates_count: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cc_f: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_energy_wh: Option<u32>,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -556,6 +560,16 @@ impl AtmegaRawState {
                     c.cc_f = Some(*amps);
                     true
                 }
+                CustomEvent::SessionCount(cnt) => {
+                    let c = self.custom.get_or_insert_with(CustomRawState::default);
+                    c.session_count = Some(*cnt);
+                    true
+                }
+                CustomEvent::TotalEnergyWh(wh) => {
+                    let c = self.custom.get_or_insert_with(CustomRawState::default);
+                    c.total_energy_wh = Some(*wh);
+                    true
+                }
                 CustomEvent::TicModeError => false,
             },
 
@@ -688,6 +702,8 @@ mod tests {
         assert!(raw.apply_event(&parse_line("TICMode:4")));
         assert!(raw.apply_event(&parse_line("TICInfo:STANDARD;URMS1:230;SINSTS:500")));
         assert!(raw.apply_event(&parse_line("CC:08.7")));
+        assert!(raw.apply_event(&parse_line("SessionCount:810")));
+        assert!(raw.apply_event(&parse_line("TotalEnergy:11746031")));
 
         assert_eq!(raw.cc, Some(9));
         let custom = raw
@@ -697,6 +713,8 @@ mod tests {
         assert_eq!(custom.about.as_deref(), Some("Custom FW patch V00.11.90"));
         assert_eq!(custom.tic_mode, Some(TicOperatingMode::TelemetryOnly));
         assert_eq!(custom.cc_f, Some(8.7));
+        assert_eq!(custom.session_count, Some(810));
+        assert_eq!(custom.total_energy_wh, Some(11746031));
         assert!(custom.tic_info.is_some());
 
         let json_val = serde_json::to_value(&raw).unwrap();

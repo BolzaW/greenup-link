@@ -10,13 +10,81 @@ use std::fmt;
 
 use crate::commands::{MAX_CURRENT_AMPS, MIN_CURRENT_AMPS};
 
+/// Capability bitflags for versioned custom ATmega2560 firmwares (`V00.X.X`).
+///
+/// Used both by [`CustomFirmwareSpec`] and by `greenup-driver`'s low-level
+/// hardware interlock so commands introduced in newer custom firmware versions
+/// (e.g. `SessionCount?` / `TotalEnergy?` in `V00.11.92`) are never transmitted
+/// to older custom boards (`V00.11.90` / `V00.11.91`) or stock boards (`V01.X.X`).
+pub mod caps {
+    /// `About?` firmware identification banner (`V00.11.90+`).
+    pub const BASE_ABOUT: u32 = 1 << 0;
+    /// 16-bit 1 kHz Timer3 Control Pilot PWM with 6.0 A floor mono & tri (`V00.11.90+`).
+    pub const PWM_16BIT_6A: u32 = 1 << 1;
+    /// Linky TIC operating modes (`TICMode?`, `TICMode:0..4`) and telemetry (`TICInfo?`) (`V00.11.90+`).
+    pub const TIC_CONTROL: u32 = 1 << 2;
+    /// 0.1 A fractional current setpoint (`CC:xx.y`) (`V00.11.90+`).
+    pub const FLOAT_CURRENT: u32 = 1 << 3;
+    /// Hardware SRAM heap isolation (`__malloc_heap_start = 0x1400`) (`V00.11.91+`).
+    pub const ISOLATED_SRAM_HEAP: u32 = 1 << 4;
+    /// Read-only EEPROM lifetime counters (`SessionCount?`, `TotalEnergy?`) (`V00.11.92+`).
+    pub const EEPROM_COUNTERS: u32 = 1 << 5;
+    /// Automatic 30 s Linky TIC signal-loss SRAM cache expiration (`TICInfo:AUCUN`) (`V00.11.92+`).
+    pub const TIC_LOSS_EXPIRY: u32 = 1 << 6;
+
+    /// Baseline capability mask for `V00.11.90`.
+    pub const V00_11_90: u32 = BASE_ABOUT | PWM_16BIT_6A | TIC_CONTROL | FLOAT_CURRENT;
+    /// Capability mask for `V00.11.91`.
+    pub const V00_11_91: u32 = V00_11_90 | ISOLATED_SRAM_HEAP;
+    /// Capability mask for `V00.11.92+`.
+    pub const V00_11_92: u32 = V00_11_91 | EEPROM_COUNTERS | TIC_LOSS_EXPIRY;
+}
+
+/// Parsed numeric version of a custom ATmega2560 firmware (`V00.<minor>.<patch>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CustomVersion {
+    pub minor: u8,
+    pub patch: u8,
+}
+
+impl CustomVersion {
+    pub const fn new(minor: u8, patch: u8) -> Self {
+        Self { minor, patch }
+    }
+
+    /// Parses a `V00.<minor>.<patch>` (or `v00.<minor>.<patch>`) version string.
+    /// Rejects official `V01.X.X` firmwares and malformed strings.
+    pub fn parse(version: &str) -> Option<Self> {
+        let trimmed = version.trim();
+        let rest = trimmed
+            .strip_prefix("V00.")
+            .or_else(|| trimmed.strip_prefix("v00."))?;
+        let (minor_str, patch_str) = rest.split_once('.')?;
+        if minor_str.is_empty()
+            || patch_str.is_empty()
+            || patch_str.contains('.')
+            || !minor_str.bytes().all(|b| b.is_ascii_digit())
+            || !patch_str.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let minor = minor_str.parse::<u8>().ok()?;
+        let patch = patch_str.parse::<u8>().ok()?;
+        Some(Self { minor, patch })
+    }
+}
+
 /// Capabilities detected for a recognized custom firmware version (`V00.X.X`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomFirmwareSpec {
     pub version: String,
+    pub parsed_version: CustomVersion,
     pub has_16bit_pwm_6a: bool,
     pub has_tic_control: bool,
     pub has_float_current: bool,
+    pub has_isolated_sram_heap: bool,
+    pub has_eeprom_counters: bool,
+    pub has_tic_loss_expiry: bool,
 }
 
 impl CustomFirmwareSpec {
@@ -24,18 +92,46 @@ impl CustomFirmwareSpec {
     /// Official firmwares use `V01.X.X` or higher and return `None`.
     pub fn from_version(version: &str) -> Option<Self> {
         let trimmed = version.trim();
-        let rest = trimmed
-            .strip_prefix("V00.")
-            .or_else(|| trimmed.strip_prefix("v00."))?;
-        if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_digit() || c == '.') {
-            return None;
-        }
+        let parsed = CustomVersion::parse(trimmed)?;
         Some(Self {
             version: trimmed.to_string(),
+            parsed_version: parsed,
             has_16bit_pwm_6a: true,
             has_tic_control: true,
             has_float_current: true,
+            has_isolated_sram_heap: parsed >= CustomVersion::new(11, 91),
+            has_eeprom_counters: parsed >= CustomVersion::new(11, 92),
+            has_tic_loss_expiry: parsed >= CustomVersion::new(11, 92),
         })
+    }
+
+    /// Returns the bitmask of capabilities enabled for this custom firmware version.
+    pub fn capabilities_mask(&self) -> u32 {
+        let mut mask = caps::BASE_ABOUT;
+        if self.has_16bit_pwm_6a {
+            mask |= caps::PWM_16BIT_6A;
+        }
+        if self.has_tic_control {
+            mask |= caps::TIC_CONTROL;
+        }
+        if self.has_float_current {
+            mask |= caps::FLOAT_CURRENT;
+        }
+        if self.has_isolated_sram_heap {
+            mask |= caps::ISOLATED_SRAM_HEAP;
+        }
+        if self.has_eeprom_counters {
+            mask |= caps::EEPROM_COUNTERS;
+        }
+        if self.has_tic_loss_expiry {
+            mask |= caps::TIC_LOSS_EXPIRY;
+        }
+        mask
+    }
+
+    /// Returns `true` if this custom firmware version supports the given [`CustomCommand`].
+    pub fn supports_command(&self, cmd: &CustomCommand) -> bool {
+        (self.capabilities_mask() & cmd.required_capability()) != 0
     }
 }
 
@@ -205,16 +301,20 @@ impl std::error::Error for CustomCommandError {}
 /// Commands specific to custom ATmega2560 firmwares (`V00.X.X`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CustomCommand {
-    /// `About?` – Queries custom firmware metadata banner.
+    /// `About?` – Queries custom firmware metadata banner (`V00.11.90+`).
     GetAbout,
-    /// `TICMode?` – Queries current TIC operating mode (`0..=4`).
+    /// `TICMode?` – Queries current TIC operating mode (`0..=4`) (`V00.11.90+`).
     GetTicMode,
-    /// `TICMode:<0..4>` – Sets TIC operating mode.
+    /// `TICMode:<0..4>` – Sets TIC operating mode (`V00.11.90+`).
     SetTicMode(TicOperatingMode),
-    /// `TICInfo?` – Queries aggregated Linky TIC telemetry frame.
+    /// `TICInfo?` – Queries aggregated Linky TIC telemetry frame (`V00.11.90+`).
     GetTicInfo,
-    /// `CC:<XX.X>` – Sets floating-point supervisor current limit in tenths of an Ampere (`60..=320` -> `6.0A..=32.0A`).
+    /// `CC:<XX.X>` – Sets floating-point supervisor current limit in tenths of an Ampere (`60..=320` -> `6.0A..=32.0A`) (`V00.11.90+`).
     SetFloatCurrentLimit(u16),
+    /// `SessionCount?` – Queries persistent lifetime charging session count from EEPROM mirror (`V00.11.92+`).
+    GetSessionCount,
+    /// `TotalEnergy?` – Queries persistent cumulative lifetime energy in Wh from EEPROM mirror (`V00.11.92+`).
+    GetTotalEnergy,
 }
 
 impl CustomCommand {
@@ -232,6 +332,16 @@ impl CustomCommand {
         Ok(Self::SetFloatCurrentLimit(tenths_f as u16))
     }
 
+    /// Returns the capability bit required on the target custom firmware to execute this command.
+    pub fn required_capability(&self) -> u32 {
+        match self {
+            Self::GetAbout => caps::BASE_ABOUT,
+            Self::GetTicMode | Self::SetTicMode(_) | Self::GetTicInfo => caps::TIC_CONTROL,
+            Self::SetFloatCurrentLimit(_) => caps::FLOAT_CURRENT,
+            Self::GetSessionCount | Self::GetTotalEnergy => caps::EEPROM_COUNTERS,
+        }
+    }
+
     pub fn as_frame(&self) -> String {
         match self {
             Self::GetAbout => "About?".to_string(),
@@ -247,6 +357,8 @@ impl CustomCommand {
                     format!("CC:{:02}.{}", whole, frac)
                 }
             }
+            Self::GetSessionCount => "SessionCount?".to_string(),
+            Self::GetTotalEnergy => "TotalEnergy?".to_string(),
         }
     }
 
@@ -256,6 +368,8 @@ impl CustomCommand {
             Self::GetTicMode | Self::SetTicMode(_) => Some("TICMode:"),
             Self::GetTicInfo => Some("TICInfo:"),
             Self::SetFloatCurrentLimit(_) => Some("CC:"),
+            Self::GetSessionCount => Some("SessionCount:"),
+            Self::GetTotalEnergy => Some("TotalEnergy:"),
         }
     }
 
@@ -281,6 +395,10 @@ pub enum CustomEvent {
     TicInfo(TicInfoData),
     /// `CC:<XX.X>` (fractional setpoint reported by custom firmware)
     FloatLimitAmps(f32),
+    /// `SessionCount:<u32>` (persistent lifetime session count, `V00.11.92+`)
+    SessionCount(u32),
+    /// `TotalEnergy:<u32>` (persistent cumulative lifetime energy in Wh, `V00.11.92+`)
+    TotalEnergyWh(u32),
 }
 
 /// Attempts to parse a raw serial line as a custom-firmware event.
@@ -304,6 +422,18 @@ pub fn parse_custom_line(trimmed: &str) -> Option<CustomEvent> {
     if let Some(val) = trimmed.strip_prefix("TICInfo:") {
         return TicInfoData::parse(val).map(CustomEvent::TicInfo);
     }
+    if let Some(val) = trimmed.strip_prefix("SessionCount:") {
+        if let Ok(cnt) = val.trim().parse::<u32>() {
+            return Some(CustomEvent::SessionCount(cnt));
+        }
+        return None;
+    }
+    if let Some(val) = trimmed.strip_prefix("TotalEnergy:") {
+        if let Ok(wh) = val.trim().parse::<u32>() {
+            return Some(CustomEvent::TotalEnergyWh(wh));
+        }
+        return None;
+    }
     if let Some(val) = trimmed.strip_prefix("CC:") {
         let v = val.trim();
         if v.contains('.') || v.contains(',') {
@@ -323,17 +453,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_custom_firmware_versions_only() {
-        let spec =
+    fn detects_custom_firmware_versions_and_capabilities() {
+        let s90 =
             CustomFirmwareSpec::from_version("V00.11.90").expect("V00.11.90 should be custom");
-        assert_eq!(spec.version, "V00.11.90");
-        assert!(spec.has_16bit_pwm_6a);
-        assert!(spec.has_tic_control);
-        assert!(spec.has_float_current);
+        assert_eq!(s90.version, "V00.11.90");
+        assert_eq!(s90.parsed_version, CustomVersion::new(11, 90));
+        assert!(s90.has_16bit_pwm_6a);
+        assert!(s90.has_tic_control);
+        assert!(s90.has_float_current);
+        assert!(!s90.has_isolated_sram_heap);
+        assert!(!s90.has_eeprom_counters);
+        assert!(!s90.has_tic_loss_expiry);
+        assert!(s90.supports_command(&CustomCommand::GetAbout));
+        assert!(s90.supports_command(&CustomCommand::GetTicInfo));
+        assert!(!s90.supports_command(&CustomCommand::GetSessionCount));
+        assert!(!s90.supports_command(&CustomCommand::GetTotalEnergy));
+
+        let s91 =
+            CustomFirmwareSpec::from_version("V00.11.91").expect("V00.11.91 should be custom");
+        assert!(s91.has_isolated_sram_heap);
+        assert!(!s91.has_eeprom_counters);
+        assert!(!s91.has_tic_loss_expiry);
+        assert!(!s91.supports_command(&CustomCommand::GetSessionCount));
+        assert!(!s91.supports_command(&CustomCommand::GetTotalEnergy));
+
+        let s92 =
+            CustomFirmwareSpec::from_version("V00.11.92").expect("V00.11.92 should be custom");
+        assert_eq!(s92.parsed_version, CustomVersion::new(11, 92));
+        assert!(s92.has_isolated_sram_heap);
+        assert!(s92.has_eeprom_counters);
+        assert!(s92.has_tic_loss_expiry);
+        assert!(s92.supports_command(&CustomCommand::GetSessionCount));
+        assert!(s92.supports_command(&CustomCommand::GetTotalEnergy));
+
+        let future =
+            CustomFirmwareSpec::from_version("V00.12.00").expect("V00.12.00 should be custom");
+        assert!(future.has_eeprom_counters);
+        assert!(future.has_tic_loss_expiry);
 
         assert!(CustomFirmwareSpec::from_version("V01.19.02").is_none());
         assert!(CustomFirmwareSpec::from_version("V01.17.77").is_none());
         assert!(CustomFirmwareSpec::from_version("V00.invalid").is_none());
+        assert!(CustomFirmwareSpec::from_version("V00.11").is_none());
+        assert!(CustomFirmwareSpec::from_version("V00.11.92.1").is_none());
+        assert!(CustomFirmwareSpec::from_version("V00..92").is_none());
         assert!(CustomFirmwareSpec::from_version("").is_none());
     }
 
@@ -361,6 +524,11 @@ mod tests {
             "TICMode:4"
         );
         assert_eq!(CustomCommand::GetTicInfo.as_frame(), "TICInfo?");
+        assert_eq!(CustomCommand::GetSessionCount.as_frame(), "SessionCount?");
+        assert_eq!(CustomCommand::GetTotalEnergy.as_frame(), "TotalEnergy?");
+        assert!(CustomCommand::GetSessionCount.matches_response("SessionCount:810"));
+        assert!(CustomCommand::GetTotalEnergy.matches_response("TotalEnergy:11746031"));
+        assert!(!CustomCommand::GetSessionCount.matches_response("Default:SessionCount?"));
         assert_eq!(
             CustomCommand::set_float_current_limit(8.7)
                 .unwrap()
@@ -404,6 +572,16 @@ mod tests {
             Some(CustomEvent::FloatLimitAmps(8.7))
         );
         assert_eq!(parse_custom_line("CC:16"), None);
+        assert_eq!(
+            parse_custom_line("SessionCount:810"),
+            Some(CustomEvent::SessionCount(810))
+        );
+        assert_eq!(
+            parse_custom_line("TotalEnergy:11746031"),
+            Some(CustomEvent::TotalEnergyWh(11746031))
+        );
+        assert_eq!(parse_custom_line("SessionCount:invalid"), None);
+        assert_eq!(parse_custom_line("TotalEnergy:invalid"), None);
 
         // AUCUN
         let aucun = match parse_custom_line("TICInfo:AUCUN") {

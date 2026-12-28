@@ -6,11 +6,21 @@ pub enum FirmwareProfile {
     StockV01_19_02,
     /// Custom patched firmware `V00.11.91` (from `greenup-flash`).
     CustomV00_11_91,
+    /// Custom patched firmware `V00.11.92` (`SessionCount?`, `TotalEnergy?`, 30 s TIC cache expiry).
+    CustomV00_11_92,
 }
 
 impl FirmwareProfile {
     pub fn is_custom(self) -> bool {
-        matches!(self, Self::CustomV00_11_91)
+        matches!(self, Self::CustomV00_11_91 | Self::CustomV00_11_92)
+    }
+
+    pub fn has_eeprom_counters(self) -> bool {
+        matches!(self, Self::CustomV00_11_92)
+    }
+
+    pub fn has_tic_loss_expiry(self) -> bool {
+        matches!(self, Self::CustomV00_11_92)
     }
 }
 
@@ -81,6 +91,10 @@ pub struct EngineConfig {
     /// Enables realistic sensor jitter (+/- 0.15A, +/- 1.5V). Disable in deterministic tests.
     pub noise_enabled: bool,
     pub seed: u64,
+    /// Initial persisted EEPROM session counter (exposed by `SessionCount?` on `V00.11.92+`).
+    pub initial_session_count: u32,
+    /// Initial persisted EEPROM cumulative energy in Wh (exposed by `TotalEnergy?` on `V00.11.92+`).
+    pub initial_total_energy_wh: u32,
 }
 
 impl Default for EngineConfig {
@@ -101,6 +115,8 @@ impl Default for EngineConfig {
             dip_switches: [false, false, false, false],
             noise_enabled: true,
             seed: 0x5A17_2026,
+            initial_session_count: 0,
+            initial_total_energy_wh: 0,
         }
     }
 }
@@ -182,14 +198,33 @@ impl EngineConfig {
     }
 
     /// Selects between stock `V01.19.02` and custom `V00.11.91` firmware profiles.
-    pub fn with_custom_firmware(mut self, enabled: bool) -> Self {
+    pub fn with_custom_firmware(self, enabled: bool) -> Self {
         if enabled {
-            self.profile = FirmwareProfile::CustomV00_11_91;
-            self.software_version = "V00.11.91".to_string();
+            self.with_firmware_profile(FirmwareProfile::CustomV00_11_91)
         } else {
-            self.profile = FirmwareProfile::StockV01_19_02;
-            self.software_version = "V01.19.02".to_string();
+            self.with_firmware_profile(FirmwareProfile::StockV01_19_02)
         }
+    }
+
+    /// Explicitly selects a simulated [`FirmwareProfile`] and updates `software_version`.
+    pub fn with_firmware_profile(mut self, profile: FirmwareProfile) -> Self {
+        self.profile = profile;
+        self.software_version = match profile {
+            FirmwareProfile::StockV01_19_02 => "V01.19.02".to_string(),
+            FirmwareProfile::CustomV00_11_91 => "V00.11.91".to_string(),
+            FirmwareProfile::CustomV00_11_92 => "V00.11.92".to_string(),
+        };
+        self
+    }
+
+    /// Pre-populates the simulated ATmega2560 EEPROM lifetime counters (`SessionCount`, `TotalEnergy`).
+    pub fn with_initial_eeprom_counters(
+        mut self,
+        session_count: u32,
+        total_energy_wh: u32,
+    ) -> Self {
+        self.initial_session_count = session_count;
+        self.initial_total_energy_wh = total_energy_wh;
         self
     }
 
@@ -286,8 +321,8 @@ impl EepromState {
             modbus_baud: 3,   // 19200 (sketch_globals.cpp:64)
             modbus_sb: 0,     // 1 stop bit
             fault_count: 0,
-            session_count: 0,
-            total_energy_wh: 0,
+            session_count: cfg.initial_session_count,
+            total_energy_wh: cfg.initial_total_energy_wh,
             calendar: [CalendarSlot::default(); 7],
         }
     }

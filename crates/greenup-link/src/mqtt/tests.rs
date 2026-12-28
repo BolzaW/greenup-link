@@ -270,6 +270,7 @@ fn test_generate_telemetry_topics() {
                 energy_total_wh: 12345.0,
                 lifetime_energy_kwh: 12.345,
                 lifetime_energy_wh: 12345.0,
+                lifetime_sessions: None,
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.0,
@@ -440,6 +441,7 @@ fn test_generate_ha_discovery_payloads() {
                 energy_total_wh: 0.0,
                 lifetime_energy_kwh: 0.0,
                 lifetime_energy_wh: 0.0,
+                lifetime_sessions: None,
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.0,
@@ -589,6 +591,7 @@ fn test_generate_ha_discovery_payloads_fallback_to_model() {
                 energy_total_wh: 0.0,
                 lifetime_energy_kwh: 0.0,
                 lifetime_energy_wh: 0.0,
+                lifetime_sessions: None,
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.0,
@@ -695,6 +698,7 @@ fn test_custom_mqtt_topics_and_commands_isolated_from_stock() {
                 energy_total_wh: 0.0,
                 lifetime_energy_kwh: 0.0,
                 lifetime_energy_wh: 0.0,
+                lifetime_sessions: None,
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.0,
@@ -843,6 +847,7 @@ fn test_mqtt_rest_full_mirror_parity_and_ha_discovery() {
                 energy_total_wh: 12345.0,
                 lifetime_energy_kwh: 987.654,
                 lifetime_energy_wh: 987654.0,
+                lifetime_sessions: None,
                 current_a: 16.0,
                 currents_a: [16.1, 15.9, 16.0],
                 voltage_v: 231.5,
@@ -1227,6 +1232,7 @@ fn test_three_phase_voltage_topics_and_ha_discovery() {
                 energy_total_wh: 0.0,
                 lifetime_energy_kwh: 0.0,
                 lifetime_energy_wh: 0.0,
+                lifetime_sessions: None,
                 current_a: 0.0,
                 currents_a: [0.0, 0.0, 0.0],
                 voltage_v: 230.7,
@@ -1309,4 +1315,155 @@ fn test_three_phase_voltage_topics_and_ha_discovery() {
     let snap_mono = make_snap(caps);
     let ha_mono = generate_ha_discovery_payloads("greenup", &snap_mono);
     assert!(!ha_mono.iter().any(|(t, _)| t.contains("point_1_voltage_l")));
+}
+
+#[test]
+fn test_v00_11_92_lifetime_sessions_tic_availability_and_stale_purge() {
+    use crate::mqtt::client::stale_tic_topics;
+    use greenup_protocol::custom::{TicFrameMode, TicInfoData, TicOperatingMode, TicValue};
+    use std::collections::BTreeMap;
+
+    let mut fields = BTreeMap::new();
+    fields.insert("URMS1".to_string(), TicValue::Int(232));
+    fields.insert("SINSTS".to_string(), TicValue::Int(1420));
+
+    let snap = StationSnapshot {
+        station: StationData {
+            vendor: "Legrand".to_string(),
+            model: "058001".to_string(),
+            serial_number: "V92TEST1".to_string(),
+            hardware_version: "V1.0".to_string(),
+            firmware_version: "V00.11.92".to_string(),
+            link_version: "2.5.0".to_string(),
+            serial_connection: SerialConnection {
+                status: SerialStatus::UsbConnected,
+                port: "/dev/ttyUSB0".to_string(),
+                message: "Connected".to_string(),
+                sniffer_mode: false,
+                last_rx_secs_ago: Some(0),
+            },
+            is_dual: false,
+            available_connectors: vec![1],
+            production_date: None,
+            bluetooth_enabled: None,
+            mac_address: None,
+            capabilities: None,
+            board_code: None,
+            custom_firmware_active: Some(true),
+            custom_firmware_about: Some("Custom FW patch V00.11.92".to_string()),
+            update: crate::update::UpdateInfo::initial("2.5.0"),
+        },
+        connectors: vec![ConnectorData {
+            id: 1,
+            status: ConnectorStatus {
+                ocpp: OcppChargePointStatus::Available,
+                iec: "A".to_string(),
+                raw_code: "A".to_string(),
+                active_socket: "none".to_string(),
+                vehicle_connected: false,
+                charging: false,
+                session_stopped: false,
+                charge_complete: false,
+                local_override: false,
+                error_code: String::new(),
+                error_description: None,
+            },
+            control: ConnectorControl {
+                setpoint_amps: 16,
+                setpoint_amps_f: Some(16.0),
+                applied_limit_amps: 16,
+                min_allowed_amps: 6,
+                max_hardware_amps: 32,
+                charge_authorized: true,
+                local_override: false,
+                pilot_voltage: Some(12),
+            },
+            meter: ConnectorMeter {
+                power_w: 0.0,
+                energy_kwh: 0.0,
+                energy_total_wh: 0.0,
+                lifetime_energy_kwh: 450.0,
+                lifetime_energy_wh: 450_000.0,
+                lifetime_sessions: Some(810),
+                current_a: 0.0,
+                currents_a: [0.0, 0.0, 0.0],
+                voltage_v: 232.0,
+                voltages_v: [232.0, 0.0, 0.0],
+                voltage_source: "tic".to_string(),
+                voltage_sources: [
+                    "tic".to_string(),
+                    "default".to_string(),
+                    "default".to_string(),
+                ],
+                voltage_ttl_remaining_s: Some(50),
+                frequency_hz: 50.0,
+            },
+            grid: ConnectorGrid {
+                tic_connected: true,
+                tic_mode: "standard".to_string(),
+                tic_baud_rate: Some(9600),
+                operating_mode: Some(TicOperatingMode::Normal),
+                telemetry: Some(TicInfoData {
+                    mode: TicFrameMode::Standard,
+                    fields,
+                }),
+            },
+        }],
+    };
+
+    // 1. Telemetry publishes lifetime_sessions and TIC fields
+    let topics: HashMap<String, String> = generate_telemetry_topics("greenup", &snap)
+        .into_iter()
+        .collect();
+    assert_eq!(
+        topics
+            .get("greenup/connector/1/meter/lifetime_sessions")
+            .map(String::as_str),
+        Some("810")
+    );
+    assert_eq!(
+        topics
+            .get("greenup/connector/1/grid/tic/urms1")
+            .map(String::as_str),
+        Some("232")
+    );
+
+    // 2. HA Discovery includes Lifetime Sessions sensor and dual-availability TIC sensors
+    let ha = generate_ha_discovery_payloads("greenup", &snap);
+    let sessions_cfg = ha
+        .iter()
+        .find(|(t, _)| t.ends_with("/point_1_lifetime_sessions/config"))
+        .expect("lifetime_sessions HA sensor missing");
+    let sessions_json: serde_json::Value = serde_json::from_str(&sessions_cfg.1).unwrap();
+    assert_eq!(
+        sessions_json["state_topic"],
+        "greenup/connector/1/meter/lifetime_sessions"
+    );
+    assert_eq!(sessions_json["state_class"], "total_increasing");
+
+    let tic_urms_cfg = ha
+        .iter()
+        .find(|(t, _)| t.ends_with("/point_1_tic_urms1/config"))
+        .expect("TIC URMS1 HA sensor missing");
+    let tic_urms_json: serde_json::Value = serde_json::from_str(&tic_urms_cfg.1).unwrap();
+    assert_eq!(tic_urms_json["availability_mode"], "all");
+    let avail = tic_urms_json["availability"].as_array().unwrap();
+    assert_eq!(avail.len(), 2);
+    assert_eq!(avail[0]["topic"], "greenup/availability");
+    assert_eq!(avail[1]["topic"], "greenup/connector/1/grid/tic_connected");
+    assert_eq!(avail[1]["payload_available"], "true");
+
+    // 3. When TIC expires to AUCUN, stale_tic_topics returns only the disappeared field topics
+    //    (never .../grid/tic/mode)
+    let mut snap_aucun = snap.clone();
+    snap_aucun.connectors[0].grid.tic_connected = false;
+    snap_aucun.connectors[0].grid.telemetry = Some(TicInfoData {
+        mode: TicFrameMode::None,
+        fields: BTreeMap::new(),
+    });
+    let new_topics = generate_telemetry_topics("greenup", &snap_aucun);
+    let stale = stale_tic_topics(&topics, &new_topics);
+    assert!(stale.contains(&"greenup/connector/1/grid/tic/urms1".to_string()));
+    assert!(stale.contains(&"greenup/connector/1/grid/tic/sinsts".to_string()));
+    assert!(!stale.iter().any(|t| t.ends_with("/grid/tic/mode")));
 }

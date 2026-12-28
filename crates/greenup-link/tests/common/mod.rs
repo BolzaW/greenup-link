@@ -12,6 +12,7 @@ use greenup_link::config::{HttpConfig, MqttConfig};
 use greenup_link::session::SessionStore;
 use greenup_link::station::{AppState, StationManager, StationSnapshot};
 use greenup_simulator::engine::EngineConfig;
+use greenup_simulator::profile::FirmwareProfile;
 use greenup_simulator::pty::PtyPair;
 use greenup_simulator::worker::{AtmegaWorker, UserEvent};
 use serde::de::DeserializeOwned;
@@ -53,6 +54,10 @@ impl Drop for TempDirGuard {
 pub struct TestRigOptions {
     pub reference: String,
     pub custom_firmware: bool,
+    pub firmware_profile: Option<FirmwareProfile>,
+    pub initial_eeprom_sessions: u32,
+    pub initial_eeprom_energy_wh: u32,
+    pub auto_sync_eeprom_energy: bool,
     pub link_custom_firmware: Option<bool>,
     pub auto_pull_tic: bool,
     pub tic_pull_interval_secs: u64,
@@ -80,6 +85,10 @@ impl Default for TestRigOptions {
         Self {
             reference: "058042".to_string(),
             custom_firmware: false,
+            firmware_profile: None,
+            initial_eeprom_sessions: 0,
+            initial_eeprom_energy_wh: 0,
+            auto_sync_eeprom_energy: true,
             link_custom_firmware: None,
             auto_pull_tic: false,
             tic_pull_interval_secs: greenup_link::config::DEFAULT_TIC_PULL_INTERVAL_SECS,
@@ -119,6 +128,15 @@ impl TestRigOptions {
             ..Default::default()
         }
     }
+
+    pub fn custom_v00_11_92(reference: &str) -> Self {
+        Self {
+            reference: reference.to_string(),
+            custom_firmware: true,
+            firmware_profile: Some(FirmwareProfile::CustomV00_11_92),
+            ..Default::default()
+        }
+    }
 }
 
 pub struct TestRig {
@@ -153,6 +171,15 @@ impl TestRig {
             let mut cfg = EngineConfig::for_reference(&opts.reference, side)
                 .with_custom_firmware(opts.custom_firmware)
                 .with_deterministic_noise(false);
+            if let Some(profile) = opts.firmware_profile {
+                cfg = cfg.with_firmware_profile(profile);
+            }
+            if opts.initial_eeprom_sessions > 0 || opts.initial_eeprom_energy_wh > 0 {
+                cfg = cfg.with_initial_eeprom_counters(
+                    opts.initial_eeprom_sessions,
+                    opts.initial_eeprom_energy_wh,
+                );
+            }
             if let Some(dips) = opts.dip_switches {
                 cfg.dip_switches = dips;
             }
@@ -186,6 +213,7 @@ impl TestRig {
         p1.set_force_fm1(opts.force_fm1);
         p1.set_auto_voltage_from_tic(opts.auto_voltage_from_tic);
         p1.set_tic_phase_order(opts.tic_phase_order);
+        p1.set_auto_sync_eeprom_energy(opts.auto_sync_eeprom_energy);
         p1.start_driver_watcher();
 
         let mut worker_handles = vec![worker1_handle];
@@ -226,6 +254,7 @@ impl TestRig {
                 p2.set_force_fm1(opts.force_fm1);
                 p2.set_auto_voltage_from_tic(opts.auto_voltage_from_tic);
                 p2.set_tic_phase_order(opts.tic_phase_order);
+                p2.set_auto_sync_eeprom_energy(opts.auto_sync_eeprom_energy);
                 p2.start_driver_watcher();
                 driver2 = Some(d2);
                 p2_state = Some(p2);
@@ -248,6 +277,7 @@ impl TestRig {
         station.set_force_fm1(opts.force_fm1);
         station.set_auto_voltage_from_tic(opts.auto_voltage_from_tic);
         station.set_tic_phase_order(opts.tic_phase_order);
+        station.set_auto_sync_eeprom_energy(opts.auto_sync_eeprom_energy);
         if link_custom_fw && opts.auto_pull_tic {
             greenup_link::custom_ext::spawn_tic_info_poller(station.clone());
         }

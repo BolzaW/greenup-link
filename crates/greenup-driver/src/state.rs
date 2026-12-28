@@ -3,7 +3,7 @@
 
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering},
 };
 use tokio::sync::{mpsc, watch};
 
@@ -43,6 +43,9 @@ pub struct DriverHandle {
     /// Safety interlock: must be `true` (and firmware validated as custom `V00.X.X`)
     /// before any `Command::Custom(...)` is transmitted over UART.
     pub allow_custom_firmware: AtomicBool,
+    /// Versioned custom-firmware capability bitmask (`greenup_protocol::custom::caps::*`).
+    /// `0` when custom firmware is disabled or on stock `V01.X.X` boards.
+    pub allowed_custom_caps: AtomicU32,
     /// Monotonic sequence counter incremented on every state change.
     pub seq: AtomicU64,
     /// Raw ATmega2560 registers reported over serial.
@@ -100,6 +103,7 @@ impl DriverHandle {
             side: AtomicU8::new(side),
             sniffer_mode: AtomicBool::new(sniffer_mode),
             allow_custom_firmware: AtomicBool::new(false),
+            allowed_custom_caps: AtomicU32::new(0),
             seq: AtomicU64::new(0),
             raw: Mutex::new(raw),
             usb: Mutex::new(usb),
@@ -132,13 +136,45 @@ impl DriverHandle {
     }
 
     /// Enables or disables transmission of `Command::Custom(...)` frames on this port.
+    /// Prefer [`Self::set_allowed_custom_caps`] to enforce per-version custom capabilities.
     pub fn set_allow_custom_firmware(&self, allow: bool) {
         self.allow_custom_firmware.store(allow, Ordering::Relaxed);
+        if allow {
+            let _ = self.allowed_custom_caps.compare_exchange(
+                0,
+                greenup_protocol::custom::caps::V00_11_90,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            );
+        } else {
+            self.allowed_custom_caps.store(0, Ordering::Relaxed);
+        }
     }
 
-    /// Returns `true` if custom firmware commands are permitted on this port.
+    /// Sets the exact custom-firmware capability bitmask permitted on this port.
+    /// Passing `0` disarms all custom firmware commands.
+    pub fn set_allowed_custom_caps(&self, mask: u32) {
+        self.allowed_custom_caps.store(mask, Ordering::Relaxed);
+        self.allow_custom_firmware
+            .store(mask != 0, Ordering::Relaxed);
+    }
+
+    /// Returns the active custom-firmware capability bitmask (`0` when disabled or stock).
+    pub fn allowed_custom_caps(&self) -> u32 {
+        self.allowed_custom_caps.load(Ordering::Relaxed)
+    }
+
+    /// Returns `true` if any custom firmware commands are permitted on this port.
     pub fn allows_custom_firmware(&self) -> bool {
         self.allow_custom_firmware.load(Ordering::Relaxed)
+            && self.allowed_custom_caps.load(Ordering::Relaxed) != 0
+    }
+
+    /// Returns `true` if the specific [`greenup_protocol::custom::CustomCommand`] is permitted
+    /// by the detected custom firmware's capability mask on this port.
+    pub fn allows_custom_command(&self, cmd: &greenup_protocol::custom::CustomCommand) -> bool {
+        self.allow_custom_firmware.load(Ordering::Relaxed)
+            && (self.allowed_custom_caps.load(Ordering::Relaxed) & cmd.required_capability()) != 0
     }
 
     /// Requests clean termination of the serial supervisor loop for this driver handle.
@@ -296,5 +332,41 @@ mod tests {
         assert_eq!(snap.seq, 1);
         assert_eq!(snap.atmega.reference.as_deref(), Some("058001"));
         assert_eq!(snap.atmega.state.as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn test_driver_handle_custom_capability_gating() {
+        use greenup_protocol::custom::{CustomCommand, caps};
+
+        let (tx, _rx) = mpsc::channel(8);
+        let driver = DriverHandle::new_with_side_and_sniffer(1, false, tx);
+
+        // Default: stock / disabled -> all custom commands blocked
+        assert!(!driver.allows_custom_firmware());
+        assert_eq!(driver.allowed_custom_caps(), 0);
+        assert!(!driver.allows_custom_command(&CustomCommand::GetAbout));
+        assert!(!driver.allows_custom_command(&CustomCommand::GetTicInfo));
+        assert!(!driver.allows_custom_command(&CustomCommand::GetSessionCount));
+        assert!(!driver.allows_custom_command(&CustomCommand::GetTotalEnergy));
+
+        // V00.11.91 mask: allows About/TIC, blocks V00.11.92 EEPROM counters
+        driver.set_allowed_custom_caps(caps::V00_11_91);
+        assert!(driver.allows_custom_firmware());
+        assert!(driver.allows_custom_command(&CustomCommand::GetAbout));
+        assert!(driver.allows_custom_command(&CustomCommand::GetTicMode));
+        assert!(driver.allows_custom_command(&CustomCommand::GetTicInfo));
+        assert!(!driver.allows_custom_command(&CustomCommand::GetSessionCount));
+        assert!(!driver.allows_custom_command(&CustomCommand::GetTotalEnergy));
+
+        // V00.11.92 mask: allows everything including EEPROM counters
+        driver.set_allowed_custom_caps(caps::V00_11_92);
+        assert!(driver.allows_custom_command(&CustomCommand::GetSessionCount));
+        assert!(driver.allows_custom_command(&CustomCommand::GetTotalEnergy));
+
+        // Disarming with 0 blocks everything again
+        driver.set_allowed_custom_caps(0);
+        assert!(!driver.allows_custom_firmware());
+        assert!(!driver.allows_custom_command(&CustomCommand::GetAbout));
+        assert!(!driver.allows_custom_command(&CustomCommand::GetSessionCount));
     }
 }

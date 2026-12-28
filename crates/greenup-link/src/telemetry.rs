@@ -162,6 +162,12 @@ pub struct Telemetry {
     #[serde(skip)]
     pub last_tic_info_at: Option<std::time::Instant>,
     #[serde(skip)]
+    pub custom_session_count: Option<u32>,
+    #[serde(skip)]
+    pub custom_total_energy_wh: Option<u32>,
+    #[serde(skip)]
+    pub eeprom_energy_synced_at_startup: bool,
+    #[serde(skip)]
     pub last_power_update: Option<std::time::Instant>,
 }
 
@@ -216,6 +222,9 @@ impl Default for Telemetry {
             custom_tic_info: None,
             last_tic_info_seq: 0,
             last_tic_info_at: None,
+            custom_session_count: None,
+            custom_total_energy_wh: None,
+            eeprom_energy_synced_at_startup: false,
             last_power_update: None,
         }
     }
@@ -585,6 +594,8 @@ pub struct ConnectorMeter {
     pub energy_total_wh: f32,
     pub lifetime_energy_kwh: f64,
     pub lifetime_energy_wh: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifetime_sessions: Option<u32>,
     pub current_a: f32,
     pub currents_a: [f32; 3],
     pub voltage_v: f32,
@@ -809,12 +820,23 @@ impl Telemetry {
             ]
         };
 
+        let lifetime_sessions = if info
+            .custom_spec
+            .as_ref()
+            .is_some_and(|s| s.has_eeprom_counters)
+        {
+            self.custom_session_count
+        } else {
+            None
+        };
+
         let meter = ConnectorMeter {
             power_w: self.power,
             energy_kwh: (self.energy / 1000.0 * 1000.0).round() / 1000.0,
             energy_total_wh: self.energy,
             lifetime_energy_kwh: (self.lifetime_energy_wh / 1000.0 * 1000.0).round() / 1000.0,
             lifetime_energy_wh: (self.lifetime_energy_wh * 10.0).round() / 10.0,
+            lifetime_sessions,
             current_a: self.current,
             currents_a: [self.current_l1, self.current_l2, self.current_l3],
             voltage_v: self.voltage,

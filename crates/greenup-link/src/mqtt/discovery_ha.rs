@@ -492,13 +492,14 @@ pub fn generate_ha_discovery_payloads(
         configs.push((t, p.to_string()));
 
         // Current Setpoint Number
+        let conn_is_custom = conn.control.setpoint_amps_f.is_some()
+            || conn.grid.operating_mode.is_some()
+            || conn.grid.telemetry.is_some()
+            || conn.meter.lifetime_sessions.is_some()
+            || (conn.id == 1 && snapshot.station.custom_firmware_active == Some(true));
         let min_amps = conn.control.min_allowed_amps;
         let max_amps = conn.control.max_hardware_amps.max(32);
-        let step = if snapshot.station.custom_firmware_active == Some(true) {
-            0.1
-        } else {
-            1.0
-        };
+        let step = if conn_is_custom { 0.1 } else { 1.0 };
         let t = format!(
             "homeassistant/number/greenup_{}/point_{}_setpoint/config",
             clean_serial, id
@@ -521,7 +522,27 @@ pub fn generate_ha_discovery_payloads(
         });
         configs.push((t, p.to_string()));
 
-        if snapshot.station.custom_firmware_active == Some(true) {
+        if conn_is_custom {
+            if conn.meter.lifetime_sessions.is_some() {
+                let t = format!(
+                    "homeassistant/sensor/greenup_{}/point_{}_lifetime_sessions/config",
+                    clean_serial, id
+                );
+                let p = serde_json::json!({
+                    "name": format!("{} Lifetime Sessions", point_label),
+                    "unique_id": format!("{}_point_{}_lifetime_sessions", clean_serial, id),
+                    "state_topic": format!("{}/meter/lifetime_sessions", prefix),
+                    "state_class": "total_increasing",
+                    "icon": "mdi:counter",
+                    "entity_category": "diagnostic",
+                    "availability_topic": availability_topic,
+                    "payload_available": "online",
+                    "payload_not_available": "offline",
+                    "device": device_obj,
+                });
+                configs.push((t, p.to_string()));
+            }
+
             let t = format!(
                 "homeassistant/select/greenup_{}/point_{}_tic_operating_mode/config",
                 clean_serial, id
@@ -586,9 +607,19 @@ pub fn generate_ha_discovery_payloads(
                         "unique_id": format!("{}_point_{}_tic_{}", clean_serial, id, key_lower),
                         "state_topic": format!("{}/grid/tic/{}", prefix, key_lower),
                         "icon": icon,
-                        "availability_topic": availability_topic,
-                        "payload_available": "online",
-                        "payload_not_available": "offline",
+                        "availability_mode": "all",
+                        "availability": [
+                            {
+                                "topic": availability_topic,
+                                "payload_available": "online",
+                                "payload_not_available": "offline",
+                            },
+                            {
+                                "topic": format!("{}/grid/tic_connected", prefix),
+                                "payload_available": "true",
+                                "payload_not_available": "false",
+                            },
+                        ],
                         "device": device_obj,
                     });
                     if let Some(map) = obj.as_object_mut() {

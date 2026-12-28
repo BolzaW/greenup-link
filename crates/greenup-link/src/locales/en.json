@@ -169,7 +169,8 @@
     "reason_unlatched": "Cable unlatched",
     "reason_fault": "Station fault",
     "reason_shutdown": "Connection / Service closed",
-    "reason_superseded": "New session detected"
+    "reason_superseded": "New session detected",
+    "lifetime_count_title": "Total lifetime charging sessions (station EEPROM)"
   },
   "system": {
     "serial_section": "Serial Link & Station Board",

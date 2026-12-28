@@ -307,6 +307,12 @@ pub fn generate_telemetry_topics_with_sessions(
             format!("{}/meter/lifetime_energy_wh", prefix),
             format!("{:.1}", conn.meter.lifetime_energy_wh),
         ));
+        if let Some(sessions_cnt) = conn.meter.lifetime_sessions {
+            topics.push((
+                format!("{}/meter/lifetime_sessions", prefix),
+                sessions_cnt.to_string(),
+            ));
+        }
         topics.push((
             format!("{}/meter/voltage_v", prefix),
             format!("{:.1}", conn.meter.voltage_v),

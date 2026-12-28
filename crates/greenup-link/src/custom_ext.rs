@@ -25,10 +25,10 @@ pub enum CustomActionError {
 }
 
 /// Evaluates a reported `SoftwareVersion:` against `custom_firmware_enabled`
-/// and arms/disarms the low-level driver guard accordingly.
+/// and arms/disarms the low-level driver capability mask accordingly.
 pub fn handle_software_version(state: &AppState, version: &str) -> bool {
     if !state.custom_firmware_enabled() {
-        state.driver.set_allow_custom_firmware(false);
+        state.driver.set_allowed_custom_caps(0);
         if let Ok(mut info) = state.info.lock() {
             info.custom_firmware_active = None;
             info.custom_firmware_about = None;
@@ -39,24 +39,33 @@ pub fn handle_software_version(state: &AppState, version: &str) -> bool {
 
     if let Some(spec) = CustomFirmwareSpec::from_version(version) {
         let was_active = state.is_custom_firmware_active();
-        state.driver.set_allow_custom_firmware(true);
+        let has_eeprom = spec.has_eeprom_counters;
+        state
+            .driver
+            .set_allowed_custom_caps(spec.capabilities_mask());
         if let Ok(mut info) = state.info.lock() {
             info.custom_firmware_active = Some(true);
             info.custom_spec = Some(spec);
         }
         if !was_active {
+            let extra = if has_eeprom {
+                " + EEPROM lifetime counters & 30s TIC expiry"
+            } else {
+                ""
+            };
             logger::info(
                 "SYS",
                 &format!(
-                    "Side {}: Custom firmware detected ({}): enabling extended TIC and 6A/0.1A features",
+                    "Side {}: Custom firmware detected ({}): enabling extended TIC and 6A/0.1A features{}",
                     state.side(),
-                    version
+                    version,
+                    extra
                 ),
             );
         }
         true
     } else {
-        state.driver.set_allow_custom_firmware(false);
+        state.driver.set_allowed_custom_caps(0);
         if let Ok(mut info) = state.info.lock() {
             info.custom_firmware_active = None;
             info.custom_firmware_about = None;
@@ -66,9 +75,10 @@ pub fn handle_software_version(state: &AppState, version: &str) -> bool {
     }
 }
 
-/// Queues the custom-firmware post-init queries (`About?`, `TICMode?`, `TICInfo?`),
-/// invalidates the `TICInfo?` freshness cache, and marks `tic_mode = "detecting"`
-/// if no `TICInfo` has been received yet so startup waits for the first TIC snapshot.
+/// Queues the custom-firmware post-init queries (`About?`, `TICMode?`, `TICInfo?`,
+/// plus `SessionCount?` and `TotalEnergy?` on `V00.11.92+`), invalidates the
+/// `TICInfo?` freshness cache, and marks `tic_mode = "detecting"` if no `TICInfo`
+/// has been received yet so startup waits for the first TIC snapshot.
 pub fn queue_custom_init_queries(state: &AppState) -> bool {
     if !state.is_custom_firmware_active() || state.sniffer_mode() {
         return false;
@@ -88,7 +98,26 @@ pub fn queue_custom_init_queries(state: &AppState) -> bool {
     let _ = state
         .serial_tx
         .try_send(Command::Custom(CustomCommand::GetTicInfo));
+    if state.has_custom_eeprom_counters() {
+        let _ = state
+            .serial_tx
+            .try_send(Command::Custom(CustomCommand::GetSessionCount));
+        let _ = state
+            .serial_tx
+            .try_send(Command::Custom(CustomCommand::GetTotalEnergy));
+    }
     true
+}
+
+/// Refreshes `SessionCount?` when a new charging session starts on `V00.11.92+`.
+/// No-op on stock firmware, `V00.11.90` / `V00.11.91`, or in Sniffer mode.
+pub fn on_session_started(state: &AppState) {
+    if !state.has_custom_eeprom_counters() || state.sniffer_mode() {
+        return;
+    }
+    let _ = state
+        .serial_tx
+        .try_send(Command::Custom(CustomCommand::GetSessionCount));
 }
 
 /// Extracts valid `URMS1`, `URMS2`, `URMS3` phase voltages (100..=300 V) from a `TICInfo` frame.
@@ -139,6 +168,8 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
 
     let tic_voltage_ttl_secs = state.tic_pull_interval_secs().saturating_mul(3).max(60);
     let tic_phase_order = state.tic_phase_order();
+    let has_eeprom_counters = state.has_custom_eeprom_counters();
+    let mut startup_sync_wh: Option<f64> = None;
 
     if let Ok(mut tel) = state.telemetry.lock() {
         tel.tic_phase_order = tic_phase_order;
@@ -192,6 +223,40 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
                     tel.desired_limit_amps_f = None;
                 }
             }
+        }
+        if has_eeprom_counters {
+            if let Some(cnt) = custom.session_count {
+                tel.custom_session_count = Some(cnt);
+            }
+            if let Some(board_wh) = custom.total_energy_wh {
+                tel.custom_total_energy_wh = Some(board_wh);
+                if !tel.eeprom_energy_synced_at_startup {
+                    tel.eeprom_energy_synced_at_startup = true;
+                    let is_charging_now =
+                        matches!(tel.greenup_state.as_str(), "D" | "E" | "G" | "H");
+                    if state.auto_sync_eeprom_energy()
+                        && !is_charging_now
+                        && (board_wh as f64) > tel.lifetime_energy_wh
+                    {
+                        startup_sync_wh = Some(board_wh as f64);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(board_wh) = startup_sync_wh {
+        if let Ok(update) = state.set_lifetime_energy_wh(board_wh, false) {
+            logger::info(
+                "SYS",
+                &format!(
+                    "Side {}: Synchronized startup lifetime energy from ATmega EEPROM: {:.3} kWh -> {:.3} kWh (persisted={})",
+                    state.side(),
+                    update.previous_wh / 1000.0,
+                    update.new_wh / 1000.0,
+                    update.persisted
+                ),
+            );
         }
     }
 }
@@ -774,5 +839,127 @@ mod tests {
         let conn_tri = tri.to_connector_data();
         assert_eq!(conn_tri.meter.voltages_v, [238.0, 231.0, 226.0]);
         assert_eq!(conn_tri.meter.voltage_sources, ["tic", "tic", "tic"]);
+    }
+
+    #[tokio::test]
+    async fn test_v00_11_91_retrocompat_skips_eeprom_queries() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+        state
+            .driver
+            .update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.91"));
+        });
+        state.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        assert!(state.is_custom_firmware_active());
+        assert!(!state.has_custom_eeprom_counters());
+
+        assert!(queue_custom_init_queries(&state));
+        let mut sent = Vec::new();
+        while let Ok(cmd) = rx.try_recv() {
+            sent.push(cmd);
+        }
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetAbout)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicMode)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTicInfo)));
+        assert!(!sent.contains(&Command::Custom(CustomCommand::GetSessionCount)));
+        assert!(!sent.contains(&Command::Custom(CustomCommand::GetTotalEnergy)));
+
+        // Session start must also be a no-op on V00.11.91
+        on_session_started(&state);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(state.to_connector_data().meter.lifetime_sessions, None);
+    }
+
+    #[tokio::test]
+    async fn test_v00_11_92_startup_only_eeprom_sync_and_session_count() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+        state.set_auto_sync_eeprom_energy(true);
+        state
+            .driver
+            .update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.92"));
+        });
+        state.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        assert!(state.has_custom_eeprom_counters());
+        assert!(queue_custom_init_queries(&state));
+        let mut sent = Vec::new();
+        while let Ok(cmd) = rx.try_recv() {
+            sent.push(cmd);
+        }
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetSessionCount)));
+        assert!(sent.contains(&Command::Custom(CustomCommand::GetTotalEnergy)));
+
+        // First TotalEnergy & SessionCount response at startup raises lifetime_energy_wh monotonically
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("SessionCount:810"));
+            raw.apply_event(&parse_line("TotalEnergy:450000"));
+        });
+        state.sync_from_driver();
+
+        let conn = state.to_connector_data();
+        assert_eq!(conn.meter.lifetime_sessions, Some(810));
+        assert_eq!(conn.meter.lifetime_energy_wh, 450_000.0);
+
+        // Subsequent higher TotalEnergy later in runtime must NOT overwrite lifetime_energy_wh (startup-only!)
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("TotalEnergy:999000"));
+        });
+        state.sync_from_driver();
+        assert_eq!(
+            state.to_connector_data().meter.lifetime_energy_wh,
+            450_000.0
+        );
+
+        // Transition State:A -> B queues SessionCount? refresh
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("State:A"));
+        });
+        state.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("State:B"));
+        });
+        state.sync_from_driver();
+        let mut after_plug = Vec::new();
+        while let Ok(cmd) = rx.try_recv() {
+            after_plug.push(cmd);
+        }
+        assert!(after_plug.contains(&Command::Custom(CustomCommand::GetSessionCount)));
+        assert!(!after_plug.contains(&Command::Custom(CustomCommand::GetTotalEnergy)));
+    }
+
+    #[tokio::test]
+    async fn test_v00_11_92_auto_sync_eeprom_energy_disabled() {
+        let (tx, _rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+        state.set_auto_sync_eeprom_energy(false);
+        state
+            .driver
+            .update_usb(|u| u.status = SerialStatus::UsbConnected);
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.92"));
+            raw.apply_event(&parse_line("SessionCount:15"));
+            raw.apply_event(&parse_line("TotalEnergy:250000"));
+        });
+        state.sync_from_driver();
+
+        let conn = state.to_connector_data();
+        assert_eq!(conn.meter.lifetime_sessions, Some(15));
+        assert_eq!(
+            conn.meter.lifetime_energy_wh, 0.0,
+            "auto_sync_eeprom_energy=false must leave lifetime_energy_wh untouched"
+        );
     }
 }

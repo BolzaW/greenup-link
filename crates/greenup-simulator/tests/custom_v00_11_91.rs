@@ -197,3 +197,82 @@ fn test_m6_custom_update_auth_requires_strict_5_digits() {
     assert_eq!(eng.handle_command("UpdateAuth:12345"), vec!["UpdateCodeOK"]);
     assert!(eng.board.update_auth_armed);
 }
+
+#[test]
+fn test_v00_11_91_rejects_v00_11_92_eeprom_commands() {
+    let mut eng = new_custom_engine("058001");
+    assert_eq!(
+        eng.handle_command("SoftwareVersion?"),
+        vec!["SoftwareVersion:V00.11.91"]
+    );
+    assert_eq!(
+        eng.handle_command("SessionCount?"),
+        vec!["Default:SessionCount?"]
+    );
+    assert_eq!(
+        eng.handle_command("TotalEnergy?"),
+        vec!["Default:TotalEnergy?"]
+    );
+}
+
+#[test]
+fn test_v00_11_92_eeprom_counters_and_30s_tic_loss_expiry() {
+    use greenup_simulator::profile::FirmwareProfile;
+
+    let mut eng = AtmegaEngine::new(
+        EngineConfig::for_reference("058001", 1)
+            .with_firmware_profile(FirmwareProfile::CustomV00_11_92)
+            .with_initial_eeprom_counters(42, 123_456)
+            .with_deterministic_noise(false),
+    );
+    eng.boot();
+    eng.handle_command("RaspberryPiModeOK");
+
+    assert_eq!(
+        eng.handle_command("SoftwareVersion?"),
+        vec!["SoftwareVersion:V00.11.92"]
+    );
+    assert!(eng.handle_command("About?")[0].starts_with("About:Custom FW patch V00.11.92"));
+    assert_eq!(eng.handle_command("SessionCount?"), vec!["SessionCount:42"]);
+    assert_eq!(
+        eng.handle_command("TotalEnergy?"),
+        vec!["TotalEnergy:123456"]
+    );
+
+    // Plugging an EV transitions A -> B and increments EEPROM session_count
+    eng.event_plug();
+    eng.advance(Duration::from_secs(1));
+    assert_eq!(eng.handle_command("SessionCount?"), vec!["SessionCount:43"]);
+    eng.event_unplug();
+    eng.advance(Duration::from_secs(1));
+
+    // Inject active TIC feed -> TICInfo? returns STANDARD
+    eng.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        pref_kva: 9,
+        urms: [231, 230, 230],
+        irms: [5, 0, 0],
+        irms1: 5,
+        sinsts: [1155, 0, 0],
+        is_hc: true,
+        ..Default::default()
+    });
+    eng.advance(Duration::from_secs(1));
+    assert!(eng.handle_command("TICInfo?")[0].starts_with("TICInfo:STANDARD;"));
+    assert!(eng.board.tic.frame_seen);
+    assert!(eng.board.tic.data_valid);
+
+    // Disconnect TIC feed: for < 30s, cached TICInfo? remains valid
+    eng.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Absent,
+        ..Default::default()
+    });
+    eng.advance(Duration::from_secs(20));
+    assert!(eng.handle_command("TICInfo?")[0].starts_with("TICInfo:STANDARD;"));
+
+    // Past 30s without valid TIC frames -> TICInfo:AUCUN, while frame_seen stays true
+    eng.advance(Duration::from_secs(12));
+    assert_eq!(eng.handle_command("TICInfo?"), vec!["TICInfo:AUCUN"]);
+    assert!(!eng.board.tic.data_valid);
+    assert!(eng.board.tic.frame_seen);
+}

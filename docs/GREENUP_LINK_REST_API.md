@@ -303,6 +303,7 @@ Three standard authentication methods are supported simultaneously against the s
     "energy_total_wh": 14520.0,
     "lifetime_energy_kwh": 142.85,
     "lifetime_energy_wh": 142850.0,
+    "lifetime_sessions": 810,
     "current_a": 16.0,
     "currents_a": [16.0, 0.0, 0.0],
     "voltage_v": 230.0,
@@ -317,7 +318,8 @@ Three standard authentication methods are supported simultaneously against the s
 - **URL**: `/api/driver/raw`
 - **Method**: `GET`
 - **Query Parameter**: `side` (optional, `1` or `2`)
-- **Description**: Returns the low-level cached snapshot directly extracted from raw serial frames exchanged with the ATmega2560 board. Useful for deep hardware diagnostics, inspecting DIP switch positions, or checking internal raw register values.
+- **Description**: Returns the low-level cached snapshot directly extracted from raw serial frames exchanged with the ATmega2560 board. Useful for deep hardware diagnostics, inspecting DIP switch positions, or checking internal raw register values. On custom firmware `V00.11.92+` (with `custom_firmware = true`), `atmega.custom` also includes raw `session_count` and `total_energy_wh` EEPROM values.
+- **Note on `meter.lifetime_sessions`**: Present on `/api/status`, `/api/connector`, and `/api/meter` **only** when running custom firmware `V00.11.92+` (`custom_firmware = true`); omitted completely on stock firmware and older custom versions (`V00.11.90` / `V00.11.91`).
 - **Typical Response (Single Charge Point)**:
   ```json
   {
@@ -534,7 +536,7 @@ Three standard authentication methods are supported simultaneously against the s
 - **Method**: `POST`
 - **Query Parameter**: `side` (optional, `1` or `2`)
 - **Description**: Replays the startup sequence: `RaspberryPiModeOK`, then querying information (`SoftwareVersion?`, `HardwareVersion?`, `SerialNumber?`, `Reference?`, `WeekYearProduction?`) and states (`State?`, `FM?`, `CC?`, `CCEl?`, `CP?`, `T2C?`, `SB?`, `E?`, `BT?`). The response is immediate, the sequence runs in the background.
-- **Note**: After initialization, post-init checks automatically run `TICTM:1` (on stock firmware in `State:A` when `has_tic` is true) or `About?` / `TICMode?` / `TICInfo?` (when `custom_firmware = true`). You can re-trigger TIC detection explicitly via `/api/tic/refresh`.
+- **Note**: After initialization, post-init checks automatically run `TICTM:1` (on stock firmware in `State:A` when `has_tic` is true) or `About?` / `TICMode?` / `TICInfo?` (when `custom_firmware = true`, plus `SessionCount?` / `TotalEnergy?` on `V00.11.92+`). On `V00.11.92+`, if `[station] auto_sync_eeprom_energy = true` (default), `TotalEnergy?` performs a one-time monotonic upward sync into `lifetime_energy_wh` **at startup only** (never at end of session, preserving Green'Up Link's real-voltage trapezoidal integration). You can re-trigger TIC detection explicitly via `/api/tic/refresh`.
 - **Typical Response**:
   ```json
   { "status": "success", "message": "Initialization sequence started" }

@@ -98,9 +98,17 @@ local_override_disable_lock_secs = 30
 # Set to false on isolated offline/IoT VLANs. Default: true
 check_updates = true
 
+# Automatically enforce functioning mode FM:1 when the board reports an unsupported mode
+# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging.
+# - true  : (Default) Automatically resets FM:4/5/6 back to FM:1 (preserving CC setpoint).
+# - false : Disables automatic FM:1 enforcement (for debugging).
+force_fm1 = true
+
+# --- Custom Firmware (V00.X.X) ---
 # Enable detection and support for custom ATmega2560 firmwares (V00.X.X).
 # - false : (Default) Disabled. Strict stock Legrand protocol only; no custom commands are ever sent.
-# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor).
+# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor,
+#           and on V00.11.92+: SessionCount?, TotalEnergy?, 30s TIC signal-loss expiration).
 custom_firmware = false
 
 # Automatically poll Linky TIC telemetry (TICInfo?) at the interval configured by `tic_pull_interval_secs`.
@@ -114,12 +122,6 @@ auto_pull_tic = false
 # for manual refresh requests (`POST /api/tic/refresh`, `POST /api/tic/info`, and MQTT `tic/pull/set`).
 # Minimum: 1 second. Default: 10
 tic_pull_interval_secs = 10
-
-# Automatically enforce functioning mode FM:1 when the board reports an unsupported mode
-# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging.
-# - true  : (Default) Automatically resets FM:4/5/6 back to FM:1 (preserving CC setpoint).
-# - false : Disables automatic FM:1 enforcement (for debugging).
-force_fm1 = true
 
 # Automatically use Linky TIC phase voltages (URMS1..3) for power/energy calculations whenever
 # fresh TIC standard telemetry is available and no external voltage override is active.
@@ -136,6 +138,14 @@ auto_voltage_from_tic = true
 #     e.g. `tic_phase_order = [2, 3, 1]` (station L1 -> URMS2, L2 -> URMS3, L3 -> URMS1).
 # Default: [1, 2, 3]
 tic_phase_order = [1, 2, 3]
+
+# Automatically synchronize `lifetime_energy_wh` from the board's EEPROM odometer (`TotalEnergy?`)
+# at greenup-link startup (monotonically: only raises the counter if the board's EEPROM value is higher).
+# Only active when `custom_firmware = true` and firmware is `V00.11.92` or newer.
+# Never overwrites live trapezoidal energy integration during or at the end of a charging session.
+# - true  : (Default) Backfills historical/offline/OverlayFS lifetime energy from ATmega EEPROM at startup.
+# - false : Disables automatic startup sync (manual calibration via REST/MQTT remains available).
+auto_sync_eeprom_energy = true
 
 [mqtt]
 # Enable or disable the MQTT client:

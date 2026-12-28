@@ -617,3 +617,73 @@ async fn test_e2e_mono_station_on_three_phase_linky_tic_phase_remapping() {
 
     rig.shutdown();
 }
+
+#[tokio::test]
+async fn test_e2e_custom_v00_11_92_eeprom_counters_startup_sync_and_v91_retrocompat() {
+    // 1. V00.11.92 with stateless/OverlayFS session store (enable_sessions = false)
+    //    must still recover lifetime_energy_wh at startup and expose lifetime_sessions.
+    let mut opts92 = TestRigOptions::custom_v00_11_92("058001");
+    opts92.enable_sessions = false;
+    opts92.initial_eeprom_sessions = 810;
+    opts92.initial_eeprom_energy_wh = 450_000;
+
+    let mut rig92 = TestRig::start(opts92).await;
+    rig92.wait_ready(Duration::from_secs(10)).await;
+
+    let snap92 = rig92
+        .wait_snapshot(
+            Duration::from_secs(6),
+            "V00.11.92 EEPROM counters synced at startup",
+            |s| {
+                s.station.firmware_version == "V00.11.92"
+                    && s.connectors[0].meter.lifetime_sessions == Some(810)
+                    && (s.connectors[0].meter.lifetime_energy_wh - 450_000.0).abs() < 0.5
+            },
+        )
+        .await;
+    assert_eq!(snap92.connectors[0].meter.lifetime_sessions, Some(810));
+    assert_eq!(snap92.connectors[0].meter.lifetime_energy_wh, 450_000.0);
+
+    // /api/driver/raw?side=1 exposes raw custom counters
+    let raw_json: serde_json::Value = rig92.http_get("/api/driver/raw?side=1").await.json();
+    assert_eq!(raw_json["atmega"]["custom"]["session_count"], 810);
+    assert_eq!(raw_json["atmega"]["custom"]["total_energy_wh"], 450000);
+
+    // Plugging an EV (State:A -> B) automatically refreshes SessionCount? -> 811
+    rig92.trigger_p1(UserEvent::Plug).await;
+    let after_plug = rig92
+        .wait_snapshot(
+            Duration::from_secs(6),
+            "lifetime_sessions incremented to 811 after Plug",
+            |s| s.connectors[0].meter.lifetime_sessions == Some(811),
+        )
+        .await;
+    assert_eq!(after_plug.connectors[0].meter.lifetime_sessions, Some(811));
+    rig92.trigger_p1(UserEvent::Unplug).await;
+    rig92.shutdown();
+
+    // 2. V00.11.91 retro-compatibility: must NOT query SessionCount?/TotalEnergy?
+    //    and must omit meter.lifetime_sessions from REST JSON.
+    let mut rig91 = TestRig::start(TestRigOptions::custom("058001")).await;
+    rig91.wait_ready(Duration::from_secs(10)).await;
+    let _ = rig91
+        .wait_snapshot(Duration::from_secs(6), "V00.11.91 active", |s| {
+            s.station.custom_firmware_active == Some(true)
+                && s.station.custom_firmware_about.is_some()
+        })
+        .await;
+
+    let st91: serde_json::Value = rig91.http_get("/api/status").await.json();
+    assert!(
+        st91["connectors"][0]["meter"]
+            .get("lifetime_sessions")
+            .is_none(),
+        "V00.11.91 must omit meter.lifetime_sessions, got: {}",
+        st91["connectors"][0]["meter"]
+    );
+    let raw91: serde_json::Value = rig91.http_get("/api/driver/raw?side=1").await.json();
+    assert!(raw91["atmega"]["custom"]["session_count"].is_null());
+    assert!(raw91["atmega"]["custom"]["total_energy_wh"].is_null());
+
+    rig91.shutdown();
+}
