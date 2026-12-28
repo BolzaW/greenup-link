@@ -62,7 +62,8 @@ pub fn compute_setpoint(inp: SetpointInputs) -> SetpointResult {
         pwm = 250;
     }
 
-    let duty_pct = (pwm as f32) * 100.0 / 250.0;
+    // board_setup.cpp:289: Fast PWM with ICR3 = 249 (250 ticks) => duty = (OCR3A + 1) / 250
+    let duty_pct = ((pwm + 1).min(250) as f32) * 100.0 / 250.0;
     let pwm_advertised_amps = duty_pct * 0.6;
 
     SetpointResult {

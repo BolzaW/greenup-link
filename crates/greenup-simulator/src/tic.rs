@@ -229,8 +229,9 @@ impl TicRuntimeState {
         self.frame_seen = true;
         self.tic_is_hc = is_hc_effective;
 
+        // m9 (tic_parser.cpp:139): truncate (int)CCI instead of rounding
         let ev_a = if in_session_t2s_or_dom {
-            station_measured_avg_a.round().max(0.0) as i32
+            station_measured_avg_a.max(0.0) as i32
         } else {
             0
         };
@@ -240,9 +241,14 @@ impl TicRuntimeState {
                 let u = self.grid.urms[0] as f32;
                 let pref = self.grid.pref_kva as f32;
                 if u > 200.0 && u < 250.0 && pref > 0.0 && pref < 100.0 {
-                    let irms = self.grid.irms1 as f32;
+                    let irms = if self.grid.irms[0] > 0 {
+                        self.grid.irms[0] as f32
+                    } else {
+                        self.grid.irms1 as f32
+                    };
                     let avail_f = (pref * 1000.0 * 0.85) / u - irms + (ev_a as f32);
-                    self.overload_125pct = irms > (1.25 * pref * 1000.0 / u);
+                    let ratio = (irms / ((pref * 1000.0) / u)) * 100.0;
+                    self.overload_125pct = (ratio as i32) >= 125;
                     // Stock V01.19.02 quirk: signed float cast to unsigned byte (wraps negative values).
                     (avail_f as i32 as i8) as u8
                 } else {
@@ -252,25 +258,19 @@ impl TicRuntimeState {
             TicFeedMode::Historic1200 => {
                 let isousc = self.grid.isousc as i32;
                 if isousc > 0 {
-                    let base_85 = ((isousc as f32) * 0.85) as i32;
                     // tic_parser.cpp:248-263: uses only IINST1 while SinglePhaseDetected == 1
-                    if is_mono || single_phase_detected {
-                        let iinst = self.grid.iinst[0] as i32;
-                        let mut avail = base_85 - iinst + ev_a;
-                        self.overload_125pct = (iinst as f32) > (1.25 * isousc as f32);
-                        if avail < 0 {
-                            avail = 0;
-                        }
-                        avail.min(255) as u8
+                    let i_ref = if is_mono || single_phase_detected {
+                        self.grid.iinst[0] as i32
                     } else {
-                        let max_i = *self.grid.iinst.iter().max().unwrap_or(&0) as i32;
-                        let mut avail = base_85 - max_i + ev_a;
-                        self.overload_125pct = (max_i as f32) > (1.25 * isousc as f32);
-                        if avail < 0 {
-                            avail = 0;
-                        }
-                        avail.min(255) as u8
+                        *self.grid.iinst.iter().max().unwrap_or(&0) as i32
+                    };
+                    let mut avail = ((isousc as f32) * 0.85 - (i_ref as f32)) as i32 + ev_a;
+                    let ratio = ((i_ref as f32) / (isousc as f32)) * 100.0;
+                    self.overload_125pct = (ratio as i32) >= 125;
+                    if avail < 0 {
+                        avail = 0;
                     }
+                    avail.min(255) as u8
                 } else {
                     self.cc_tic
                 }
@@ -304,7 +304,8 @@ impl TicRuntimeState {
             }
         } else if self.dom_shed_active {
             if let Some(resume_at) = self.dom_shed_resume_at_ms {
-                if now_ms >= resume_at && !self.overload_125pct && self.cc_tic >= 8 {
+                // tic_load_shedding.cpp:134-194: +1 A hysteresis on resume after shedding
+                if now_ms >= resume_at && !self.overload_125pct && self.cc_tic >= 9 {
                     self.dom_shed_active = false;
                     self.dom_shed_resume_at_ms = None;
                 }
@@ -573,7 +574,8 @@ impl TicRuntimeState {
             }
         } else if self.dom_shed_active {
             if let Some(resume_at) = self.dom_shed_resume_at_ms {
-                if now_ms >= resume_at && !self.overload_125pct && self.cc_tic >= 8 {
+                // tic_load_shedding.cpp:134-194: +1 A hysteresis on resume after shedding
+                if now_ms >= resume_at && !self.overload_125pct && self.cc_tic >= 9 {
                     self.dom_shed_active = false;
                     self.dom_shed_resume_at_ms = None;
                 }

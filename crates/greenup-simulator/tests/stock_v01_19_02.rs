@@ -196,6 +196,7 @@ fn test_stock_tic_detection_and_standard_mono_overflow_quirk() {
         feed_mode: TicFeedMode::Standard9600,
         pref_kva: 9,
         urms: [230, 230, 230],
+        irms: [40, 0, 0],
         irms1: 40, // 9*1000*0.85/230 - 40 = 33.2 - 40 = -6.8 -> wraps in u8!
         is_hc: true,
         ..Default::default()
@@ -244,10 +245,11 @@ fn test_faults_and_update_auth_crc() {
     assert!(f_rec.contains(&"E:0000".to_string()));
     assert!(f_rec.contains(&"State:A".to_string()));
 
-    // Diode missing E:0009 -> State:R until unplug
+    // Diode missing E:0009 (checked at CP=6V in State:C) -> State:R until unplug
     eng.set_diode_ok(false);
     eng.event_plug();
-    let f_diode = eng.advance(Duration::from_secs(5));
+    eng.advance(Duration::from_secs(5));
+    let f_diode = eng.set_cp_level(CpLevel::V6);
     assert!(f_diode.contains(&"E:0009".to_string()));
     assert!(f_diode.contains(&"State:R".to_string()));
     let f_unplug = eng.event_unplug();
@@ -1137,4 +1139,159 @@ fn test_m7_supervisor_command_side_effects() {
         vec!["---service menu---"]
     );
     assert!(eng_srv.handle_command("State?").is_empty());
+}
+
+#[test]
+fn test_m1_to_m9_minor_fidelity_fixes() {
+    // m1: Domestic unplug in State:F accumulates WT (not CT); E:0011 in G/H accumulates CT (not WT)
+    let mut eng_f = new_stock_engine("058004", 1);
+    eng_f.event_dom_plug(true);
+    eng_f.advance(Duration::from_secs(3));
+    let f_wt = eng_f.event_dom_plug(false);
+    let ticket_f = f_wt.iter().find(|x| x.starts_with("WT:")).unwrap();
+    let p: Vec<&str> = ticket_f.split(':').collect();
+    assert_eq!(p[3], "3", "State:F exit must record 3s in WT: {}", ticket_f);
+    assert_eq!(p[7], "0", "State:F exit must record 0s in CT: {}", ticket_f);
+
+    let mut eng_ov = new_stock_engine("058004", 1);
+    eng_ov.event_dom_plug(true);
+    eng_ov.advance(Duration::from_secs(8)); // F -> H
+    assert_eq!(eng_ov.state.state, 'H');
+    eng_ov.board.physics.dom_load_amps = 25.0; // >= 19.2A triggers E:0011 after 8s
+    let f_ov = eng_ov.advance(Duration::from_secs(12));
+    let ticket_ov = f_ov
+        .iter()
+        .find(|x| x.starts_with("WT:"))
+        .expect("E:0011 must emit DOM WT ticket");
+    let po: Vec<&str> = ticket_ov.split(':').collect();
+    let ct_s: u32 = po[7].parse().unwrap();
+    assert!(
+        ct_s >= 7,
+        "E:0011 in State:H must record charge duration in CT: {}",
+        ticket_ov
+    );
+
+    // m2: Fast PWM OCR3A math (pwm + 1) / 250 * 100 * 0.6
+    let inp = greenup_simulator::setpoint::SetpointInputs {
+        ccs: 32,
+        cc_ca: 32,
+        cp_direct_request: false,
+        tic_enabled: false,
+        cc_tic: 32,
+        kit_com: true,
+        cc_bles: 32,
+        modbus_limit_flag: false,
+        cc_blesh: 32,
+        cc_el: 32,
+        cc_co: 16,
+        is_single_phase: true,
+        single_phase_detected: true,
+    };
+    let res = greenup_simulator::setpoint::compute_setpoint(inp);
+    assert_eq!(res.pwm_ocr, 66);
+    assert!(
+        (res.pwm_advertised_amps - 16.08).abs() < 0.01,
+        "Expected (66+1)/250*60 = 16.08A, got {}",
+        res.pwm_advertised_amps
+    );
+
+    // m3: Invalid PP cable capacity is ignored (EVPlugged stays false)
+    let mut eng_pp = new_stock_engine("058001", 1);
+    eng_pp.event_plug_with_cable(17);
+    assert!(!eng_pp.board.physics.ev_plugged);
+    assert_eq!(eng_pp.state.state, 'A');
+    eng_pp.event_plug_with_cable(32);
+    assert!(eng_pp.board.physics.ev_plugged);
+    assert_eq!(eng_pp.state.state, 'B');
+
+    // m4: State:W ramps current down at 15 A/s instead of snapping to 0 immediately
+    let mut eng_w = new_stock_engine("058001", 1);
+    eng_w.handle_command("CC:32");
+    eng_w.event_plug();
+    eng_w.advance(Duration::from_secs(5));
+    eng_w.event_charge();
+    eng_w.advance(Duration::from_secs(10));
+    let i_before = eng_w.state.measured_current;
+    assert!(i_before > 25.0);
+    eng_w.handle_command("SBNOK");
+    assert_eq!(eng_w.state.state, 'W');
+    eng_w.advance(Duration::from_millis(500));
+    assert!(
+        eng_w.state.measured_current > 10.0 && eng_w.state.measured_current < i_before,
+        "State:W must ramp down smoothly, before={}, after 500ms={}",
+        i_before,
+        eng_w.state.measured_current
+    );
+
+    // m5: Diode fault E:0009 checked only at CP=6V (not 9V); jammed lock -> E:0002
+    let mut eng_d = new_stock_engine("058001", 1);
+    eng_d.event_plug();
+    eng_d.advance(Duration::from_secs(5)); // State:C at CP=9V
+    assert_eq!(eng_d.state.state, 'C');
+    eng_d.set_diode_ok(false);
+    assert_eq!(eng_d.state.state, 'C', "E:0009 must NOT fire while CP=9V");
+    eng_d.set_cp_level(greenup_simulator::physics::CpLevel::V6);
+    assert_eq!(eng_d.state.state, 'R');
+    assert_eq!(eng_d.state.error_code, "0009");
+
+    // m6: State:R stops auto-rebooting when FaultCount >= 4 or in External/OCPP mode
+    let mut eng_r = new_stock_engine("058001", 1);
+    eng_r.board.eeprom.fault_count = 4;
+    eng_r.board.error_code = "0010".to_string();
+    eng_r.board.state = 'R';
+    eng_r.board.fault_latched = true;
+    eng_r.board.fault_time_ms = eng_r.board.now_ms;
+    eng_r.advance(Duration::from_secs(7));
+    assert_eq!(
+        eng_r.state.state, 'R',
+        "State:R must stay latched when FaultCount >= 4"
+    );
+
+    // m7: Boot in sleep mode emits E:0000, State:A, RaspberryPi?, State:Y
+    let mut eng_slp = new_stock_engine("058001", 1);
+    eng_slp.board.eeprom.sleep_mode = true;
+    let boot = eng_slp.board.boot_frames();
+    assert_eq!(boot, vec!["E:0000", "State:A", "RaspberryPi?", "State:Y"]);
+
+    // m7: FM:6 (OCPP) enables kit_com at boot
+    let mut eeprom_ocpp = greenup_simulator::profile::EepromState::from_config(
+        &EngineConfig::for_reference("058001", 1),
+    );
+    eeprom_ocpp.op_mode = greenup_simulator::profile::OpMode::Ocpp;
+    let st_ocpp = greenup_simulator::fsm::BoardState::from_eeprom(
+        EngineConfig::for_reference("058001", 1),
+        eeprom_ocpp,
+    );
+    assert!(st_ocpp.kit_com);
+
+    // m8: ModbusEMA:1 emits Freq/Volt/DLMCI/Ener/MP at 1 Hz
+    let mut eng_em = new_stock_engine("058001", 1);
+    eng_em.handle_command("ModbusEMA:1");
+    let f_em = eng_em.advance(Duration::from_secs(1));
+    assert!(f_em.iter().any(|x| x.starts_with("Freq:")));
+    assert!(f_em.iter().any(|x| x.starts_with("Volt:")));
+    assert!(f_em.iter().any(|x| x.starts_with("DLMCI:")));
+    assert!(f_em.iter().any(|x| x.starts_with("Ener:")));
+    assert!(f_em.iter().any(|x| x.starts_with("MP:")));
+
+    // m9: Default ModbusB == 3, OCPPCTO == 60_000, Dec:0 suppressed in State:A, front button events
+    let eng_def = new_stock_engine("058001", 1);
+    assert_eq!(eng_def.board.eeprom.modbus_baud, 3);
+    assert_eq!(eng_def.board.ocpp_cto_ms, 60_000);
+
+    let mut eng_btn = new_stock_engine("058001", 1);
+    let f_short = eng_btn.event_button_short();
+    assert!(f_short.contains(&"SBF:1".to_string()));
+    assert!(eng_btn.board.sb);
+    eng_btn.event_button_long();
+    assert!(eng_btn.board.aux_relay);
+
+    let mut eng_dec = new_stock_engine("058001", 1);
+    eng_dec.board.dec_ms = 1000;
+    let f_dec_a = eng_dec.advance(Duration::from_secs(2));
+    assert!(
+        !f_dec_a.contains(&"Dec:0".to_string()),
+        "Dec:0 must not fire in State:A: {:?}",
+        f_dec_a
+    );
 }

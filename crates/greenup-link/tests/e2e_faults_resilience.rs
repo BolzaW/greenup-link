@@ -99,3 +99,54 @@ async fn test_e2e_watchdog_timeout_on_serial_silence() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
+
+#[tokio::test]
+async fn test_e2e_mains_loss_during_active_charge_and_recovery() {
+    // M1: Mains loss during active T2S charge emits E:0012 -> State:U (6.1s decel) -> State:V
+    // and cleanly recovers after mains restoration.
+    let mut rig = TestRig::start(TestRigOptions::stock("058001")).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    rig.trigger_p1(UserEvent::Plug).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
+    rig.trigger_p1(UserEvent::Charge).await;
+    rig.wait_connector_charging(1, Duration::from_secs(9)).await;
+
+    // Cut mains during active charge -> E:0012 + State:U first (not instant State:V)
+    rig.trigger_p1(UserEvent::Mains(false)).await;
+    let u_snap = rig
+        .wait_snapshot(
+            Duration::from_secs(3),
+            "E:0012 and State:U on active-charge mains loss",
+            |s| {
+                s.connectors[0].status.error_code == "0012"
+                    && s.connectors[0].status.raw_code == "U"
+            },
+        )
+        .await;
+    assert_eq!(format!("{:?}", u_snap.connectors[0].status.ocpp), "Faulted");
+
+    // After 6.1s deceleration in State:U -> transitions to State:V (unlocks & closes session)
+    let v_snap = rig
+        .wait_snapshot(Duration::from_secs(9), "State:V after State:U decel", |s| {
+            s.connectors[0].status.raw_code == "V" && !s.connectors[0].status.charging
+        })
+        .await;
+    assert_eq!(v_snap.connectors[0].status.error_code, "0012");
+    assert_eq!(format!("{:?}", v_snap.connectors[0].status.ocpp), "Faulted");
+
+    // Restore mains -> board soft-reboots and clears E:0012
+    rig.trigger_p1(UserEvent::Mains(true)).await;
+    rig.wait_snapshot(
+        Duration::from_secs(8),
+        "Recovered E:0000 after mains restore",
+        |s| s.connectors[0].status.error_code == "0000" && s.connectors[0].status.raw_code != "V",
+    )
+    .await;
+
+    rig.trigger_p1(UserEvent::Unplug).await;
+    rig.wait_connector_state(1, "A", Duration::from_secs(4))
+        .await;
+    rig.shutdown();
+}

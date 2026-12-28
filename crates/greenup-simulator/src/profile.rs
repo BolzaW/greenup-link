@@ -283,7 +283,7 @@ impl EepromState {
             modbus_ema: false,
             modbus_dlma: false,
             modbus_parity: 1, // Even
-            modbus_baud: 2,   // 19200
+            modbus_baud: 3,   // 19200 (sketch_globals.cpp:64)
             modbus_sb: 0,     // 1 stop bit
             fault_count: 0,
             session_count: 0,

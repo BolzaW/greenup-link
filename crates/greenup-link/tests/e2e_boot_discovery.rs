@@ -109,3 +109,40 @@ async fn test_e2e_dip_switch_limit_and_manual_init() {
 
     rig.shutdown();
 }
+
+#[tokio::test]
+async fn test_e2e_boot_with_dip3_fm2_and_enable_via_api() {
+    // M7: Booting with DIP3=true places the board natively in FM:2 (FM2:1) at startup.
+    // greenup-link preserves FM:2 (force_fm1 only resets unsupported FM:4/5/6), exposing
+    // charge_authorized == false, until POST /api/charge {"action":"enable"} switches to FM2:0.
+    let mut opts = TestRigOptions::stock("058001");
+    opts.dip_switches = Some([false, false, true, false]);
+
+    let mut rig = TestRig::start(opts).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    let raw_boot: serde_json::Value = rig.http_get("/api/driver/raw?side=1").await.json();
+    assert_eq!(raw_boot["atmega"]["dip3"], "1");
+    assert_eq!(raw_boot["atmega"]["fm"], "2");
+    assert_eq!(raw_boot["atmega"]["fm2"], true);
+    assert!(!rig.snapshot().connectors[0].control.charge_authorized);
+
+    // Enabling charge via REST switches to FM2:0 and sets charge_authorized == true
+    let en_res = rig
+        .http_post_json("/api/charge", r#"{"action":"enable"}"#, &[])
+        .await;
+    assert_eq!(en_res.status, 200);
+
+    let snap_en = rig
+        .wait_snapshot(
+            Duration::from_secs(5),
+            "charge_authorized after enable",
+            |s| s.connectors[0].control.charge_authorized,
+        )
+        .await;
+    assert!(snap_en.connectors[0].control.charge_authorized);
+    let raw_en: serde_json::Value = rig.http_get("/api/driver/raw?side=1").await.json();
+    assert_eq!(raw_en["atmega"]["fm2"], false);
+
+    rig.shutdown();
+}

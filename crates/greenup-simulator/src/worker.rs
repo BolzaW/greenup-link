@@ -26,6 +26,8 @@ pub enum UserEvent {
     TicGrid(TicGridInput),
     Fault(String),
     ClearFault,
+    ButtonShort,
+    ButtonLong,
 }
 
 #[derive(Debug, Clone)]
@@ -165,6 +167,8 @@ impl AtmegaWorker {
                                 }
                                 UserEvent::Fault(code) => eng.event_fault(&code),
                                 UserEvent::ClearFault => eng.event_clear_fault(),
+                                UserEvent::ButtonShort => eng.event_button_short(),
+                                UserEvent::ButtonLong => eng.event_button_long(),
                             }
                         };
 

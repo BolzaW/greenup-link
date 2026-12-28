@@ -200,7 +200,7 @@ impl BoardState {
             badge_accepted: false,
             ocpp_status: "Available".to_string(),
             ocpp_pac: false,
-            ocpp_cto_ms: 30_000,
+            ocpp_cto_ms: 60_000,
             fcs: false,
             rs485_tm: false,
             ble_tm: false,
@@ -245,6 +245,10 @@ impl BoardState {
             selftest_f_started_ms: None,
         };
 
+        // m7 (board_setup.cpp:517, 531): FM:5 / FM:6 enable RaspberryPiMode at boot
+        if st.external_mode || st.ocpp_mode {
+            st.kit_com = true;
+        }
         if st.eeprom.sleep_mode {
             st.state = 'Y';
         }
@@ -299,6 +303,17 @@ impl BoardState {
             self.error_code = "0003".to_string();
             self.state = 'T';
             return vec!["E:0003".to_string(), "State:T".to_string()];
+        }
+
+        // m7 (board_setup.cpp:705, 728-731): sleep mode emits State:A, RaspberryPi?, then State:Y
+        if self.eeprom.sleep_mode {
+            self.state = 'Y';
+            return vec![
+                "E:0000".to_string(),
+                "State:A".to_string(),
+                "RaspberryPi?".to_string(),
+                "State:Y".to_string(),
+            ];
         }
 
         vec![
@@ -557,10 +572,11 @@ impl BoardState {
 
             self.physics.step_electrical(
                 (chunk as f32) / 1000.0,
-                self.is_t2s_charge(),
+                self.is_t2s_charge() || self.state == 'W' || self.state == 'U',
                 self.is_dom_charge(),
                 self.config.phases,
                 self.pwm_advertised_amps,
+                self.state == 'W' || self.state == 'U',
             );
 
             self.step_fsm(&mut out);
@@ -646,10 +662,25 @@ impl BoardState {
             }
         }
 
-        // Deferred start countdown (in FM:1)
-        if self.dec_ms > 0 && self.now_ms.saturating_sub(self.deferred_ref_ms) >= self.dec_ms {
+        // Deferred start countdown (in FM:1): Dec:0 emitted on expiry in State:B / State:F (not State:A)
+        if self.dec_ms > 0
+            && matches!(self.state, 'B' | 'F')
+            && self.now_ms.saturating_sub(self.deferred_ref_ms) >= self.dec_ms
+        {
             self.dec_ms = 0;
             out.push("Dec:0".to_string());
+        }
+
+        // m8 (periodic_tasks.cpp:451-518): external RS485 energy meter frames at 1 Hz
+        if self.eeprom.modbus_ema {
+            let v = self.physics.voltage;
+            let i0 = self.physics.measured_currents[0];
+            let p_w = v * i0;
+            out.push("Freq:50.00".to_string());
+            out.push(format!("Volt:{:.2}", v));
+            out.push(format!("DLMCI:{:.2}", i0));
+            out.push(format!("Ener:{}", self.eeprom.total_energy_wh));
+            out.push(format!("MP:{:.2}", p_w));
         }
 
         // Active charging: CPh, CCI, HP/HC counters, overcurrent 8s protection
@@ -788,7 +819,8 @@ impl BoardState {
                 self.physics.t2s_locked = false;
             }
         } else {
-            self.dom_wait_cumul_ms += self.now_ms.saturating_sub(self.dom_charge_start_ms);
+            // charge_end.cpp:73-122: E:0011 in G/H accumulates charge time into CT (dom_charge_cumul_ms)
+            self.dom_charge_cumul_ms += self.now_ms.saturating_sub(self.dom_charge_start_ms);
             self.close_dom_session(out);
         }
     }
@@ -1007,8 +1039,12 @@ impl BoardState {
                         out.push("State:A".to_string());
                     }
                 } else if self.fault_latched
+                    && !self.external_mode
+                    && !self.ocpp_mode
+                    && self.eeprom.fault_count < 4
                     && self.now_ms.saturating_sub(self.fault_time_ms) >= 5000
                 {
+                    // m6 (main_loop.cpp:554-564): auto-reboot only if !External && !OCPP && FaultCount < 4
                     out.push("State:X".to_string());
                     let mut boot = self.soft_reboot();
                     out.append(&mut boot);
@@ -1237,13 +1273,23 @@ impl BoardState {
             return;
         }
 
-        if !self.physics.ev_diode_ok {
+        // m5 (proximity_pilot.cpp:164-171, charge_states.cpp:1508-1520): diode fault E:0009 checked only at CP=6V
+        if self.physics.cp_level == CpLevel::V6 && !self.physics.ev_diode_ok {
             self.physics.cp_pwm_ocr = 255;
-            self.error_code = "0009".to_string();
-            self.state = 'R';
-            self.physics.t2s_locked = false;
-            out.push("E:0009".to_string());
-            out.push("State:R".to_string());
+            if self.physics.lock_jammed {
+                self.error_code = "0002".to_string();
+                self.state = 'R';
+                self.fault_latched = true;
+                self.fault_time_ms = self.now_ms;
+                out.push("E:0002".to_string());
+                out.push("State:R".to_string());
+            } else {
+                self.error_code = "0009".to_string();
+                self.state = 'R';
+                self.physics.t2s_locked = false;
+                out.push("E:0009".to_string());
+                out.push("State:R".to_string());
+            }
             return;
         }
 
@@ -1294,6 +1340,8 @@ impl BoardState {
                 self.physics.overcurrent_sec_count = 0;
                 self.cph_logged = false;
                 self.cph_elapsed_s = 0;
+                // charge_states.cpp:1402: resync LastPublishedSec to avoid immediate CCI:0.15
+                self.last_1s_ms = self.now_ms;
                 out.push(self.format_cc());
                 self.last_cc_publish_ms = self.now_ms;
                 let next_st = if self.is_conditioning_active() {
@@ -1645,7 +1693,8 @@ impl BoardState {
         }
 
         if !self.physics.dom_plug_present {
-            self.dom_charge_cumul_ms += self.now_ms.saturating_sub(self.dom_charge_start_ms);
+            // state_f_handler.cpp:198: leaving State:F accumulates wait time into WT (dom_wait_cumul_ms)
+            self.dom_wait_cumul_ms += self.now_ms.saturating_sub(self.dom_charge_start_ms);
             self.close_dom_session(out);
             self.state = 'A';
             out.push("SBF:0".to_string());
@@ -1682,6 +1731,9 @@ impl BoardState {
             self.physics.contactor2_closed = true;
             self.physics.overcurrent_sec_count = 0;
             self.cph_logged = false;
+            self.cph_elapsed_s = 0;
+            // state_f_handler.cpp:137: resync LastPublishedSec to avoid immediate CCI:0.15
+            self.last_1s_ms = self.now_ms;
             let next_st = if self.is_conditioning_active() {
                 'G'
             } else {
