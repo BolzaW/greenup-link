@@ -488,3 +488,132 @@ async fn test_e2e_three_phase_tic_phase_order_remapping() {
 
     rig_tri.shutdown();
 }
+
+#[tokio::test]
+async fn test_e2e_stock_tic_low_capacity_shedding_and_fm2_disable_during_hc() {
+    // Stock 058001 (1-phase, TIC-capable) covering critical fidelity fixes C1 & C2:
+    // - C2: REST charge disable (FM2:1 + DNOK) must stop & hold charge even while TIC is in HC.
+    // - C1: TIC headroom dropping below 8A must pause cleanly (E -> W -> B, E:0000) without E:0010 fault.
+    let mut rig = TestRig::start(TestRigOptions::stock("058001")).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    // 1. Inject Historic 1200-baud Linky TIC in Off-Peak (HC) with ample headroom (90A subscription)
+    rig.trigger_p1(UserEvent::TicGrid(TicGridInput {
+        feed_mode: TicFeedMode::Historic1200,
+        is_hc: true,
+        isousc: 90,
+        iinst: [10, 0, 0],
+        ..Default::default()
+    }))
+    .await;
+
+    rig.wait_tic_detection_done(Duration::from_secs(12)).await;
+
+    // 2. Plug EV and start charging in HC
+    rig.trigger_p1(UserEvent::Plug).await;
+    rig.wait_connector_state(1, "B", Duration::from_secs(4))
+        .await;
+    rig.trigger_p1(UserEvent::Charge).await;
+    rig.wait_connector_charging(1, Duration::from_secs(8)).await;
+
+    // 3. C2: Disable charge via REST (FM2:1 + DNOK) while TIC is active in Off-Peak (HC)
+    let dis_res = rig
+        .http_post_json("/api/charge", r#"{"action":"disable"}"#, &[])
+        .await;
+    assert_eq!(dis_res.status, 200);
+
+    // Must decelerate cleanly (E -> W -> B) and stay held in State B despite TIC HC
+    rig.wait_connector_state(1, "B", Duration::from_secs(9))
+        .await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let held_snap = rig.snapshot();
+    assert_eq!(held_snap.connectors[0].status.raw_code, "B");
+    assert!(!held_snap.connectors[0].status.charging);
+    assert_eq!(held_snap.connectors[0].status.error_code, "0000");
+
+    // 4. Re-enable charge via REST (FM2:0 + DOK) and wait for active current draw
+    let en_res = rig
+        .http_post_json("/api/charge", r#"{"action":"enable"}"#, &[])
+        .await;
+    assert_eq!(en_res.status, 200);
+    rig.wait_connector_charging(1, Duration::from_secs(8)).await;
+
+    let active_snap = rig
+        .wait_snapshot(
+            Duration::from_secs(6),
+            "active charging current > 5A",
+            |s| s.connectors[0].meter.current_a > 5.0,
+        )
+        .await;
+    let ev_a = active_snap.connectors[0].meter.current_a.round() as u16;
+
+    // 5. C1: Drop TIC headroom below 8A without exceeding 125% overload:
+    //    isousc = 90 => base_85 = 76; iinst = 72 + ev_a => CCTIC = 4A < 8A, iinst < 112.5A.
+    rig.trigger_p1(UserEvent::TicGrid(TicGridInput {
+        feed_mode: TicFeedMode::Historic1200,
+        is_hc: true,
+        isousc: 90,
+        iinst: [72 + ev_a, 0, 0],
+        ..Default::default()
+    }))
+    .await;
+
+    // Must shed cleanly to State B with NO fault (E:0000) instead of crashing into E:0010
+    rig.wait_connector_state(1, "B", Duration::from_secs(10))
+        .await;
+    let shed_snap = rig.snapshot();
+    assert_eq!(shed_snap.connectors[0].status.raw_code, "B");
+    assert!(!shed_snap.connectors[0].status.charging);
+    assert_eq!(shed_snap.connectors[0].status.error_code, "0000");
+
+    rig.trigger_p1(UserEvent::Unplug).await;
+    rig.shutdown();
+}
+
+#[tokio::test]
+async fn test_e2e_mono_station_on_three_phase_linky_tic_phase_remapping() {
+    // C4: A 1-phase station (058001) wired to phase L2 of a 3-phase Linky meter must
+    // still receive URMS1/URMS2/URMS3 from TICInfo? and apply URMS2 via tic_phase_order = [2, 2, 2].
+    let mut opts = TestRigOptions::custom("058001");
+    opts.auto_pull_tic = true;
+    opts.tic_pull_interval_secs = 2;
+    opts.auto_voltage_from_tic = true;
+    opts.tic_phase_order = [2, 2, 2];
+
+    let mut rig = TestRig::start(opts).await;
+    rig.wait_ready(Duration::from_secs(10)).await;
+
+    rig.trigger_p1(UserEvent::TicGrid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        is_hc: true,
+        pref_kva: 18,
+        urms: [226, 239, 231],
+        irms: [6, 4, 2],
+        irms1: 6,
+        sinsts: [1356, 956, 462],
+        ..Default::default()
+    }))
+    .await;
+
+    let snap = rig
+        .wait_snapshot(
+            Duration::from_secs(6),
+            "1-phase station auto-voltage from 3-phase Linky URMS2 (239V)",
+            |s| {
+                let m = &s.connectors[0].meter;
+                m.voltage_source == "tic" && (m.voltage_v - 239.0).abs() < 0.05
+            },
+        )
+        .await;
+    assert_eq!(snap.connectors[0].meter.voltage_v, 239.0);
+    assert_eq!(snap.connectors[0].meter.voltage_source, "tic");
+
+    let tic_res = rig.http_get("/api/tic/info").await;
+    assert_eq!(tic_res.status, 200);
+    let tic_json: serde_json::Value = tic_res.json();
+    assert_eq!(tic_json["telemetry"]["fields"]["URMS1"], 226);
+    assert_eq!(tic_json["telemetry"]["fields"]["URMS2"], 239);
+    assert_eq!(tic_json["telemetry"]["fields"]["URMS3"], 231);
+
+    rig.shutdown();
+}

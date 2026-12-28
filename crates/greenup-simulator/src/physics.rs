@@ -104,7 +104,7 @@ impl Clone for HardwarePhysics {
 }
 
 impl HardwarePhysics {
-    pub fn new(max_amps: u8, phases: u8, noise_enabled: bool, seed: u64) -> Self {
+    pub fn new(max_amps: u8, _phases: u8, noise_enabled: bool, seed: u64) -> Self {
         Self {
             ev_plugged: false,
             cable_pp_amps: 0,
@@ -129,7 +129,9 @@ impl HardwarePhysics {
             rcd_6ma_fault: false,
             measured_currents: [0.0; 3],
             voltage: 230.0,
-            single_phase_detected: phases == 1,
+            // Stock firmware initializes SinglePhaseDetected = 1 even on 3-phase stations
+            // (sketch_globals.cpp:51); it clears only once all 3 phases draw current in D/E.
+            single_phase_detected: true,
             overcurrent_sec_count: 0,
             noise_enabled,
             seed,
@@ -137,13 +139,13 @@ impl HardwarePhysics {
         }
     }
 
-    pub fn reset_volatile(&mut self, phases: u8) {
+    pub fn reset_volatile(&mut self, _phases: u8) {
         self.contactor1_closed = false;
         self.contactor2_closed = false;
         self.t2s_locked = false;
         self.cp_pwm_ocr = 255;
         self.measured_currents = [0.0; 3];
-        self.single_phase_detected = phases == 1;
+        self.single_phase_detected = true;
         self.overcurrent_sec_count = 0;
         self.mains_loss_since_ms = None;
     }

@@ -90,8 +90,16 @@ pub struct BoardState {
     pub dom_charge_cumul_ms: u64,
     pub t2s_hp_s: u32,
     pub t2s_hc_s: u32,
+    pub t2s_hp_avg_a: f32,
+    pub t2s_hc_avg_a: f32,
+    pub t2s_min_current_sum: f32,
+    pub t2s_min_sample_count: u8,
     pub dom_hp_s: u32,
     pub dom_hc_s: u32,
+    pub dom_hp_avg_a: f32,
+    pub dom_hc_avg_a: f32,
+    pub dom_min_current_sum: f32,
+    pub dom_min_sample_count: u8,
 
     pub setpoint_time_ms: u64,
     pub cp_v6_since_ms: Option<u64>,
@@ -189,8 +197,16 @@ impl BoardState {
             dom_charge_cumul_ms: 0,
             t2s_hp_s: 0,
             t2s_hc_s: 0,
+            t2s_hp_avg_a: 0.0,
+            t2s_hc_avg_a: 0.0,
+            t2s_min_current_sum: 0.0,
+            t2s_min_sample_count: 0,
             dom_hp_s: 0,
             dom_hc_s: 0,
+            dom_hp_avg_a: 0.0,
+            dom_hc_avg_a: 0.0,
+            dom_min_current_sum: 0.0,
+            dom_min_sample_count: 0,
             setpoint_time_ms: 0,
             cp_v6_since_ms: None,
             cp_wakeup_done: false,
@@ -322,7 +338,7 @@ impl BoardState {
         if self.t2f {
             return true;
         }
-        if self.tic.enabled && self.tic.overload_125pct {
+        if self.tic.enabled && (self.tic.overload_125pct || self.tic.t2s_shed_active) {
             return false;
         }
         if !self.charge_authorized_fm2 && !self.onoff_contact_mode {
@@ -344,10 +360,7 @@ impl BoardState {
                 && (self.now_ms.saturating_sub(self.deferred_ref_ms) >= 4500 || self.state != 'B');
         }
         if self.charge_authorized_fm2 && !self.onoff_contact_mode {
-            return (self.physics.dry_contact_hc
-                || self.aux_relay
-                || (self.tic.enabled && self.tic.frame_seen && self.tic.tic_is_hc))
-                && self.dom_charge_auth;
+            return (self.physics.dry_contact_hc || self.aux_relay) && self.dom_charge_auth;
         }
         if !self.charge_authorized_fm2 && self.onoff_contact_mode {
             return self.physics.dry_contact_onoff && self.dom_charge_auth;
@@ -591,7 +604,18 @@ impl BoardState {
             if let Some(trace) = trace_opt {
                 out.push(trace);
             }
-            if self.tic.cc_tic != prev_cc_tic && matches!(self.state, 'C' | 'D' | 'E' | 'I') {
+            let is_mono_eff = self.config.phases == 1 || self.physics.single_phase_detected;
+            let prev_t2s_shed = self.tic.t2s_shed_active;
+            self.tic
+                .update_t2s_shedding(self.now_ms, self.state, is_mono_eff, self.aux_relay);
+            if self.tic.t2s_shed_active && !prev_t2s_shed {
+                // Shedding triggered on T2S: let step_fsm pause via W -> B (or C -> B / I -> J)
+                // instead of clamping PWM below threshold and causing a false E:0010.
+                self.step_fsm(out);
+            } else if !self.tic.t2s_shed_active
+                && self.tic.cc_tic != prev_cc_tic
+                && matches!(self.state, 'C' | 'D' | 'E' | 'I')
+            {
                 out.extend(self.recompute_setpoint(true));
             }
         }
@@ -641,18 +665,72 @@ impl BoardState {
                 return;
             }
 
-            // HP/HC counters
+            // HP/HC counters & 60-sample rolling averages (current_monitor.cpp:395-439)
             if self.is_t2s_charge() {
+                let cur = if self.config.phases == 3 && !self.physics.single_phase_detected {
+                    (self.physics.measured_currents[0]
+                        + self.physics.measured_currents[1]
+                        + self.physics.measured_currents[2])
+                        / 3.0
+                } else {
+                    self.physics.measured_currents[0]
+                };
                 if self.physics.dry_contact_hc {
                     self.t2s_hc_s += 1;
                 } else {
                     self.t2s_hp_s += 1;
                 }
+                self.t2s_min_current_sum += cur;
+                self.t2s_min_sample_count += 1;
+                if self.t2s_min_sample_count == 60 {
+                    let avg = self.t2s_min_current_sum / 60.0;
+                    if !self.physics.dry_contact_hc {
+                        if self.t2s_hp_s < 60 {
+                            self.t2s_hp_avg_a = avg;
+                        } else {
+                            let mins = (self.t2s_hp_s / 60) as f32;
+                            self.t2s_hp_avg_a =
+                                (((self.t2s_hp_s - 60) / 60) as f32 * self.t2s_hp_avg_a + avg)
+                                    / mins;
+                        }
+                    } else if self.t2s_hc_s < 60 {
+                        self.t2s_hc_avg_a = avg;
+                    } else {
+                        let mins = (self.t2s_hc_s / 60) as f32;
+                        self.t2s_hc_avg_a =
+                            (((self.t2s_hc_s - 60) / 60) as f32 * self.t2s_hc_avg_a + avg) / mins;
+                    }
+                    self.t2s_min_sample_count = 0;
+                    self.t2s_min_current_sum = 0.0;
+                }
             } else if self.is_dom_charge() {
+                let cur = self.physics.measured_currents[0];
                 if self.physics.dry_contact_hc {
                     self.dom_hc_s += 1;
                 } else {
                     self.dom_hp_s += 1;
+                }
+                self.dom_min_current_sum += cur;
+                self.dom_min_sample_count += 1;
+                if self.dom_min_sample_count == 60 {
+                    let avg = self.dom_min_current_sum / 60.0;
+                    if self.dom_hp_s >= self.dom_hc_s {
+                        let mins = (self.dom_hp_s / 60) as f32;
+                        if mins > 0.0 {
+                            self.dom_hp_avg_a =
+                                (((self.dom_hp_s - 60) / 60) as f32 * self.dom_hp_avg_a + avg)
+                                    / mins;
+                        }
+                    } else {
+                        let mins = (self.dom_hc_s / 60) as f32;
+                        if mins > 0.0 {
+                            self.dom_hc_avg_a =
+                                (((self.dom_hc_s - 60) / 60) as f32 * self.dom_hc_avg_a + avg)
+                                    / mins;
+                        }
+                    }
+                    self.dom_min_sample_count = 0;
+                    self.dom_min_current_sum = 0.0;
                 }
             }
 
@@ -694,8 +772,16 @@ impl BoardState {
         let wt_s = self.t2s_wait_cumul_ms / 1000;
         let ct_s = self.t2s_charge_cumul_ms / 1000;
         if wt_s > 0 || ct_s > 0 {
-            let hp_w = self.t2s_hp_s as f32 * 230.0 * 0.1;
-            let hc_w = self.t2s_hc_s as f32 * 230.0 * 0.1;
+            // power_calc.cpp:42-74: average power in Watts (230V mono, 400V*sqrt(3) 3-phase)
+            let (hp_w, hc_w) = if self.config.phases == 1 || self.physics.single_phase_detected {
+                (self.t2s_hp_avg_a * 230.0, self.t2s_hc_avg_a * 230.0)
+            } else {
+                const TRI_FACTOR: f32 = 400.0 * 1.732_050_8;
+                (
+                    self.t2s_hp_avg_a * TRI_FACTOR,
+                    self.t2s_hc_avg_a * TRI_FACTOR,
+                )
+            };
             out.push(format!(
                 "WT:{}:{}:{}:CT:{}:{}:{}:EVplug:{:.2}:{:.2}:",
                 wt_s / 3600,
@@ -714,11 +800,17 @@ impl BoardState {
         self.t2s_charge_start_ms = 0;
         self.t2s_hp_s = 0;
         self.t2s_hc_s = 0;
+        self.t2s_hp_avg_a = 0.0;
+        self.t2s_hc_avg_a = 0.0;
+        self.t2s_min_current_sum = 0.0;
+        self.t2s_min_sample_count = 0;
         self.cph_logged = false;
         self.fcs = false;
         self.cp_wakeup_done = false;
         self.cp_direct_request = false;
         self.cc_ca = 0;
+        // session_stats.cpp:149 resets SinglePhaseDetected = 1 on every T2S session close.
+        self.physics.single_phase_detected = true;
     }
 
     pub fn close_dom_session(&mut self, out: &mut Vec<String>) {
@@ -728,8 +820,9 @@ impl BoardState {
         let wt_s = self.dom_wait_cumul_ms / 1000;
         let ct_s = self.dom_charge_cumul_ms / 1000;
         if wt_s > 0 || ct_s > 0 {
-            let hp_w = self.dom_hp_s as f32 * 230.0 * 0.1;
-            let hc_w = self.dom_hc_s as f32 * 230.0 * 0.1;
+            // power_calc.cpp:52,71: domestic 2P+T always uses 230V * I_avg (Watts)
+            let hp_w = self.dom_hp_avg_a * 230.0;
+            let hc_w = self.dom_hc_avg_a * 230.0;
             out.push(format!(
                 "WT:{}:{}:{}:CT:{}:{}:{}:DOMplug:{:.2}:{:.2}:",
                 wt_s / 3600,
@@ -748,6 +841,10 @@ impl BoardState {
         self.dom_charge_start_ms = 0;
         self.dom_hp_s = 0;
         self.dom_hc_s = 0;
+        self.dom_hp_avg_a = 0.0;
+        self.dom_hc_avg_a = 0.0;
+        self.dom_min_current_sum = 0.0;
+        self.dom_min_sample_count = 0;
         self.cph_logged = false;
     }
 

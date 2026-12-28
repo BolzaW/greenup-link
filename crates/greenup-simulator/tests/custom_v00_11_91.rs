@@ -37,9 +37,9 @@ fn test_custom_fw_identification_and_stock_isolation() {
         stock.handle_command("SoftwareVersion?"),
         vec!["SoftwareVersion:V01.19.02"]
     );
-    assert_eq!(stock.handle_command("About?"), vec!["Default:About"]);
-    assert_eq!(stock.handle_command("TICMode?"), vec!["Default:TICMode"]);
-    assert_eq!(stock.handle_command("TICInfo?"), vec!["Default:TICInfo"]);
+    assert_eq!(stock.handle_command("About?"), vec!["Default:About?"]);
+    assert_eq!(stock.handle_command("TICMode?"), vec!["Default:TICMode?"]);
+    assert_eq!(stock.handle_command("TICInfo?"), vec!["Default:TICInfo?"]);
     assert_eq!(stock.handle_command("TICMode:1"), vec!["Default:TICMode:1"]);
 }
 
@@ -122,4 +122,61 @@ fn test_custom_fw_update_auth_5_digits() {
     let mut eng = new_custom_engine("058001");
     assert_eq!(eng.handle_command("UpdateAuth:12345"), vec!["UpdateCodeOK"]);
     assert_eq!(eng.handle_command("UpdateAuth:123"), vec!["UpdateCodeNOK"]);
+}
+
+#[test]
+fn test_c4_tic_info_reports_meter_phases_not_station_phases() {
+    // 1. Single-phase station (058001) connected to a 3-phase Linky meter (Standard)
+    let mut mono_station = new_custom_engine("058001");
+    mono_station.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        pref_kva: 18,
+        urms: [226, 238, 231],
+        irms: [6, 4, 2],
+        irms1: 6,
+        sinsts: [1356, 952, 462],
+        is_hc: true,
+        ..Default::default()
+    });
+    mono_station.advance(Duration::from_secs(1));
+    let info_mono = mono_station.handle_command("TICInfo?");
+    assert!(
+        info_mono[0].contains("URMS1:226;URMS2:238;URMS3:231"),
+        "Mono station on 3P Linky must expose URMS2/URMS3, got: {}",
+        info_mono[0]
+    );
+    assert!(info_mono[0].contains("IRMS1:6;IRMS2:4;IRMS3:2"));
+    assert!(info_mono[0].contains("SINSTS1:1356;SINSTS2:952;SINSTS3:462"));
+
+    // 2. Three-phase station (058002) connected to a 1-phase Linky meter (Historic)
+    let mut tri_station = new_custom_engine("058002");
+    tri_station.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Historic1200,
+        isousc: 45,
+        iinst: [12, 0, 0],
+        is_hc: true,
+        ..Default::default()
+    });
+    tri_station.advance(Duration::from_secs(1));
+    let info_tri = tri_station.handle_command("TICInfo?");
+    assert!(
+        info_tri[0].contains("IINST:12;ISOUSC:45") && !info_tri[0].contains("IINST2:"),
+        "3P station on 1P Linky must NOT invent IINST2/IINST3, got: {}",
+        info_tri[0]
+    );
+
+    // 3. Explicit three_phase_meter override forces 3P registers even at 0 A
+    mono_station.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        pref_kva: 18,
+        urms: [230, 231, 229],
+        irms: [0, 0, 0],
+        irms1: 0,
+        sinsts: [0, 0, 0],
+        three_phase_meter: Some(true),
+        is_hc: true,
+        ..Default::default()
+    });
+    let info_forced = mono_station.handle_command("TICInfo?");
+    assert!(info_forced[0].contains("URMS1:230;URMS2:231;URMS3:229"));
 }

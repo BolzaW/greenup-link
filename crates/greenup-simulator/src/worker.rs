@@ -68,9 +68,9 @@ impl AtmegaWorker {
                 match file.read(&mut byte) {
                     Ok(0) => break, // EOF / slave closed
                     Ok(_) => {
-                        if byte[0] == b'\r' || byte[0] == b'\n' {
+                        if byte[0] == b'\r' {
                             if !buf.is_empty() {
-                                let line = String::from_utf8_lossy(&buf).trim().to_string();
+                                let line = String::from_utf8_lossy(&buf).into_owned();
                                 buf.clear();
                                 if !line.is_empty() && rx_in.blocking_send(line).is_err() {
                                     break;
