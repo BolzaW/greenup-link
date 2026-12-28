@@ -914,7 +914,7 @@ impl BoardState {
                 Some(since) if self.now_ms.saturating_sub(since) >= 400 => {
                     self.error_code = "0012".to_string();
                     out.push("E:0012".to_string());
-                    if matches!(self.state, 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I') {
+                    if matches!(self.state, 'C'..='I') {
                         // mainsHandleLossKeepLeds -> State:U (CP +12V, decelerate up to 6.1s)
                         self.physics.cp_pwm_ocr = 255;
                         self.cp_direct_request = false;
