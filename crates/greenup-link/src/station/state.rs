@@ -501,6 +501,14 @@ impl AppState {
                             if self.sessions.is_active_for_side(side) {
                                 self.sessions
                                     .on_state_change_for_side(side, state_val, &tel);
+                                // Type 2S preemption over an active domestic (Schuko) session
+                                // increments ATmega EEPROM SessionCount again.
+                                if state_val == "B"
+                                    && crate::session::is_domestic_state(&prev_state)
+                                    && !usb.sniffer_mode
+                                {
+                                    should_query_session_count = true;
+                                }
                             } else if crate::session::is_session_start_state(state_val) {
                                 self.sessions.start_session_for_side(side, state_val, &tel);
                                 if prev_state == "A" && !usb.sniffer_mode {

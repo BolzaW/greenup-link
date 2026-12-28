@@ -104,34 +104,32 @@ check_updates = true
 # - false : Disables automatic FM:1 enforcement (for debugging).
 force_fm1 = true
 
-# --- Custom Firmware (V00.X.X) ---
-# Enable detection and support for custom ATmega2560 firmwares (V00.X.X).
+# --- Custom Firmware Options (requires custom_firmware = true + V00.X.X) ---
+# Enable detection and support for custom ATmega2560 firmwares (V00.11.90+).
 # - false : (Default) Disabled. Strict stock Legrand protocol only; no custom commands are ever sent.
-# - true  : Enables custom firmware detection (About?, TICMode?, TICMode:X, TICInfo?, float CC, 6A floor,
-#           and on V00.11.92+: SessionCount?, TotalEnergy?, 30s TIC signal-loss expiration).
+# - true  : Enables custom firmware detection (V00.11.90+: About?, TICMode?, TICMode:X, TICInfo?,
+#           float CC, 6A floor; V00.11.92+: SessionCount?, TotalEnergy?, 30s TIC signal-loss expiration).
 custom_firmware = false
 
-# Automatically poll Linky TIC telemetry (TICInfo?) at the interval configured by `tic_pull_interval_secs`.
-# Only active when custom_firmware = true and a custom firmware (V00.X.X) is detected.
+# [Custom FW V00.11.90+] Automatically poll Linky TIC telemetry (TICInfo?) at `tic_pull_interval_secs`.
 # - false : (Default) No automatic polling (manual pull via REST/MQTT remains available).
 # - true  : Polls TICInfo? periodically when custom firmware is active.
 auto_pull_tic = false
 
-# Interval / cache freshness duration (in seconds) for Linky TIC telemetry pulls (`TICInfo?`).
+# [Custom FW V00.11.90+] Interval / cache freshness duration (in seconds) for TIC telemetry pulls (`TICInfo?`).
 # Used both as the polling period when `auto_pull_tic = true` and as the freshness cache window
 # for manual refresh requests (`POST /api/tic/refresh`, `POST /api/tic/info`, and MQTT `tic/pull/set`).
 # Minimum: 1 second. Default: 10
 tic_pull_interval_secs = 10
 
-# Automatically use Linky TIC phase voltages (URMS1..3) for power/energy calculations whenever
-# fresh TIC standard telemetry is available and no external voltage override is active.
+# [Custom FW V00.11.90+] Automatically use Linky TIC phase voltages (URMS1..3) for power/energy calculations
+# whenever fresh TIC standard telemetry is available and no external voltage override is active.
 # External voltage injected via REST (POST /api/voltage) or MQTT (.../set) always takes priority.
-# Note: requires fresh TIC updates (e.g. `auto_pull_tic = true` on custom firmware).
 # - true  : (Default) Uses fresh URMS1..3 automatically (freshness TTL = max(60s, 3 * tic_pull_interval_secs)).
 # - false : Disables automatic TIC voltage usage (external or default 230V only).
 auto_voltage_from_tic = true
 
-# Mapping from station phases [L1, L2, L3] to Linky TIC phases (1=URMS1, 2=URMS2, 3=URMS3).
+# [Custom FW V00.11.90+] Mapping from station phases [L1, L2, L3] to Linky TIC phases (1=URMS1, 2=URMS2, 3=URMS3).
 # Useful when:
 #   - a single-phase station is wired on house phase L2 or L3: e.g. `tic_phase_order = [2]` or `[3]`
 #   - a three-phase station (or its L1 domestic socket) has rotated phases relative to the Linky meter:
@@ -139,10 +137,9 @@ auto_voltage_from_tic = true
 # Default: [1, 2, 3]
 tic_phase_order = [1, 2, 3]
 
-# Automatically synchronize `lifetime_energy_wh` from the board's EEPROM odometer (`TotalEnergy?`)
-# at greenup-link startup (monotonically: only raises the counter if the board's EEPROM value is higher).
-# Only active when `custom_firmware = true` and firmware is `V00.11.92` or newer.
-# Never overwrites live trapezoidal energy integration during or at the end of a charging session.
+# [Custom FW V00.11.92+] Automatically synchronize `lifetime_energy_wh` from the board's EEPROM odometer
+# (`TotalEnergy?`) at greenup-link startup (monotonically: only raises the counter if the board's EEPROM
+# value is higher). Never overwrites live trapezoidal energy integration during or at the end of a session.
 # - true  : (Default) Backfills historical/offline/OverlayFS lifetime energy from ATmega EEPROM at startup.
 # - false : Disables automatic startup sync (manual calibration via REST/MQTT remains available).
 auto_sync_eeprom_energy = true

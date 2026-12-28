@@ -1467,3 +1467,125 @@ fn test_v00_11_92_lifetime_sessions_tic_availability_and_stale_purge() {
     assert!(stale.contains(&"greenup/connector/1/grid/tic/sinsts".to_string()));
     assert!(!stale.iter().any(|t| t.ends_with("/grid/tic/mode")));
 }
+
+#[test]
+fn test_ha_discovery_removals_on_downgrade_or_disable() {
+    use crate::mqtt::discovery_ha::generate_ha_discovery_removals;
+    use std::collections::BTreeSet;
+
+    let mut known_tic = BTreeSet::new();
+    known_tic.insert("1:URMS1".to_string());
+    known_tic.insert("1:SINSTS".to_string());
+
+    // 1. V00.11.92 active -> nothing removed
+    let mut snap = StationSnapshot {
+        station: StationData {
+            vendor: "Legrand".to_string(),
+            model: "058001".to_string(),
+            serial_number: "REM12345".to_string(),
+            hardware_version: "V1.0".to_string(),
+            firmware_version: "V00.11.92".to_string(),
+            link_version: "2.5.0".to_string(),
+            serial_connection: SerialConnection {
+                status: SerialStatus::UsbConnected,
+                port: "/dev/ttyUSB0".to_string(),
+                message: "Connected".to_string(),
+                sniffer_mode: false,
+                last_rx_secs_ago: Some(0),
+            },
+            is_dual: false,
+            available_connectors: vec![1],
+            production_date: None,
+            bluetooth_enabled: None,
+            mac_address: None,
+            capabilities: None,
+            board_code: None,
+            custom_firmware_active: Some(true),
+            custom_firmware_about: None,
+            update: crate::update::UpdateInfo::initial("2.5.0"),
+        },
+        connectors: vec![ConnectorData {
+            id: 1,
+            status: ConnectorStatus {
+                ocpp: OcppChargePointStatus::Available,
+                iec: "A".to_string(),
+                raw_code: "A".to_string(),
+                active_socket: "none".to_string(),
+                vehicle_connected: false,
+                charging: false,
+                session_stopped: false,
+                charge_complete: false,
+                local_override: false,
+                error_code: String::new(),
+                error_description: None,
+            },
+            control: ConnectorControl {
+                setpoint_amps: 16,
+                setpoint_amps_f: None,
+                applied_limit_amps: 16,
+                min_allowed_amps: 6,
+                max_hardware_amps: 32,
+                charge_authorized: true,
+                local_override: false,
+                pilot_voltage: Some(12),
+            },
+            meter: ConnectorMeter {
+                power_w: 0.0,
+                energy_kwh: 0.0,
+                energy_total_wh: 0.0,
+                lifetime_energy_kwh: 0.0,
+                lifetime_energy_wh: 0.0,
+                lifetime_sessions: Some(10),
+                current_a: 0.0,
+                currents_a: [0.0, 0.0, 0.0],
+                voltage_v: 230.0,
+                voltages_v: [230.0, 0.0, 0.0],
+                voltage_source: "default".to_string(),
+                voltage_sources: [
+                    "default".to_string(),
+                    "default".to_string(),
+                    "default".to_string(),
+                ],
+                voltage_ttl_remaining_s: None,
+                frequency_hz: 50.0,
+            },
+            grid: ConnectorGrid {
+                tic_connected: false,
+                tic_mode: "none".to_string(),
+                tic_baud_rate: None,
+                operating_mode: None,
+                telemetry: None,
+            },
+        }],
+    };
+    assert!(generate_ha_discovery_removals(&snap, &known_tic).is_empty());
+
+    // 2. Downgrade to V00.11.91 -> clears ONLY lifetime_sessions
+    snap.station.firmware_version = "V00.11.91".to_string();
+    snap.connectors[0].meter.lifetime_sessions = None;
+    let rem91 = generate_ha_discovery_removals(&snap, &known_tic);
+    assert_eq!(
+        rem91,
+        vec!["homeassistant/sensor/greenup_REM12345/point_1_lifetime_sessions/config"]
+    );
+
+    // 3. Downgrade to stock V01.19.02 (or custom_firmware=false) -> clears all custom + known TIC entities
+    snap.station.firmware_version = "V01.19.02".to_string();
+    snap.station.custom_firmware_active = None;
+    let rem_stock = generate_ha_discovery_removals(&snap, &known_tic);
+    assert!(rem_stock.contains(
+        &"homeassistant/select/greenup_REM12345/point_1_tic_operating_mode/config".to_string()
+    ));
+    assert!(rem_stock
+        .contains(&"homeassistant/button/greenup_REM12345/point_1_tic_pull/config".to_string()));
+    assert!(rem_stock.contains(
+        &"homeassistant/sensor/greenup_REM12345/point_1_tic_frame_mode/config".to_string()
+    ));
+    assert!(rem_stock.contains(
+        &"homeassistant/sensor/greenup_REM12345/point_1_lifetime_sessions/config".to_string()
+    ));
+    assert!(rem_stock
+        .contains(&"homeassistant/sensor/greenup_REM12345/point_1_tic_urms1/config".to_string()));
+    assert!(rem_stock
+        .contains(&"homeassistant/sensor/greenup_REM12345/point_1_tic_sinsts/config".to_string()));
+}

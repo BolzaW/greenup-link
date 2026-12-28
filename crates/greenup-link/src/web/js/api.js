@@ -812,7 +812,7 @@ async function fetchTelemetry() {
         if (typeof onTelemetryUpdateForSessions === 'function') {
             onTelemetryUpdateForSessions(data);
         }
-        updateSessionLifetimeBadge(conn);
+        updateSessionLifetimeBadge(conn, Boolean(station && station.is_dual));
 
     } catch (err) {
         if (reqSeq !== telemetryRequestSeq || lastSuccessfulTelemetrySeq > reqSeq) {
@@ -1324,7 +1324,7 @@ function renderEnergyCard(conn) {
     }
 }
 
-function updateSessionLifetimeBadge(conn) {
+function updateSessionLifetimeBadge(conn, isDual) {
     const badge = document.getElementById('sessionLifetimeBadge');
     if (!badge) return;
     const count = conn && conn.meter ? conn.meter.lifetime_sessions : null;
@@ -1333,10 +1333,13 @@ function updateSessionLifetimeBadge(conn) {
         badge.textContent = '';
         return;
     }
-    badge.textContent = `#${Math.round(count)}`;
-    badge.title = typeof t === 'function'
+    const rounded = Math.round(count);
+    const pointId = conn && conn.id != null ? conn.id : 1;
+    badge.textContent = isDual ? `P${pointId} #${rounded}` : `#${rounded}`;
+    const baseTitle = typeof t === 'function'
         ? t('sessions.lifetime_count_title', 'Total lifetime charging sessions (station EEPROM)')
         : 'Total lifetime charging sessions (station EEPROM)';
+    badge.title = isDual ? `Point ${pointId} — ${baseTitle}` : baseTitle;
     badge.classList.remove('hidden');
 }
 

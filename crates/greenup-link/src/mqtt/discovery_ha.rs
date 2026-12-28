@@ -641,3 +641,76 @@ pub fn generate_ha_discovery_payloads(
 
     configs
 }
+
+/// Returns retained Home Assistant discovery config topics that should be cleared
+/// (by publishing an empty retained payload) when custom firmware support is inactive
+/// or downgraded (e.g. `V00.11.92` -> `V00.11.91` or `V00.X.X` -> stock `V01.X.X`).
+pub fn generate_ha_discovery_removals(
+    snapshot: &StationSnapshot,
+    known_tic_keys: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    let serial_raw = if !snapshot.station.serial_number.is_empty() {
+        &snapshot.station.serial_number
+    } else if !snapshot.station.model.is_empty() {
+        &snapshot.station.model
+    } else {
+        return Vec::new();
+    };
+    let clean_serial = sanitize_identifier(serial_raw);
+    let custom_active = snapshot.station.custom_firmware_active == Some(true);
+    let custom_spec = if custom_active {
+        greenup_protocol::custom::CustomFirmwareSpec::from_version(
+            &snapshot.station.firmware_version,
+        )
+    } else {
+        None
+    };
+
+    let mut removals = Vec::new();
+    for conn in &snapshot.connectors {
+        let id = conn.id;
+        let conn_is_custom = custom_active
+            || conn.grid.operating_mode.is_some()
+            || conn.grid.telemetry.is_some()
+            || conn.meter.lifetime_sessions.is_some();
+
+        if !conn_is_custom {
+            // Board is running stock firmware or custom_firmware=false: clear all custom-only entities
+            removals.push(format!(
+                "homeassistant/select/greenup_{}/point_{}_tic_operating_mode/config",
+                clean_serial, id
+            ));
+            removals.push(format!(
+                "homeassistant/button/greenup_{}/point_{}_tic_pull/config",
+                clean_serial, id
+            ));
+            removals.push(format!(
+                "homeassistant/sensor/greenup_{}/point_{}_tic_frame_mode/config",
+                clean_serial, id
+            ));
+            removals.push(format!(
+                "homeassistant/sensor/greenup_{}/point_{}_lifetime_sessions/config",
+                clean_serial, id
+            ));
+            let key_prefix = format!("{}:", id);
+            for composite in known_tic_keys {
+                if let Some(raw_key) = composite.strip_prefix(&key_prefix) {
+                    let key_lower = raw_key.to_ascii_lowercase();
+                    removals.push(format!(
+                        "homeassistant/sensor/greenup_{}/point_{}_tic_{}/config",
+                        clean_serial, id, key_lower
+                    ));
+                }
+            }
+        } else if custom_spec.as_ref().is_some_and(|s| !s.has_eeprom_counters) {
+            // Custom firmware is active, but version is older than V00.11.92 (e.g. V00.11.90/91):
+            // clear only the V00.11.92+ lifetime_sessions entity in case of downgrade.
+            removals.push(format!(
+                "homeassistant/sensor/greenup_{}/point_{}_lifetime_sessions/config",
+                clean_serial, id
+            ));
+        }
+    }
+
+    removals
+}

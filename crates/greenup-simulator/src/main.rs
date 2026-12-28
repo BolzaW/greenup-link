@@ -4,6 +4,8 @@ use greenup_simulator::cli::SimulatorCli;
 #[cfg(unix)]
 use greenup_simulator::engine::EngineConfig;
 #[cfg(unix)]
+use greenup_simulator::profile::FirmwareProfile;
+#[cfg(unix)]
 use greenup_simulator::pty::PtyPair;
 #[cfg(unix)]
 use greenup_simulator::worker::AtmegaWorker;
@@ -20,9 +22,21 @@ struct Args {
     #[arg(long, default_value_t = false)]
     dual: bool,
 
-    /// Enable custom patched firmware profile (V00.11.91) instead of stock V01.19.02
+    /// Enable latest custom patched firmware profile (V00.11.92) instead of stock V01.19.02
     #[arg(long, default_value_t = false)]
     custom_fw: bool,
+
+    /// Explicit firmware profile override: stock, v00.11.91, or v00.11.92 (overrides --custom-fw)
+    #[arg(long)]
+    fw_profile: Option<String>,
+
+    /// Initial simulated ATmega EEPROM session count (exposed on V00.11.92+)
+    #[arg(long, default_value_t = 0)]
+    eeprom_sessions: u32,
+
+    /// Initial simulated ATmega EEPROM cumulative energy in Wh (exposed on V00.11.92+)
+    #[arg(long, default_value_t = 0)]
+    eeprom_energy_wh: u32,
 
     /// Official Legrand station commercial reference (e.g. 058001, 058013)
     #[arg(long, default_value = "058013")]
@@ -65,6 +79,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(unix)]
     {
+        let profile = match args
+            .fw_profile
+            .as_deref()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("stock") | Some("v01.19.02") | Some("01.19.02") => FirmwareProfile::StockV01_19_02,
+            Some("v00.11.91") | Some("00.11.91") | Some("91") => FirmwareProfile::CustomV00_11_91,
+            Some("v00.11.92") | Some("00.11.92") | Some("92") => FirmwareProfile::CustomV00_11_92,
+            Some(other) => {
+                return Err(format!(
+                    "Unknown --fw-profile '{}' (expected: stock, v00.11.91, v00.11.92)",
+                    other
+                )
+                .into());
+            }
+            None if args.custom_fw => FirmwareProfile::CustomV00_11_92,
+            None => FirmwareProfile::StockV01_19_02,
+        };
+
         // 1. Initialize Point 1
         let pty1 = PtyPair::new(Some(&args.port1))?;
         println!(
@@ -72,7 +106,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pty1.slave_path.display(),
             args.port1
         );
-        let cfg1 = EngineConfig::for_reference(&args.model, 1).with_custom_firmware(args.custom_fw);
+        let cfg1 = EngineConfig::for_reference(&args.model, 1)
+            .with_firmware_profile(profile)
+            .with_initial_eeprom_counters(args.eeprom_sessions, args.eeprom_energy_wh);
         let (worker1, _handle1) = AtmegaWorker::spawn(pty1, cfg1)?;
         let (fw1, max1) = engine_banner_info(&worker1);
         println!(
@@ -88,8 +124,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pty2.slave_path.display(),
                 args.port2
             );
-            let cfg2 =
-                EngineConfig::for_reference(&args.model, 2).with_custom_firmware(args.custom_fw);
+            let cfg2 = EngineConfig::for_reference(&args.model, 2)
+                .with_firmware_profile(profile)
+                .with_initial_eeprom_counters(args.eeprom_sessions, args.eeprom_energy_wh);
             let (w2, _handle2) = AtmegaWorker::spawn(pty2, cfg2)?;
             let (fw2, max2) = engine_banner_info(&w2);
             println!(

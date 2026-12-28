@@ -8,7 +8,7 @@ use greenup_driver::logger;
 use rumqttc::{AsyncClient, Event, LastWill, MqttOptions, Packet, QoS};
 
 use super::commands::{handle_mqtt_command, parse_command_topic};
-use super::discovery_ha::generate_ha_discovery_payloads;
+use super::discovery_ha::{generate_ha_discovery_payloads, generate_ha_discovery_removals};
 use super::publisher::generate_telemetry_topics_with_sessions;
 use super::{parse_broker_address, resolve_credentials, sanitize_identifier, MqttCommand};
 use crate::config::MqttConfig;
@@ -165,6 +165,7 @@ async fn run_mqtt_loop(station: SharedStation, config: MqttConfig, api_token: Op
     let mut last_published_topics: HashMap<String, String> = HashMap::new();
     let mut last_periodic_refresh = Instant::now();
     let mut last_ha_discovery_serial: Option<String> = None;
+    let mut last_ha_discovery_custom_active: Option<bool> = None;
     let mut known_ha_discovery_tic_keys: BTreeSet<String> = BTreeSet::new();
     let mut last_ha_discovery_session_connectors: Vec<u8> = Vec::new();
 
@@ -177,6 +178,7 @@ async fn run_mqtt_loop(station: SharedStation, config: MqttConfig, api_token: Op
         if reconnect_rx.try_recv().is_ok() {
             last_published_topics.clear();
             last_ha_discovery_serial = None;
+            last_ha_discovery_custom_active = None;
             known_ha_discovery_tic_keys.clear();
             last_ha_discovery_session_connectors.clear();
             last_periodic_refresh = Instant::now();
@@ -219,7 +221,10 @@ async fn run_mqtt_loop(station: SharedStation, config: MqttConfig, api_token: Op
                     .map(|c| c.id)
                     .collect();
 
+                let current_custom_active = snapshot.station.custom_firmware_active == Some(true);
+
                 if last_ha_discovery_serial.as_deref() != Some(&clean_serial)
+                    || last_ha_discovery_custom_active != Some(current_custom_active)
                     || new_tic_key_seen
                     || current_session_connectors != last_ha_discovery_session_connectors
                 {
@@ -242,7 +247,18 @@ async fn run_mqtt_loop(station: SharedStation, config: MqttConfig, api_token: Op
                             );
                         }
                     }
+                    for remove_topic in
+                        generate_ha_discovery_removals(&snapshot, &known_ha_discovery_tic_keys)
+                    {
+                        let _ = client
+                            .publish(&remove_topic, QoS::AtLeastOnce, true, Vec::new())
+                            .await;
+                    }
+                    if !current_custom_active {
+                        known_ha_discovery_tic_keys.clear();
+                    }
                     last_ha_discovery_serial = Some(clean_serial);
+                    last_ha_discovery_custom_active = Some(current_custom_active);
                     last_ha_discovery_session_connectors = current_session_connectors;
                 }
             }

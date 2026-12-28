@@ -232,13 +232,11 @@ pub fn sync_custom_raw_state(state: &AppState, raw: &AtmegaRawState) {
                 tel.custom_total_energy_wh = Some(board_wh);
                 if !tel.eeprom_energy_synced_at_startup {
                     tel.eeprom_energy_synced_at_startup = true;
-                    let is_charging_now =
-                        matches!(tel.greenup_state.as_str(), "D" | "E" | "G" | "H");
-                    if state.auto_sync_eeprom_energy()
-                        && !is_charging_now
-                        && (board_wh as f64) > tel.lifetime_energy_wh
-                    {
-                        startup_sync_wh = Some(board_wh as f64);
+                    // Include any session energy already integrated since startup (e.g. reboot mid-charge on OverlayFS),
+                    // since the ATmega only updates TotalEnergy at session close.
+                    let target_wh = (board_wh as f64) + (tel.energy as f64);
+                    if state.auto_sync_eeprom_energy() && target_wh > tel.lifetime_energy_wh {
+                        startup_sync_wh = Some(target_wh);
                     }
                 }
             }
@@ -960,6 +958,66 @@ mod tests {
         assert_eq!(
             conn.meter.lifetime_energy_wh, 0.0,
             "auto_sync_eeprom_energy=false must leave lifetime_energy_wh untouched"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_v00_11_92_startup_sync_mid_charge_overlayfs_and_schuko_preemption() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let state = Arc::new(AppState::new(tx));
+        state.set_custom_firmware_enabled(true);
+        state.set_auto_sync_eeprom_energy(true);
+        state
+            .driver
+            .update_usb(|u| u.status = SerialStatus::UsbConnected);
+
+        // Simulate reboot mid-charge on OverlayFS: already in State:E with 12.5 Wh integrated since boot
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("SoftwareVersion:V00.11.92"));
+            raw.apply_event(&parse_line("State:E"));
+        });
+        state.sync_from_driver();
+        if let Ok(mut tel) = state.telemetry.lock() {
+            tel.energy = 12.5;
+            tel.lifetime_energy_wh = 12.5;
+        }
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("TotalEnergy:450000"));
+        });
+        state.sync_from_driver();
+        assert_eq!(
+            state.to_connector_data().meter.lifetime_energy_wh,
+            450_012.5,
+            "Startup sync during active charge must recover EEPROM odometer + energy integrated since boot"
+        );
+
+        // Simulate Schuko domestic session (State:A -> F -> G) then T2S preemption (G -> B)
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("State:A"));
+        });
+        state.sync_from_driver();
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("State:F"));
+        });
+        state.sync_from_driver();
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("State:G"));
+        });
+        state.sync_from_driver();
+        while rx.try_recv().is_ok() {}
+
+        // Preemption G -> B must query SessionCount?
+        state.driver.update_raw(|raw| {
+            raw.apply_event(&parse_line("State:B"));
+        });
+        state.sync_from_driver();
+        let mut sent = Vec::new();
+        while let Ok(cmd) = rx.try_recv() {
+            sent.push(cmd);
+        }
+        assert!(
+            sent.contains(&Command::Custom(CustomCommand::GetSessionCount)),
+            "T2S preemption over active Schuko session (G -> B) must refresh SessionCount?"
         );
     }
 }
