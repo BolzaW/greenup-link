@@ -150,26 +150,29 @@ async fn test_e2e_rfid_auto_disable_and_standalone_unlock() {
 
     let raw_init: serde_json::Value = rig.http_get("/api/driver/raw?side=1").await.json();
     assert_eq!(raw_init["atmega"]["rfide"], false);
+    assert_eq!(raw_init["atmega"]["modbus_ema"], "0");
 
     let rfid_on = rig.http_post_text("/api/command", "RFIDEOK", &[]).await;
     assert_eq!(rfid_on.status, 200);
+    let ema_on = rig.http_post_text("/api/command", "ModbusEMA:1", &[]).await;
+    assert_eq!(ema_on.status, 200);
 
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         let raw: serde_json::Value = rig.http_get("/api/driver/raw?side=1").await.json();
-        if raw["atmega"]["rfide"] == false {
+        if raw["atmega"]["rfide"] == false && raw["atmega"]["modbus_ema"] == "0" {
             break;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "Expected auto RFIDENOK to clear rfide back to false, got: {}",
+            "Expected auto RFIDENOK & ModbusEMA:0 to clear flags, got: {}",
             raw
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     rig.shutdown();
 
-    // 2. force_fm1 = false (debug): RFIDE:1 stays active until Standalone clears it
+    // 2. force_fm1 = false (debug): RFIDE:1 and ModbusEMA:1 stay active until Standalone clears them
     let mut opts_dbg = TestRigOptions::stock("058001");
     opts_dbg.force_fm1 = false;
     let mut rig_dbg = TestRig::start(opts_dbg).await;
@@ -185,21 +188,28 @@ async fn test_e2e_rfid_auto_disable_and_standalone_unlock() {
             .status,
         200
     );
+    assert_eq!(
+        rig_dbg
+            .http_post_text("/api/command", "ModbusEMA:1", &[])
+            .await
+            .status,
+        200
+    );
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     loop {
         let raw: serde_json::Value = rig_dbg.http_get("/api/driver/raw?side=1").await.json();
-        if raw["atmega"]["rfide"] == true {
+        if raw["atmega"]["rfide"] == true && raw["atmega"]["modbus_ema"] == "1" {
             break;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "RFIDE:1 not observed in debug mode: {}",
+            "RFIDE:1 / ModbusEMA:1 not observed in debug mode: {}",
             raw
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    // Standalone ("Autonome") must clear RFIDE:1 back to false
+    // Standalone ("Autonome") must clear both RFIDE:1 and ModbusEMA:1
     let standalone = rig_dbg
         .http_post_json("/api/charge", r#"{"action":"standalone"}"#, &[])
         .await;
@@ -208,12 +218,12 @@ async fn test_e2e_rfid_auto_disable_and_standalone_unlock() {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         let raw: serde_json::Value = rig_dbg.http_get("/api/driver/raw?side=1").await.json();
-        if raw["atmega"]["rfide"] == false {
+        if raw["atmega"]["rfide"] == false && raw["atmega"]["modbus_ema"] == "0" {
             break;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "Standalone did not clear RFIDE:1 via RFIDENOK: {}",
+            "Standalone did not clear RFIDE:1 / ModbusEMA:1: {}",
             raw
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
