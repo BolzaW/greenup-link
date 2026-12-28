@@ -196,6 +196,7 @@ impl TicRuntimeState {
         &mut self,
         now_ms: u64,
         is_mono: bool,
+        single_phase_detected: bool,
         station_measured_avg_a: f32,
         in_session_t2s_or_dom: bool,
         in_dom_charge: bool,
@@ -208,9 +209,25 @@ impl TicRuntimeState {
             return None;
         }
 
-        self.frame_seen = true;
         self.last_frame_ms = now_ms;
-        self.tic_is_hc = self.grid.is_hc;
+
+        // Stock V01.19.02 quirk (tic_parser.cpp:125-130, 158-160): LTARF is checked with
+        // indexOf("CREUSE") == 0, so Linky labels like "HEURE CREUSE", "HC  BLEU", or "BASE"
+        // are always treated as Peak Hours (HP).
+        let is_hc_effective = match &self.grid.ltarf {
+            Some(label) => label.starts_with("CREUSE"),
+            None => self.grid.is_hc,
+        };
+
+        // Stock V01.19.02 quirk (tic_parser.cpp:148-183): 3-phase Standard 9600 looks for
+        // SINST1..3 instead of Linky SINSTS1..3, so CCTIC update and TICTestC: never execute.
+        if self.grid.feed_mode == TicFeedMode::Standard9600 && !is_mono {
+            self.tic_is_hc = is_hc_effective;
+            return None;
+        }
+
+        self.frame_seen = true;
+        self.tic_is_hc = is_hc_effective;
 
         let ev_a = if in_session_t2s_or_dom {
             station_measured_avg_a.round().max(0.0) as i32
@@ -220,21 +237,15 @@ impl TicRuntimeState {
 
         let new_cc_tic: u8 = match self.grid.feed_mode {
             TicFeedMode::Standard9600 => {
-                if is_mono {
-                    let u = self.grid.urms[0] as f32;
-                    let pref = self.grid.pref_kva as f32;
-                    if u > 200.0 && u < 250.0 && pref > 0.0 && pref < 100.0 {
-                        let irms = self.grid.irms1 as f32;
-                        let avail_f = (pref * 1000.0 * 0.85) / u - irms + (ev_a as f32);
-                        self.overload_125pct = irms > (1.25 * pref * 1000.0 / u);
-                        // Stock V01.19.02 quirk: signed float cast to unsigned byte (wraps negative values).
-                        (avail_f as i32 as i8) as u8
-                    } else {
-                        self.cc_tic
-                    }
+                let u = self.grid.urms[0] as f32;
+                let pref = self.grid.pref_kva as f32;
+                if u > 200.0 && u < 250.0 && pref > 0.0 && pref < 100.0 {
+                    let irms = self.grid.irms1 as f32;
+                    let avail_f = (pref * 1000.0 * 0.85) / u - irms + (ev_a as f32);
+                    self.overload_125pct = irms > (1.25 * pref * 1000.0 / u);
+                    // Stock V01.19.02 quirk: signed float cast to unsigned byte (wraps negative values).
+                    (avail_f as i32 as i8) as u8
                 } else {
-                    // Stock V01.19.02 quirk: searches for SINST1..3 rather than Linky SINSTS1..3,
-                    // so standard 3-phase Linky frames leave CCTIC unchanged.
                     self.cc_tic
                 }
             }
@@ -242,7 +253,8 @@ impl TicRuntimeState {
                 let isousc = self.grid.isousc as i32;
                 if isousc > 0 {
                     let base_85 = ((isousc as f32) * 0.85) as i32;
-                    if is_mono {
+                    // tic_parser.cpp:248-263: uses only IINST1 while SinglePhaseDetected == 1
+                    if is_mono || single_phase_detected {
                         let iinst = self.grid.iinst[0] as i32;
                         let mut avail = base_85 - iinst + ev_a;
                         self.overload_125pct = (iinst as f32) > (1.25 * isousc as f32);
@@ -268,6 +280,14 @@ impl TicRuntimeState {
 
         self.cc_tic = new_cc_tic;
 
+        // tic_parser.cpp:89-99: TICTM:1 inhibits load shedding
+        if self.test_mode {
+            self.overload_125pct = false;
+            self.dom_shed_active = false;
+            self.reset_t2s_shed_state();
+            return Some(format!("TICTestC:{}", self.cc_tic));
+        }
+
         // Domestic socket load-shedding hysteresis (5-sample average floor, 10 min resume cooldown)
         if in_dom_charge {
             self.dom_hold_samples[self.dom_hold_idx] = station_measured_avg_a;
@@ -291,11 +311,7 @@ impl TicRuntimeState {
             }
         }
 
-        if self.test_mode {
-            Some(format!("TICTestC:{}", self.cc_tic))
-        } else {
-            None
-        }
+        None
     }
 
     /// Resets the T2S dynamic load-shedding latch and 10-minute recovery timer.
@@ -324,6 +340,10 @@ impl TicRuntimeState {
             return;
         }
         if !self.enabled || self.test_mode {
+            if self.test_mode {
+                self.overload_125pct = false;
+                self.reset_t2s_shed_state();
+            }
             return;
         }
         if matches!(

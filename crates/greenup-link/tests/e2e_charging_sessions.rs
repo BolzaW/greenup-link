@@ -134,10 +134,10 @@ async fn test_e2e_schuko_dom_and_t2s_preemption() {
     let mut rig = TestRig::start(TestRigOptions::stock("058042")).await;
     rig.wait_ready(Duration::from_secs(10)).await;
 
-    // Plug Schuko EV -> State G/H (`active_socket == "domestic"`)
+    // Plug Schuko EV -> State G/H (`active_socket == "domestic"`, 4.5s + 2.4s RCD 6mA selftest)
     rig.trigger_p1(UserEvent::DomPlug(true)).await;
     let dom_snap = rig
-        .wait_snapshot(Duration::from_secs(5), "Schuko active charging", |s| {
+        .wait_snapshot(Duration::from_secs(9), "Schuko active charging", |s| {
             let c = &s.connectors[0];
             c.status.active_socket == "domestic"
                 && (c.status.raw_code == "G" || c.status.raw_code == "H")

@@ -193,6 +193,25 @@ impl EngineConfig {
         self
     }
 
+    /// Mirrors `hwHasRCD6maSensor()` (`leaf_functions.cpp:302-320`).
+    /// Returns `true` for `058xxx`, `059005..=059009`, and `059070..=059071`.
+    pub fn hw_has_rcd_6ma_sensor(&self) -> bool {
+        let bytes = self.reference.as_bytes();
+        if bytes.len() < 6 {
+            return false;
+        }
+        if bytes[2] == b'8' {
+            return true;
+        }
+        if bytes[4] == b'0' {
+            return (b'5'..=b'9').contains(&bytes[5]);
+        }
+        if bytes[4] == b'7' {
+            return (b'0'..=b'1').contains(&bytes[5]);
+        }
+        false
+    }
+
     /// Computes `[CCSL1, CCSL2, CCSL3, CCSL4]` current step table from DIP1/DIP2 & hardware.
     pub fn compute_current_steps(&self) -> [u8; 4] {
         let is_mono = self.phases == 1;

@@ -117,8 +117,8 @@ fn test_domestic_schuko_cycle_and_t2s_preemption() {
     assert!(f_dom.contains(&"State:F".to_string()));
     assert_eq!(eng.handle_command("DOM?"), vec!["DOM:1"]);
 
-    // After 4.5s -> State:H (contactor 2 closed)
-    let f_h = eng.advance(Duration::from_secs(5));
+    // After 4.5s + 2.4s RCD 6mA selftest -> State:H (contactor 2 closed)
+    let f_h = eng.advance(Duration::from_secs(8));
     assert!(f_h.contains(&"State:H".to_string()));
     assert!(eng.state.contactor_dom_closed);
 
@@ -136,7 +136,7 @@ fn test_domestic_schuko_cycle_and_t2s_preemption() {
 fn test_fm2_conditioning_and_live_d_e_switch() {
     let mut eng = new_stock_engine("058001", 1);
     eng.set_dry_contacts(false, true); // HC open, ON/OFF closed
-    assert_eq!(eng.handle_command("FM2:1"), vec!["FM2:1"]);
+    assert_eq!(eng.handle_command("FM2:1"), vec!["FM2:1", "EM:1XX"]);
     assert_eq!(eng.handle_command("FM?"), vec!["FM:2"]);
 
     eng.event_plug();
@@ -147,7 +147,8 @@ fn test_fm2_conditioning_and_live_d_e_switch() {
     // DOK authorizes start -> State:C -> State:D (derogation/conditioning active)
     eng.handle_command("DOK");
     assert_eq!(eng.state.state, 'C');
-    let f_d = eng.event_charge();
+    let mut f_d = eng.event_charge();
+    f_d.extend(eng.advance(Duration::from_secs(3)));
     assert!(f_d.contains(&"State:D".to_string()));
     assert_eq!(eng.state.state, 'D');
 
@@ -171,6 +172,7 @@ fn test_stock_quirks_single_digit_cc_overcurrent_and_watchdog_reboot() {
     eng.event_plug();
     eng.advance(Duration::from_secs(5));
     eng.event_charge();
+    eng.advance(Duration::from_secs(3));
     assert_eq!(eng.state.state, 'E');
     eng.advance(Duration::from_secs(4));
 
@@ -202,9 +204,10 @@ fn test_stock_tic_detection_and_standard_mono_overflow_quirk() {
     let f_tictm = eng.handle_command("TICTM:1");
     assert!(f_tictm.contains(&"TICTM:1".to_string()));
     assert!(f_tictm.contains(&"TICTestC:Init".to_string()));
-    assert!(f_tictm.contains(&"TICTestB:9600".to_string()));
+    assert!(!f_tictm.contains(&"TICTestB:9600".to_string()));
 
     let f_eval = eng.advance(Duration::from_secs(1));
+    assert!(f_eval.contains(&"TICTestB:9600".to_string()));
     assert!(f_eval.iter().any(|f| f.starts_with("TICTestC:")));
     // Negative available current wrapped to > 200 in u8 (stock V01.19.02 bug)
     assert!(eng.board.tic.cc_tic > 200);
@@ -258,6 +261,7 @@ fn test_sleep_unlock_and_cau_side_effect() {
     eng.event_plug();
     eng.advance(Duration::from_secs(5));
     eng.event_charge();
+    eng.advance(Duration::from_secs(3));
     assert_eq!(eng.state.state, 'E');
 
     // Unlock during active charge decelerates through W -> A
@@ -296,6 +300,7 @@ fn test_c1_t2s_tic_shedding_pauses_cleanly_with_10min_cooldown() {
     eng.event_plug();
     eng.advance(Duration::from_secs(5));
     eng.event_charge();
+    eng.advance(Duration::from_secs(3));
     assert_eq!(eng.state.state, 'E');
     eng.advance(Duration::from_secs(4));
 
@@ -367,6 +372,7 @@ fn test_c1_t2s_tic_shedding_triphase_uses_13a_threshold() {
     eng.event_plug();
     eng.advance(Duration::from_secs(5));
     eng.event_charge();
+    eng.advance(Duration::from_secs(3));
     assert_eq!(eng.state.state, 'E');
     eng.advance(Duration::from_secs(5));
     assert!(!eng.board.physics.single_phase_detected);
@@ -402,7 +408,7 @@ fn test_c2_fm2_1_holds_state_b_even_when_tic_reports_hc() {
     eng.advance(Duration::from_secs(1));
     assert!(eng.board.tic.frame_seen && eng.board.tic.tic_is_hc);
 
-    assert_eq!(eng.handle_command("FM2:1"), vec!["FM2:1"]);
+    assert_eq!(eng.handle_command("FM2:1"), vec!["FM2:1", "EM:1XX"]);
     eng.event_plug();
     eng.advance(Duration::from_secs(6));
     // Must stay held in State:B because dry_contact_hc is OPEN and DOK not sent!
@@ -412,6 +418,7 @@ fn test_c2_fm2_1_holds_state_b_even_when_tic_reports_hc() {
     eng.handle_command("DOK");
     assert_eq!(eng.state.state, 'C');
     eng.event_charge();
+    eng.advance(Duration::from_secs(3));
     assert_eq!(eng.state.state, 'D');
 }
 
@@ -550,4 +557,584 @@ fn test_c6_session_ticket_reports_average_watts_not_seconds_times_23() {
         dom_hp_w,
         ticket_dom
     );
+}
+
+#[test]
+fn test_m1_mains_loss_state_u_and_v_fidelity() {
+    // 1. Idle in State A -> after 400ms debounce emits E:0012 and directly State:V (no State:U)
+    let mut eng_idle = new_stock_engine("058001", 1);
+    let f0 = eng_idle.set_mains_present(false);
+    assert!(f0.is_empty());
+    let f_early = eng_idle.advance(Duration::from_millis(300));
+    assert!(f_early.is_empty());
+    let f_loss = eng_idle.advance(Duration::from_millis(200));
+    assert_eq!(eng_idle.state.state, 'V');
+    assert_eq!(eng_idle.state.error_code, "0012");
+    assert!(f_loss.contains(&"E:0012".to_string()));
+    assert!(f_loss.contains(&"State:V".to_string()));
+    assert!(
+        !f_loss.contains(&"State:U".to_string()),
+        "Idle mains loss must go straight to State:V without State:U, got {:?}",
+        f_loss
+    );
+
+    // 2. Sleep mode (State:Y) also detects mains loss and jumps directly to State:V
+    let mut eng_slp = new_stock_engine("058001", 1);
+    eng_slp.handle_command("SOK");
+    assert_eq!(eng_slp.state.state, 'Y');
+    eng_slp.set_mains_present(false);
+    let f_slp = eng_slp.advance(Duration::from_millis(500));
+    assert_eq!(eng_slp.state.state, 'V');
+    assert!(f_slp.contains(&"E:0012".to_string()));
+    assert!(f_slp.contains(&"State:V".to_string()));
+    assert!(!f_slp.contains(&"State:U".to_string()));
+
+    // 3. Active T2S charge (State:E) -> E:0012 + State:U (decelerate up to 6.1s while CP=6V) -> State:V
+    //    State:V opens contactor 2, unlocks T2S, and closes T2S session with WT: ticket!
+    let mut eng_chg = new_stock_engine("058001", 1);
+    eng_chg.handle_command("CC:16");
+    eng_chg.event_plug();
+    eng_chg.advance(Duration::from_secs(5));
+    eng_chg.event_charge();
+    eng_chg.advance(Duration::from_secs(4));
+    assert_eq!(eng_chg.state.state, 'E');
+    assert!(eng_chg.board.physics.t2s_locked);
+
+    eng_chg.set_mains_present(false);
+    let f_u = eng_chg.advance(Duration::from_millis(500));
+    assert_eq!(eng_chg.state.state, 'U');
+    assert_eq!(eng_chg.state.error_code, "0012");
+    assert!(f_u.contains(&"E:0012".to_string()));
+    assert!(f_u.contains(&"State:U".to_string()));
+    assert!(!f_u.contains(&"State:V".to_string()));
+    assert_eq!(eng_chg.board.physics.cp_pwm_ocr, 255);
+
+    // Still in State:U after 3s while CP=6V
+    let f_mid = eng_chg.advance(Duration::from_secs(3));
+    assert_eq!(eng_chg.state.state, 'U');
+    assert!(!f_mid.contains(&"State:V".to_string()));
+
+    // After 6.1s elapsed in State:U -> transitions to State:V, unlocks T2S, emits WT: ticket
+    let f_v = eng_chg.advance(Duration::from_secs(4));
+    assert_eq!(eng_chg.state.state, 'V');
+    assert!(f_v.contains(&"State:V".to_string()));
+    assert!(!eng_chg.board.physics.contactor1_closed);
+    assert!(!eng_chg.board.physics.contactor2_closed);
+    assert!(!eng_chg.board.physics.t2s_locked);
+    assert!(
+        f_v.iter().any(|f| f.starts_with("WT:")),
+        "State:V must close active T2S session and emit WT: ticket, got {:?}",
+        f_v
+    );
+}
+
+#[test]
+fn test_m2_rcd_6ma_selftest_delay_and_sbf0_on_s_faults() {
+    // 1. 058001 has RCD 6mA sensor -> C -> E runs a 2.4s non-blocking selftest
+    let mut eng = new_stock_engine("058001", 1);
+    assert!(eng.board.config.hw_has_rcd_6ma_sensor());
+    eng.handle_command("CC:16");
+    eng.event_plug();
+    eng.advance(Duration::from_secs(4));
+    assert_eq!(eng.state.state, 'B');
+    // Wait until B -> C (4.5s after plug in FM:1)
+    eng.advance(Duration::from_millis(600));
+    assert_eq!(eng.state.state, 'C');
+    eng.event_charge();
+    assert_eq!(eng.state.state, 'C');
+    // After 1.5s still running 2.4s selftest in State:C (not yet E!)
+    eng.advance(Duration::from_millis(1500));
+    assert_eq!(
+        eng.state.state, 'C',
+        "058001 must remain in State:C during 2.4s RCD 6mA selftest"
+    );
+    // After another 1.0s (total 2.5s) transitions to State:E
+    let f_e = eng.advance(Duration::from_millis(1000));
+    assert_eq!(eng.state.state, 'E');
+    assert!(f_e.contains(&"State:E".to_string()));
+
+    // 2. 058004 (domestic + 6mA sensor): F -> G/H also runs 2.4s selftest
+    let mut eng_dom = new_stock_engine("058004", 1);
+    eng_dom.event_dom_plug(true);
+    assert_eq!(eng_dom.state.state, 'F');
+    eng_dom.advance(Duration::from_secs(5)); // 4.5s F wait finishes -> starts 2.4s selftest
+    assert_eq!(eng_dom.state.state, 'F');
+    eng_dom.advance(Duration::from_millis(2600));
+    assert_eq!(eng_dom.state.state, 'H');
+
+    // 3. Legacy 059001 (no RCD 6mA sensor): 500ms from SetpointTime, no 2.4s selftest, no E:0015
+    let mut eng_old = new_stock_engine("059001", 1);
+    assert!(!eng_old.board.config.hw_has_rcd_6ma_sensor());
+    eng_old.event_plug();
+    eng_old.advance(Duration::from_secs(4));
+    assert_eq!(eng_old.state.state, 'B');
+    eng_old.advance(Duration::from_millis(600));
+    assert_eq!(eng_old.state.state, 'C');
+    eng_old.event_charge();
+    // Wait >= 500ms from SetpointTime (set when B -> C at t=4500ms)
+    eng_old.advance(Duration::from_millis(600));
+    assert_eq!(eng_old.state.state, 'E');
+
+    // Inject stop_input_fault on 059001 -> must NOT raise E:0015
+    eng_old.board.physics.stop_input_fault = true;
+    eng_old.advance(Duration::from_millis(200));
+    assert_ne!(eng_old.state.error_code, "0015");
+
+    // 4. On 058001 (has 6mA sensor), E:0015 and E:0007 emit SBF:0 before E:xxxx + State:S
+    let mut eng_f15 = new_stock_engine("058001", 1);
+    eng_f15.board.physics.rcd_6ma_fault = true;
+    let f15 = eng_f15.advance(Duration::from_millis(100));
+    let i_sbf = f15
+        .iter()
+        .position(|x| x == "SBF:0")
+        .expect("SBF:0 required before E:0015");
+    let i_err = f15
+        .iter()
+        .position(|x| x == "E:0015")
+        .expect("E:0015 required");
+    assert!(i_sbf < i_err, "SBF:0 must precede E:0015: {:?}", f15);
+
+    let mut eng_f7 = new_stock_engine("058001", 1);
+    eng_f7.board.physics.contactor1_stuck = true;
+    let f7 = eng_f7.advance(Duration::from_millis(100));
+    let i_sbf7 = f7
+        .iter()
+        .position(|x| x == "SBF:0")
+        .expect("SBF:0 required before E:0007");
+    let i_err7 = f7
+        .iter()
+        .position(|x| x == "E:0007")
+        .expect("E:0007 required");
+    assert!(i_sbf7 < i_err7, "SBF:0 must precede E:0007: {:?}", f7);
+}
+
+#[test]
+fn test_m3_m_p_resume_unplug_rfid_k_o_and_d_w_b_sbf1() {
+    // 1. State:M unplug does NOT emit SBF:0; resume goes M -> A -> B with re-lock + CCCa/CCS/SBF:1/Start
+    let mut eng = new_stock_engine("058001", 1);
+    eng.event_plug();
+    assert_eq!(eng.state.state, 'B');
+    eng.handle_command("SBNOK");
+    assert_eq!(eng.state.state, 'M');
+    assert!(!eng.board.physics.t2s_locked);
+
+    let f_res = eng.handle_command("SBOK");
+    assert_eq!(eng.state.state, 'B');
+    assert!(
+        eng.board.physics.t2s_locked,
+        "Resuming from State:M must re-lock T2S socket"
+    );
+    assert!(f_res.contains(&"State:A".to_string()));
+    assert!(f_res.iter().any(|x| x.starts_with("CCCa:")));
+    assert!(f_res.iter().any(|x| x.starts_with("CCS:")));
+    assert!(f_res.contains(&"SBF:1".to_string()));
+    assert!(f_res.contains(&"Start".to_string()));
+    assert!(f_res.contains(&"State:B".to_string()));
+
+    // Unplug from State:M must NOT emit SBF:0
+    eng.handle_command("SBNOK");
+    assert_eq!(eng.state.state, 'M');
+    let f_unp = eng.event_unplug();
+    assert_eq!(eng.state.state, 'A');
+    assert!(
+        !f_unp.contains(&"SBF:0".to_string()),
+        "Unplug from State:M must not emit SBF:0: {:?}",
+        f_unp
+    );
+
+    // 2. State:P unplug does NOT emit SBF:0; resume goes P -> A -> F with SBF:1/Start
+    let mut eng_dom = new_stock_engine("058004", 1);
+    eng_dom.event_dom_plug(true);
+    assert_eq!(eng_dom.state.state, 'F');
+    eng_dom.handle_command("SBNOK");
+    assert_eq!(eng_dom.state.state, 'P');
+    let f_p_res = eng_dom.handle_command("SBOK");
+    assert_eq!(eng_dom.state.state, 'F');
+    assert!(f_p_res.contains(&"State:A".to_string()));
+    assert!(f_p_res.contains(&"SBF:1".to_string()));
+    assert!(f_p_res.contains(&"Start".to_string()));
+
+    eng_dom.handle_command("SBNOK");
+    let f_p_unp = eng_dom.event_dom_plug(false);
+    assert_eq!(eng_dom.state.state, 'A');
+    assert!(
+        !f_p_unp.contains(&"SBF:0".to_string()),
+        "Unplug from State:P must not emit SBF:0: {:?}",
+        f_p_unp
+    );
+
+    // 3. State:D -> State:W -> State:B emits SBF:1 right before State:B
+    let mut eng_d = new_stock_engine("058001", 1);
+    eng_d.handle_command("FM2:1");
+    eng_d.handle_command("DOK");
+    eng_d.event_plug();
+    eng_d.advance(Duration::from_secs(1));
+    eng_d.event_charge();
+    eng_d.advance(Duration::from_secs(3));
+    assert_eq!(eng_d.state.state, 'D');
+    eng_d.handle_command("DNOK");
+    assert_eq!(eng_d.state.state, 'W');
+    let f_wb = eng_d.advance(Duration::from_secs(7));
+    assert_eq!(eng_d.state.state, 'B');
+    let i_sbf1 = f_wb
+        .iter()
+        .position(|x| x == "SBF:1")
+        .expect("D -> W -> B must emit SBF:1");
+    let i_b = f_wb
+        .iter()
+        .position(|x| x == "State:B")
+        .expect("State:B expected");
+    assert!(i_sbf1 < i_b, "SBF:1 must precede State:B: {:?}", f_wb);
+
+    // 4. RFID inhibit unlock -> State:K (T2S) and State:O (DOM)
+    let mut eng_k = new_stock_engine("058001", 1);
+    eng_k.handle_command("RFIDEOK");
+    eng_k.board.badge_accepted = true;
+    eng_k.event_plug();
+    eng_k.advance(Duration::from_secs(5));
+    eng_k.event_charge();
+    eng_k.advance(Duration::from_secs(3));
+    assert_eq!(eng_k.state.state, 'E');
+    eng_k.handle_command("RFIDA:4"); // enables rfid_inhibit_unlock when not in State:A
+    assert!(eng_k.board.rfid_inhibit_unlock);
+    eng_k.handle_command("SBNOK");
+    let f_k = eng_k.advance(Duration::from_secs(7));
+    assert_eq!(eng_k.state.state, 'K');
+    assert!(f_k.contains(&"State:K".to_string()));
+    assert!(eng_k.board.physics.t2s_locked);
+    let f_k_out = eng_k.handle_command("RFIDA:3");
+    assert_eq!(eng_k.state.state, 'A');
+    assert!(f_k_out.contains(&"SBF:0".to_string()));
+    assert!(!eng_k.board.physics.t2s_locked);
+
+    let mut eng_o = new_stock_engine("058004", 1);
+    eng_o.handle_command("RFIDEOK");
+    eng_o.board.rfid_inhibit_unlock = true;
+    eng_o.board.badge_accepted = true;
+    eng_o.event_dom_plug(true);
+    assert_eq!(eng_o.state.state, 'F');
+    eng_o.handle_command("SBNOK");
+    assert_eq!(eng_o.state.state, 'O');
+    let f_o_out = eng_o.handle_command("RFIDA:3");
+    assert_eq!(eng_o.state.state, 'A');
+    assert!(f_o_out.contains(&"State:A".to_string()));
+}
+
+#[test]
+fn test_m4_t2s_domestic_coexistence_and_fallback() {
+    // 1. T2S preemption over domestic charge (State:H) does NOT close DOM session immediately
+    let mut eng = new_stock_engine("058004", 1);
+    eng.event_dom_plug(true);
+    eng.advance(Duration::from_secs(8));
+    assert_eq!(eng.state.state, 'H');
+    assert!(eng.board.dom_session_active);
+
+    let f_preempt = eng.event_plug();
+    assert_eq!(eng.state.state, 'B');
+    assert!(!eng.state.contactor_dom_closed);
+    assert!(
+        !f_preempt.iter().any(|x| x.contains("DOMplug")),
+        "T2S preemption must NOT emit DOMplug ticket while 2P+T remains plugged: {:?}",
+        f_preempt
+    );
+    assert!(eng.board.dom_session_active);
+
+    // 2. Preemption with jammed lock raises E:0001 + State:R
+    let mut eng_jam = new_stock_engine("058004", 1);
+    eng_jam.event_dom_plug(true);
+    eng_jam.board.physics.lock_jammed = true;
+    let f_jam = eng_jam.event_plug();
+    assert_eq!(eng_jam.state.state, 'R');
+    assert_eq!(eng_jam.state.error_code, "0001");
+    assert!(f_jam.contains(&"E:0001".to_string()));
+
+    // 3. Fallback from State:I -> State:F when domestic plug is present (and !RFIDE)
+    let mut eng_i = new_stock_engine("058004", 1);
+    eng_i.event_plug();
+    eng_i.advance(Duration::from_secs(5));
+    eng_i.event_charge();
+    eng_i.advance(Duration::from_secs(3));
+    assert_eq!(eng_i.state.state, 'E');
+    // EV suspends to CP=9V -> State:I
+    eng_i.set_cp_level(greenup_simulator::physics::CpLevel::V9);
+    assert_eq!(eng_i.state.state, 'I');
+    // Plugging domestic 2P+T falls back to State:F
+    let f_fb_i = eng_i.event_dom_plug(true);
+    assert_eq!(eng_i.state.state, 'F');
+    assert!(f_fb_i.contains(&"State:F".to_string()));
+
+    // 4. Fallback from State:J -> State:F when domestic plug is present
+    let mut eng_j = new_stock_engine("058004", 1);
+    eng_j.event_plug();
+    eng_j.advance(Duration::from_secs(5));
+    eng_j.event_charge();
+    eng_j.advance(Duration::from_secs(3));
+    assert_eq!(eng_j.state.state, 'E');
+    eng_j.set_cp_level(greenup_simulator::physics::CpLevel::V9);
+    assert_eq!(eng_j.state.state, 'I');
+    eng_j.handle_command("FM2:1"); // not allowed (HC open, DOK off) -> State:J
+    assert_eq!(eng_j.state.state, 'J');
+    let f_fb_j = eng_j.event_dom_plug(true);
+    assert_eq!(eng_j.state.state, 'F');
+    assert!(f_fb_j.contains(&"State:F".to_string()));
+
+    // 5. Fallback from State:N -> State:F when domestic plug is present
+    let mut eng_n = new_stock_engine("058004", 1);
+    eng_n.event_plug();
+    eng_n.advance(Duration::from_secs(5));
+    eng_n.set_cp_level(greenup_simulator::physics::CpLevel::V3);
+    assert_eq!(eng_n.state.state, 'N');
+    let f_fb_n = eng_n.event_dom_plug(true);
+    assert_eq!(eng_n.state.state, 'F');
+    assert!(f_fb_n.contains(&"State:F".to_string()));
+}
+
+#[test]
+fn test_m5_telemetry_cadences_em_cph_and_cp_wakeup() {
+    // 1. RaspberryPi? is emitted only once at boot, NOT every 10s
+    let mut eng = new_stock_engine("058001", 1);
+    let f_idle = eng.advance(Duration::from_secs(25));
+    assert!(
+        !f_idle.contains(&"RaspberryPi?".to_string()),
+        "RaspberryPi? must NOT repeat every 10s: {:?}",
+        f_idle
+    );
+
+    // 2. Periodic CC:xx every 10s unconditionally in State:B
+    eng.handle_command("RaspberryPiModeOK");
+    eng.handle_command("CC:16");
+    eng.event_plug();
+    let f_b10 = eng.advance(Duration::from_secs(11));
+    assert!(
+        f_b10.iter().any(|x| x.starts_with("CC:")),
+        "Expected periodic CC:xx every 10s in State:B: {:?}",
+        f_b10
+    );
+
+    // 3. EM: no ghost frames on entering FM:2, immediate emission (no 1s delay), and EM? re-arms AuxRelay
+    let mut eng_em = new_stock_engine("058001", 1);
+    eng_em.handle_command("RaspberryPiModeOK");
+    eng_em.set_dry_contacts(false, false);
+    let f_fm2 = eng_em.handle_command("FM2:1");
+    assert!(
+        !f_fm2.iter().any(|x| x.starts_with("EM:")),
+        "Must NOT emit ghost EM:0XX / EM:X0X on entering FM:2: {:?}",
+        f_fm2
+    );
+    // Flipping dry contact emits EM: immediately (0ms latency)
+    let f_dc = eng_em.set_dry_contacts(true, false);
+    assert!(
+        f_dc.contains(&"EM:X1X".to_string()),
+        "EM:X1X must fire immediately without 1s delay: {:?}",
+        f_dc
+    );
+    // EM? with AuxRelay == 1 clears EMStatusBit0 so next step re-emits EM:XX1
+    eng_em.handle_command("DOK");
+    eng_em.advance(Duration::from_millis(100));
+    let f_after_em_q = eng_em.handle_command("EM?");
+    assert!(
+        f_after_em_q.iter().filter(|x| *x == "EM:XX1").count() >= 2,
+        "EM? with AuxRelay=1 must reply EM:XX1 and re-arm spontaneous EM:XX1: {:?}",
+        f_after_em_q
+    );
+
+    // 4. CPh:Mono uses per-charge-session timer, not global uptime (no double fire at 60s/61s)
+    let mut eng_cph = new_stock_engine("058001", 1);
+    eng_cph.advance(Duration::from_secs(53)); // global sec_counter = 53
+    eng_cph.event_plug();
+    eng_cph.advance(Duration::from_secs(5));
+    eng_cph.event_charge();
+    let mut f_cph = eng_cph.advance(Duration::from_secs(3)); // now charging at global sec_counter ~61
+    assert_eq!(eng_cph.state.state, 'E');
+    f_cph.extend(eng_cph.advance(Duration::from_secs(10)));
+    let cph_count = f_cph.iter().filter(|x| x.starts_with("CPh:")).count();
+    assert_eq!(
+        cph_count, 1,
+        "CPh: must fire exactly once on first 10s of active charge, not twice at global 60s: {:?}",
+        f_cph
+    );
+
+    // 5. 30s CP wakeup cycle in State:C emits CC:xx and allows fallback to State:F on 058004
+    let mut eng_wk = new_stock_engine("058004", 1);
+    eng_wk.event_plug();
+    eng_wk.advance(Duration::from_secs(5)); // enters State:C
+    assert_eq!(eng_wk.state.state, 'C');
+    let f_wk = eng_wk.advance(Duration::from_secs(31));
+    assert!(eng_wk.board.cp_wakeup_done);
+    assert!(
+        f_wk.iter().any(|x| x.starts_with("CC:")),
+        "30s CP wakeup must emit CC:xx: {:?}",
+        f_wk
+    );
+    // With domestic plug plugged in after wakeup in State:C -> falls back to State:F
+    let f_c_to_f = eng_wk.event_dom_plug(true);
+    assert_eq!(eng_wk.state.state, 'F');
+    assert!(f_c_to_f.contains(&"State:F".to_string()));
+}
+
+#[test]
+fn test_m6_tic_stock_ltarf_3p_standard_dom_hp_fm4_and_tictm() {
+    // 1. Stock Standard LTARF "HEURE CREUSE" is treated as HP (must start with "CREUSE"!)
+    let mut eng_lt = new_stock_engine("058001", 1);
+    eng_lt.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        pref_kva: 9,
+        urms: [230, 230, 230],
+        irms1: 5,
+        is_hc: true,
+        ltarf: Some("HEURE CREUSE".to_string()),
+        ..Default::default()
+    });
+    eng_lt.advance(Duration::from_secs(1));
+    assert!(
+        !eng_lt.board.tic.tic_is_hc,
+        "Stock LTARF 'HEURE CREUSE' does not start with 'CREUSE' -> HP"
+    );
+
+    // 2. Stock Standard 3-phase does NOT emit TICTestC: and leaves CCTIC unchanged
+    let mut eng_3p = new_stock_engine("058002", 1);
+    let init_cc_tic = eng_3p.board.tic.cc_tic;
+    eng_3p.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Standard9600,
+        pref_kva: 18,
+        urms: [230, 230, 230],
+        sinsts: [1000, 1000, 1000],
+        is_hc: true,
+        ..Default::default()
+    });
+    eng_3p.handle_command("TICTM:1");
+    let f_3p = eng_3p.advance(Duration::from_secs(1));
+    assert!(
+        !f_3p.iter().any(|x| x.starts_with("TICTestC:")),
+        "Stock 3P Standard must not emit TICTestC:: {:?}",
+        f_3p
+    );
+    assert_eq!(eng_3p.board.tic.cc_tic, init_cc_tic);
+
+    // 3. Historic 1200 on 3P station with SinglePhaseDetected==1 reads only IINST1
+    let mut eng_h = new_stock_engine("058002", 1);
+    assert!(eng_h.board.physics.single_phase_detected);
+    eng_h.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Historic1200,
+        isousc: 40, // base_85 = 34
+        iinst: [5, 30, 30],
+        is_hc: true,
+        ..Default::default()
+    });
+    eng_h.advance(Duration::from_secs(1));
+    assert_eq!(
+        eng_h.board.tic.cc_tic, 29,
+        "Must read only IINST1 (34-5=29) while SinglePhaseDetected==1"
+    );
+
+    // 4. Domestic 2P+T is blocked during TIC HP in FM:1
+    let mut eng_dom = new_stock_engine("058004", 1);
+    eng_dom.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Historic1200,
+        isousc: 45,
+        iinst: [5, 0, 0],
+        is_hc: false, // HP!
+        ..Default::default()
+    });
+    eng_dom.advance(Duration::from_secs(1));
+    eng_dom.event_dom_plug(true);
+    eng_dom.advance(Duration::from_secs(8));
+    assert_eq!(
+        eng_dom.state.state, 'F',
+        "Domestic 2P+T must stay held in State:F during TIC HP"
+    );
+
+    // 5. TICTM:1 inhibits load shedding
+    let mut eng_tm = new_stock_engine("058001", 1);
+    eng_tm.set_tic_grid(TicGridInput {
+        feed_mode: TicFeedMode::Historic1200,
+        isousc: 45,
+        iinst: [42, 0, 0], // very low headroom (CCTIC < 8)
+        is_hc: false,      // HP!
+        ..Default::default()
+    });
+    eng_tm.handle_command("TICTM:1");
+    eng_tm.event_plug();
+    eng_tm.advance(Duration::from_secs(5));
+    assert_eq!(eng_tm.state.state, 'C');
+    assert!(!eng_tm.board.tic.t2s_shed_active);
+    assert!(!eng_tm.board.tic.overload_125pct);
+}
+
+#[test]
+fn test_m7_supervisor_command_side_effects() {
+    // 1. BTOK / BTNOK invoke factoryResetEEPROM()
+    let mut eng_bt = new_stock_engine("058001", 1);
+    eng_bt.handle_command("CCEl:16");
+    eng_bt.handle_command("CCBLES:12");
+    eng_bt.handle_command("CCBLESh:14");
+    eng_bt.board.eeprom.sleep_mode = true;
+    eng_bt.board.eeprom.op_mode = greenup_simulator::profile::OpMode::Ocpp;
+    assert_eq!(eng_bt.handle_command("BTNOK"), vec!["BT:0"]);
+    assert_eq!(eng_bt.board.eeprom.cc_el, eng_bt.board.ccs);
+    assert_eq!(eng_bt.board.cc_bles, eng_bt.board.ccs);
+    assert_eq!(eng_bt.board.cc_blesh, eng_bt.board.ccs);
+    assert!(!eng_bt.board.eeprom.sleep_mode);
+    assert_eq!(
+        eng_bt.board.eeprom.op_mode,
+        greenup_simulator::profile::OpMode::DirectCharge
+    );
+
+    // 2. Side: expects decimal ASCII (48/49); Side:0 forces '1' (49)
+    let mut eng_side = new_stock_engine("058001", 1);
+    assert_eq!(eng_side.handle_command("Side:0"), vec!["Side:49"]);
+    assert_eq!(eng_side.handle_command("Side:48"), vec!["Side:48"]);
+    assert_eq!(eng_side.handle_command("Side:49"), vec!["Side:49"]);
+
+    // 3. SOK in State:B enters State:Y WITHOUT emitting WT: ticket
+    let mut eng_sok = new_stock_engine("058001", 1);
+    eng_sok.event_plug();
+    assert_eq!(eng_sok.state.state, 'B');
+    let f_sok = eng_sok.handle_command("SOK");
+    assert_eq!(eng_sok.state.state, 'Y');
+    assert!(
+        !f_sok.iter().any(|x| x.starts_with("WT:")),
+        "SOK in State:B must not emit WT: ticket: {:?}",
+        f_sok
+    );
+
+    // 4. OCPP mode: Unlock emits RFIDAF:3 and SNOK emits OCPPStatus:
+    let mut eng_ocpp = new_stock_engine("058001", 1);
+    eng_ocpp.board.ocpp_mode = true;
+    eng_ocpp.event_plug();
+    let f_unlk = eng_ocpp.handle_command("Unlock");
+    assert!(f_unlk.contains(&"RFIDAF:3".to_string()));
+    eng_ocpp.handle_command("SOK");
+    let f_snok = eng_ocpp.handle_command("SNOK");
+    assert!(f_snok.iter().any(|x| x.starts_with("OCPPStatus:")));
+
+    // 5. HardwareVersion: / WeekYearProduction: copy raw chars without stripping 'V'/'.'/'W'
+    let mut eng_id = new_stock_engine("058001", 1);
+    assert_eq!(
+        eng_id.handle_command("HardwareVersion:030201"),
+        vec!["HardwareVersion:V03.02.01"]
+    );
+    assert_eq!(
+        eng_id.handle_command("HardwareVersion:V03.02.01"),
+        vec!["HardwareVersion:VV0.3..02"]
+    );
+    assert_eq!(
+        eng_id.handle_command("WeekYearProduction:1226"),
+        vec!["WeekYearProduction:12W26"]
+    );
+
+    // 6. DIP3 / DIP4 read at boot
+    let mut cfg = EngineConfig::for_reference("058001", 1).with_deterministic_noise(false);
+    cfg.dip_switches = [false, false, true, false];
+    let eng_dip = AtmegaEngine::new(cfg);
+    assert!(eng_dip.board.charge_authorized_fm2);
+    assert_eq!(eng_dip.board.computed_fm_code(), 2);
+
+    // 7. service mode blocks supervisor commands
+    let mut eng_srv = new_stock_engine("058001", 1);
+    assert_eq!(
+        eng_srv.handle_command("service"),
+        vec!["---service menu---"]
+    );
+    assert!(eng_srv.handle_command("State?").is_empty());
 }

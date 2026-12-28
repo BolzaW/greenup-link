@@ -33,6 +33,10 @@ pub fn handle_serial_command(st: &mut BoardState, raw_cmd: &str) -> Vec<String> 
         }
         return handle_prod_mode(st, cmd);
     }
+    if st.service_mode {
+        // serial1_commands.cpp: serviceMenu() blocks supervisor commands
+        return vec![];
+    }
 
     // 2. Pre-handshake commands
     if !st.kit_com {
@@ -220,11 +224,20 @@ fn handle_query(st: &mut BoardState, q: &str) -> Vec<String> {
         "ModbusP" => vec![format!("ModbusP:{}", st.eeprom.modbus_parity)],
         "ModbusB" => vec![format!("ModbusB:{}", st.eeprom.modbus_baud)],
         "ModbusSB" => vec![format!("ModbusSB:{}", st.eeprom.modbus_sb)],
-        "EM" => vec![
-            format!("EM:{}XX", b01(st.physics.dry_contact_onoff)),
-            format!("EM:X{}X", b01(st.physics.dry_contact_hc)),
-            format!("EM:XX{}", b01(st.aux_relay)),
-        ],
+        "EM" => {
+            // supervisor_commands.cpp:510-529: EM? updates EMStatusBit1 and clears EMStatusBit0 when AuxRelay=1
+            if st.physics.dry_contact_hc {
+                st.prev_em_bits[1] = true;
+            }
+            if st.aux_relay {
+                st.prev_em_bits[2] = false;
+            }
+            vec![
+                format!("EM:{}XX", b01(st.physics.dry_contact_onoff)),
+                format!("EM:X{}X", b01(st.physics.dry_contact_hc)),
+                format!("EM:XX{}", b01(st.aux_relay)),
+            ]
+        }
         "Initialized" => {
             let v = st.initialized;
             st.initialized = false;
@@ -374,7 +387,8 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
                 st.state = 'Y';
                 out.push("State:Y".to_string());
             }
-            'B' | 'C' | 'I' | 'J' | 'F' => {
+            'B' | 'C' | 'I' | 'J' => {
+                // supervisor_commands.cpp:662-686: SOK in B/C/I/J enters State:Y WITHOUT closing T2S session (no WT:)
                 st.physics.cp_pwm_ocr = 255;
                 if st.physics.lock_jammed && st.physics.t2s_locked {
                     st.error_code = "0002".to_string();
@@ -385,7 +399,21 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
                     out.push("State:R".to_string());
                 } else {
                     st.physics.t2s_locked = false;
-                    st.close_t2s_session(&mut out);
+                    st.state = 'Y';
+                    out.push("State:Y".to_string());
+                }
+            }
+            'F' => {
+                st.physics.cp_pwm_ocr = 255;
+                if st.physics.lock_jammed && st.physics.t2s_locked {
+                    st.error_code = "0002".to_string();
+                    st.state = 'R';
+                    st.fault_latched = true;
+                    st.fault_time_ms = st.now_ms;
+                    out.push("E:0002".to_string());
+                    out.push("State:R".to_string());
+                } else {
+                    st.physics.t2s_locked = false;
                     st.close_dom_session(&mut out);
                     st.state = 'Y';
                     out.push("State:Y".to_string());
@@ -406,6 +434,10 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
             st.eeprom.fault_count = 0;
             st.state = 'A';
             out.push("State:A".to_string());
+            if st.ocpp_mode {
+                // supervisor_commands.cpp:775-787: OCPP mode emits OCPPStatus: after State:A
+                out.push(format!("OCPPStatus:{}", st.compute_ocpp_status()));
+            }
         }
         return out;
     }
@@ -419,6 +451,7 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
             }
             'B' | 'C' | 'I' | 'J' => {
                 st.physics.cp_pwm_ocr = 255;
+                st.close_t2s_session(&mut out);
                 if st.physics.lock_jammed {
                     st.error_code = "0002".to_string();
                     st.state = 'R';
@@ -428,7 +461,6 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
                     out.push("State:R".to_string());
                 } else {
                     st.physics.t2s_locked = false;
-                    st.close_t2s_session(&mut out);
                     st.eeprom.fault_count = 0;
                     st.state = 'A';
                     out.push("Unlock".to_string());
@@ -436,6 +468,12 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
                 }
             }
             _ => {}
+        }
+        if st.ocpp_mode {
+            // supervisor_commands.cpp:858-867: OCPP mode clears badge and emits RFIDAF:3
+            st.badge_accepted = false;
+            st.rfid_a = 3;
+            out.push("RFIDAF:3".to_string());
         }
         return out;
     }
@@ -456,13 +494,15 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
         return vec!["SB:0".to_string()];
     }
 
-    // Bluetooth
+    // Bluetooth (supervisor_commands.cpp:890-905: also calls factoryResetEEPROM())
     if cmd == "BTOK" {
         st.eeprom.ble_enabled = true;
+        apply_factory_reset_eeprom(st);
         return vec!["BT:1".to_string()];
     }
     if cmd == "BTNOK" {
         st.eeprom.ble_enabled = false;
+        apply_factory_reset_eeprom(st);
         return vec!["BT:0".to_string()];
     }
 
@@ -710,10 +750,15 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
     // UpdateAuth:<code>
     if let Some(arg) = cmd.strip_prefix("UpdateAuth:") {
         let trimmed = arg.trim();
-        let is_5_digits = trimmed.len() == 5 && trimmed.bytes().all(|b| b.is_ascii_digit());
-        if st.config.profile.is_custom() && is_5_digits {
-            st.update_auth_armed = true;
-            return vec!["UpdateCodeOK".to_string()];
+        if st.config.profile.is_custom() {
+            // custom_commands.cpp:842-866: strictly requires exactly 5 ASCII digits (no CRC16 fallback)
+            let is_5_digits = trimmed.len() == 5 && trimmed.bytes().all(|b| b.is_ascii_digit());
+            st.update_auth_armed = is_5_digits;
+            return vec![if is_5_digits {
+                "UpdateCodeOK".to_string()
+            } else {
+                "UpdateCodeNOK".to_string()
+            }];
         }
         let expected = compute_update_auth_code(st);
         let supplied = trimmed.parse::<u16>().unwrap_or(u16::MAX);
@@ -775,17 +820,12 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
         st.tic.test_mode = on;
         if on {
             st.tic.baud_detect_pending = st.config.has_tic;
+            st.tic.overload_125pct = false;
+            st.tic.dom_shed_active = false;
+            st.tic.reset_t2s_shed_state();
         }
-        let mut out = vec![format!("TICTM:{}", arg.trim()), "TICTestC:Init".to_string()];
-        if on {
-            if let Some(tb) = st
-                .tic
-                .poll_baud_detection(st.state == 'A', st.config.has_tic)
-            {
-                out.push(tb);
-            }
-        }
-        return out;
+        // TICTestB: is emitted on the next 1 Hz tick in State:A (not synchronously).
+        return vec![format!("TICTM:{}", arg.trim()), "TICTestC:Init".to_string()];
     }
     if let Some(arg) = cmd.strip_prefix("RS485TM:") {
         st.rs485_tm = arg.trim() == "1";
@@ -815,26 +855,21 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
         return vec![format!("Reference:{}", st.eeprom.reference)];
     }
     if let Some(arg) = cmd.strip_prefix("HardwareVersion:") {
-        let d: String = arg
-            .trim()
-            .chars()
-            .filter(|c| c.is_ascii_digit())
-            .take(6)
-            .collect();
-        if d.len() == 6 {
-            st.eeprom.hardware_version = format!("V{}.{}.{}", &d[0..2], &d[2..4], &d[4..6]);
+        // supervisor_commands.cpp:1506-1517: copies raw 6 chars without stripping 'V'/'.'
+        let raw: Vec<char> = arg.trim().chars().take(6).collect();
+        if raw.len() == 6 {
+            st.eeprom.hardware_version = format!(
+                "V{}{}.{}{}.{}{}",
+                raw[0], raw[1], raw[2], raw[3], raw[4], raw[5]
+            );
         }
         return vec![format!("HardwareVersion:{}", st.eeprom.hardware_version)];
     }
     if let Some(arg) = cmd.strip_prefix("WeekYearProduction:") {
-        let d: String = arg
-            .trim()
-            .chars()
-            .filter(|c| c.is_ascii_digit())
-            .take(4)
-            .collect();
-        if d.len() == 4 {
-            st.eeprom.week_year_production = format!("{}W{}", &d[0..2], &d[2..4]);
+        // supervisor_commands.cpp:1518-1528: copies raw 4 chars without stripping 'W'
+        let raw: Vec<char> = arg.trim().chars().take(4).collect();
+        if raw.len() == 4 {
+            st.eeprom.week_year_production = format!("{}{}W{}{}", raw[0], raw[1], raw[2], raw[3]);
         }
         return vec![format!(
             "WeekYearProduction:{}",
@@ -846,8 +881,13 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
         return vec![format!("SerialNumber:{}", st.eeprom.serial_number)];
     }
     if let Some(arg) = cmd.strip_prefix("Side:") {
+        // supervisor_commands.cpp:1538-1544: decimal ASCII (48/49); Side:0 -> forced to '1' (49)
         let val = arg.trim().parse::<u8>().unwrap_or(b'1');
-        st.eeprom.side_char = if val == 0 || val == b'0' { b'0' } else { b'1' };
+        st.eeprom.side_char = if val.wrapping_sub(b'0') < 2 {
+            val
+        } else {
+            b'1'
+        };
         return vec![format!("Side:{}", st.eeprom.side_char)];
     }
 
@@ -860,6 +900,16 @@ fn b01(v: bool) -> u8 {
     } else {
         0
     }
+}
+
+/// Mirrors `factoryResetEEPROM()` (`factory_reset.cpp:64-124`), invoked by `BTOK`/`BTNOK`.
+fn apply_factory_reset_eeprom(st: &mut BoardState) {
+    st.eeprom.op_mode = OpMode::DirectCharge;
+    st.eeprom.sleep_mode = false;
+    st.eeprom.calendar = [crate::profile::CalendarSlot::default(); 7];
+    st.cc_bles = st.ccs;
+    st.cc_blesh = st.ccs;
+    st.eeprom.cc_el = st.ccs;
 }
 
 /// Stock `V01.19.02` 2-char extraction quirk (`CC:`, `CCS:`, `CCEl:`).
