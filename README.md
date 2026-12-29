@@ -57,7 +57,7 @@ This project is actively in development:
 - **Dual charge point stations**: Fully implemented in software (dual serial workers, dynamic USB discovery, independent sessions), but remains **experimental and physically untested on real hardware** (call for testers and bug reports!).
 - **Domestic socket (Schuko) & Three-phase**: Theoretically implemented in Green'Up Link based on reverse-engineered firmware logic, but remains **experimental and physically untested on real hardware** due to lack of test equipment. User feedback and bug reports are very welcome!
 - **Direct charging only**: No support for schedules / onboard time programming (use Home Assistant or EVCC to schedule charges instead).
-- **Does NOT manage**: RFID badge reader, Modbus communication, or OCPP protocol.
+- **Does NOT manage**: RFID badge readers, Modbus/RS485 MID energy metering, DLM, or OCPP protocols. If you need those professional/commercial features on a stock ATmega2560 firmware, see the alternative sibling project **[`greenup-everest`](https://github.com/BolzaW/greenup-everest)**.
 
 ## ✅ Compatibility
 
@@ -333,17 +333,19 @@ While the Green'Up Premium hardware is solid and reliable, its factory software 
 > None of the features listed below are promised, guaranteed, or bound to a fixed release schedule. Their development will depend on several factors, including available personal time, technical feasibility, and architectural coherence with the rest of the software.  
 > However, community feedback is always welcome: feel free to suggest new ideas or feature requests via GitHub Issues, which will be reviewed on a case-by-case basis!
 
-Potential ideas and exploration tracks for future releases:
-- **Native OCPP 1.6-J Support**: Direct JSON WebSocket interface to connect with central charging station management systems (CSMS like SteVe, MaEVe, CitrineOS) without external gateways.
-- **Automated Energy Reports & Cost Accounting**: Periodic charging summaries with cost calculation based on peak/off-peak Linky electricity tariffs, exportable in PDF/CSV format.
-- **Autonomous Dynamic Solar Charging**: Internal rule-based solar diversion engine directly consuming household smart meter or inverter data, as an alternative to external EMS tools like EVCC.
-- **Exploratory Power Board Research**: Ongoing research on ATmega2560 firmware capabilities and advanced telemetry.
+Potential ideas and exploration tracks for future releases (aligned with Green'Up Link's core philosophy as a lightweight bridge between the hardware board and home automation — leaving **solar regulation & scheduling** to **Home Assistant / EVCC**, and **OCPP / pro features** to **[`greenup-everest`](https://github.com/BolzaW/greenup-everest)**):
+- **External Supervisor Fail-Safe**: Optional dead-man switch (`external_control_timeout_secs`) to fall back to a safe current (e.g. `6 A`) or re-enable ATmega Linky TIC load shedding (`TICMode:1`) if an external EMS (EVCC / Home Assistant) stops responding during an active charge.
+- **Event-Driven Telemetry & HA Resilience**: Push updates via SSE (`/api/status/stream`) to reduce polling overhead, plus Home Assistant birth message handling (`homeassistant/status`) for automatic discovery recovery.
+- **Embedded Health & Diagnostics**: Raspberry Pi thermal/under-voltage monitoring (`Pi CPU Temp`, power supply health) and one-click anonymized diagnostic bundles for hardware testers.
+- **Per-Tariff Session Breakdown**: Energy breakdown per Linky tariff label (`HC` / `HP` / Tempo) in session summaries, without duplicating full pricing logic.
+- **Exploratory Power Board Research**: Ongoing research on ATmega2560 firmware capabilities and real-world validation on three-phase, Schuko, and dual-point models.
 
 ---
 
 ## 🧩 Ecosystem
 
-- **`greenup-link`** *(this repo)*: Raspberry Pi supervision gateway (REST API, Web UI, MQTT, EVCC, Home Assistant). It is fully independent and works out-of-the-box with official Legrand ATmega2560 firmwares (`V01.X.X`).
+- **`greenup-link`** *(this repo)*: Lightweight Raspberry Pi home-automation gateway (REST API, Web UI, MQTT, EVCC, Home Assistant). It is fully independent and works out-of-the-box with official Legrand ATmega2560 firmwares (`V01.X.X`).
+- **[`greenup-everest`](https://github.com/BolzaW/greenup-everest)**: Alternative open-source project built on **EVerest** that targets the **stock** ATmega2560 firmware for **professional / condominium / commercial** use cases — **OCPP 1.6J / 2.0.1**, **RFID badge readers**, **RS485 Modbus MID energy metering**, and **Dynamic Load Management (DLM)**. In short, everything intentionally kept out of scope in `greenup-link`.
 - **[`greenup-flash`](https://github.com/BolzaW/greenup-flash)**: Safe backup, zero-proprietary-bytes patching, and flashing utility for the ATmega2560 power board. It is the **officially supported and recommended tool** by this project to flash custom firmware versions safely.
 
 > [!NOTE]

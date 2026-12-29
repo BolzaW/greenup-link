@@ -57,7 +57,7 @@ Le projet est en évolution continue :
 - **Bornes à double point de charge** : Pleinement implémenté dans le logiciel (double worker série, détection dynamique des ports USB, sessions indépendantes), mais reste **expérimental et non testé sur le terrain** faute de matériel (avis aux testeurs et retours de bugs !).
 - **Prise domestique (Schuko) et Triphasé** : Théoriquement fonctionnel dans Green'Up Link sur la base des spécifications du firmware, mais reste **expérimental et non testé sur du matériel réel** faute de disposer de ces modèles. N'hésitez pas à remonter vos retours ou problèmes !
 - **Charge directe uniquement** : Pas de gestion de plages horaires intégrées (confiez la programmation horaire à Home Assistant ou EVCC).
-- **Ne gère pas** : Lecteur de badges RFID, communication Modbus, protocole OCPP.
+- **Ne gère pas** : Lecteurs de badges RFID, compteurs d'énergie Modbus/RS485 MID, DLM ni protocole OCPP. Si vous recherchez ces fonctions professionnelles sur firmware stock ATmega2560, consultez le projet alternatif **[`greenup-everest`](https://github.com/BolzaW/greenup-everest)**.
 
 ## ✅ Compatibilité
 
@@ -330,17 +330,19 @@ Le matériel de la borne Green'Up Premium est soigné et fiable, mais sa suite l
 > Aucune des fonctionnalités listées ci-dessous n'est garantie, promise ou liée à un calendrier précis. Leur éventuel développement dépendra de plusieurs critères, notamment du temps libre disponible, de la faisabilité technique et de la cohérence globale par rapport à l'architecture du logiciel.  
 > Pour autant, les retours de la communauté sont toujours les bienvenus : n'hésitez pas à proposer vos idées ou suggestions via les tickets GitHub, elles seront étudiées au cas par cas !
 
-Pistes et idées d'exploration pour les versions futures :
-- **Support natif d'OCPP 1.6-J** : Interface WebSocket JSON directe pour connecter la borne à un superviseur centralisé (CSMS type SteVe, MaEVe, CitrineOS) sans passerelle externe.
-- **Rapports d'énergie & Suivi financier automatisés** : Bilans périodiques de consommation et calcul des coûts de recharge basés sur la grille tarifaire Linky HP/HC, exportables en PDF/CSV.
-- **Gestionnaire solaire autonome intégré** : Moteur interne de délestage et surplus solaire branché directement sur les données d'un onduleur ou compteur Linky, pour ceux qui ne souhaitent pas déployer EVCC.
-- **Recherches exploratoires sur la carte de puissance** : Études et rétro-ingénierie avancée autour des capacités du microcontrôleur ATmega2560.
+Pistes et idées d'exploration pour les versions futures (dans le respect de la philosophie de Green'Up Link : rester un pont léger et fiable entre la borne matérielle et la domotique — la **régulation solaire et la planification** restent déléguées à **Home Assistant / EVCC**, et **OCPP / fonctions pro** à **[`greenup-everest`](https://github.com/BolzaW/greenup-everest)**) :
+- **Filet de sécurité (Fail-Safe) superviseur externe** : Mécanisme optionnel (`external_control_timeout_secs`) pour replier le courant à une valeur sûre (ex. `6 A`) ou réactiver le délestage matériel TIC Linky (`TICMode:1`) si un superviseur externe (EVCC / Home Assistant) cesse de répondre pendant une charge.
+- **Télémétrie événementielle & résilience HA** : Passage en push via SSE (`/api/status/stream`) pour limiter le polling, et écoute du Birth Message Home Assistant (`homeassistant/status`) pour réémettre automatiquement le Discovery.
+- **Santé embarquée & diagnostics** : Suivi température / sous-tension 5 V du Raspberry Pi et génération en un clic d'un bundle de diagnostic anonymisé pour faciliter les retours testeurs.
+- **Ventilation énergétique par tranche tarifaire** : Répartition des kWh par libellé tarifaire Linky (`HC` / `HP` / Tempo) dans les résumés de sessions, sans dupliquer la gestion complète des tarifs.
+- **Recherches exploratoires sur la carte de puissance** : Études continues sur l'ATmega2560 et validation terrain des modèles triphasés, Schuko et double point de charge.
 
 ---
 
 ## 🧩 Écosystème
 
-- **`greenup-link`** *(ce dépôt)* : Passerelle de supervision sur Raspberry Pi (API REST, interface Web, MQTT, EVCC, Home Assistant). Il est totalement indépendant et fonctionne nativement avec les firmwares officiels Legrand (`V01.X.X`).
+- **`greenup-link`** *(ce dépôt)* : Passerelle domotique légère sur Raspberry Pi (API REST, interface Web, MQTT, EVCC, Home Assistant). Il est totalement indépendant et fonctionne nativement avec les firmwares officiels Legrand (`V01.X.X`).
+- **[`greenup-everest`](https://github.com/BolzaW/greenup-everest)** : Projet communautaire alternatif basé sur **EVerest**, visant à exploiter la borne avec un firmware **stock** ATmega2560 pour les usages **professionnels / copropriétés** — **OCPP 1.6J / 2.0.1**, **lecteurs de badges RFID**, **comptage Modbus RS485 MID** et **Dynamic Load Management (DLM)**. En bref, tout ce que `greenup-link` choisit volontairement de ne pas gérer.
 - **[`greenup-flash`](https://github.com/BolzaW/greenup-flash)** : Utilitaire de sauvegarde, patch sans binaire propriétaire et flashage sécurisé pour la carte de puissance ATmega2560. C'est **l'outil officiellement supporté et recommandé** par le projet pour flasher les versions de firmware custom en toute sécurité.
 
 > [!NOTE]
