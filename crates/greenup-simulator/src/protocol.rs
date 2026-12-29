@@ -246,13 +246,23 @@ fn handle_query(st: &mut BoardState, q: &str) -> Vec<String> {
         "RFIDE" => vec![format!("RFIDE:{}", b01(st.rfid_e))],
         "RFIDUM" => vec![format!("RFIDUM:{}", b01(st.rfid_um))],
         "RFIDA" => vec![format!("RFIDA:{}", st.rfid_a)],
-        "About" if st.config.profile.is_custom() => vec![
-            "About:Custom FW patch V00.11.91 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash".to_string()
-        ],
+        "About" if st.config.profile.is_custom() => vec![format!(
+            "About:Custom FW patch {} (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash",
+            st.eeprom.software_version
+        )],
         "TICMode" if st.config.profile.is_custom() => {
             vec![format!("TICMode:{}", st.tic.tic_op_mode.code())]
         }
+        "SessionCount" if st.config.profile.has_eeprom_counters() => {
+            vec![format!("SessionCount:{}", st.eeprom.session_count)]
+        }
+        "TotalEnergy" if st.config.profile.has_eeprom_counters() => {
+            vec![format!("TotalEnergy:{}", st.eeprom.total_energy_wh)]
+        }
         "TICInfo" if st.config.profile.is_custom() => {
+            if st.config.profile.has_tic_loss_expiry() {
+                st.tic.check_signal_loss_timeout(st.now_ms);
+            }
             if st.tic.tic_op_mode != TicOperatingMode::Disabled
                 && st.tic.grid.feed_mode != crate::tic::TicFeedMode::Absent
                 && !st.tic.frame_seen
@@ -266,7 +276,10 @@ fn handle_query(st: &mut BoardState, q: &str) -> Vec<String> {
                     st.is_dom_charge(),
                 );
             }
-            vec![st.tic.format_tic_info(st.config.phases == 1)]
+            vec![st.tic.format_tic_info(
+                st.config.phases == 1,
+                st.config.profile.has_tic_loss_expiry(),
+            )]
         }
         _ => vec![format!("Default:{}?", q)],
     }

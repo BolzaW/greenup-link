@@ -71,6 +71,10 @@ pub struct AppState {
     pub auto_voltage_from_tic: AtomicBool,
     /// Packed phase mapping `[L1, L2, L3] -> URMS{1..3}` from `[station] tic_phase_order`.
     tic_phase_order: AtomicU32,
+    /// Configuration flag from `[station] auto_sync_eeprom_energy` (default `true`).
+    /// When `true` on `V00.11.92+`, monotonically raises `lifetime_energy_wh` from ATmega EEPROM
+    /// (`TotalEnergy?`) once at startup.
+    pub auto_sync_eeprom_energy: AtomicBool,
     /// High-level interpreted telemetry (power, energy, IEC/OCPP state, external voltage).
     pub telemetry: Mutex<Telemetry>,
     /// High-level board metadata and hardware capabilities deduced from `Reference:`.
@@ -176,6 +180,7 @@ impl AppState {
             tic_phase_order: AtomicU32::new(pack_phase_order(
                 crate::config::DEFAULT_TIC_PHASE_ORDER,
             )),
+            auto_sync_eeprom_energy: AtomicBool::new(true),
             telemetry: Mutex::new(tel),
             info: Mutex::new(info),
             serial_tx,
@@ -210,6 +215,7 @@ impl AppState {
     /// high-level [`BoardInfo`], [`Telemetry`], power/energy integration, and session events.
     pub fn apply_driver_snapshot(&self, snap: &DriverSnapshot) {
         let mut should_run_post_init = false;
+        let mut should_query_session_count = false;
         let mut state_transition: Option<(u8, String, String)> = None;
 
         {
@@ -384,7 +390,7 @@ impl AppState {
                         let is_charging = matches!(state_val.as_str(), "D" | "E" | "G" | "H");
                         tel.greenup_state = state_val.clone();
                         cursor.last_state = state_val.clone();
-                        state_transition = Some((side, prev_state, state_val.clone()));
+                        state_transition = Some((side, prev_state.clone(), state_val.clone()));
 
                         if is_charging && !was_charging {
                             tel.last_power_update = Some(std::time::Instant::now());
@@ -495,8 +501,19 @@ impl AppState {
                             if self.sessions.is_active_for_side(side) {
                                 self.sessions
                                     .on_state_change_for_side(side, state_val, &tel);
+                                // Type 2S preemption over an active domestic (Schuko) session
+                                // increments ATmega EEPROM SessionCount again.
+                                if state_val == "B"
+                                    && crate::session::is_domestic_state(&prev_state)
+                                    && !usb.sniffer_mode
+                                {
+                                    should_query_session_count = true;
+                                }
                             } else if crate::session::is_session_start_state(state_val) {
                                 self.sessions.start_session_for_side(side, state_val, &tel);
+                                if prev_state == "A" && !usb.sniffer_mode {
+                                    should_query_session_count = true;
+                                }
                             }
                         }
                     }
@@ -713,6 +730,10 @@ impl AppState {
         if should_run_post_init {
             run_post_init_checks(self, false);
         }
+
+        if should_query_session_count {
+            crate::custom_ext::on_session_started(self);
+        }
     }
 
     /// Returns current active side number (1 or 2).
@@ -771,6 +792,28 @@ impl AppState {
                 .ok()
                 .and_then(|i| i.custom_firmware_active)
                 .unwrap_or(false)
+    }
+
+    /// Returns `true` when custom firmware is active and supports `SessionCount?` / `TotalEnergy?` (`V00.11.92+`).
+    pub fn has_custom_eeprom_counters(&self) -> bool {
+        self.is_custom_firmware_active()
+            && self
+                .info
+                .lock()
+                .ok()
+                .and_then(|i| i.custom_spec.as_ref().map(|s| s.has_eeprom_counters))
+                .unwrap_or(false)
+    }
+
+    /// Configures automatic startup monotonic sync of `lifetime_energy_wh` from ATmega EEPROM (`TotalEnergy?`).
+    pub fn set_auto_sync_eeprom_energy(&self, enabled: bool) {
+        self.auto_sync_eeprom_energy
+            .store(enabled, Ordering::Relaxed);
+    }
+
+    /// Returns `true` if automatic startup EEPROM lifetime energy sync is enabled (default `true`).
+    pub fn auto_sync_eeprom_energy(&self) -> bool {
+        self.auto_sync_eeprom_energy.load(Ordering::Relaxed)
     }
 
     /// Configures the Linky TIC pull interval and refresh cache TTL in seconds (minimum `1`).

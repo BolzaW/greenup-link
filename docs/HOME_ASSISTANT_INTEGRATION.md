@@ -112,7 +112,8 @@ graph TD
 ### 3.2 Electrical Telemetry Sensors
 - **`Power`** (`sensor.legrand_greenup_power`): Real-time active charging power in Watts (**W**). Uses `device_class: power`.
 - **`Total Energy`** (`sensor.legrand_greenup_total_energy`): Current session energy delivered in kilowatt-hours (**kWh**).
-- **`Lifetime Energy`** (`sensor.legrand_greenup_lifetime_energy`): Cumulative lifetime energy persisted across sessions and restarts in kilowatt-hours (**kWh**). Configured with `state_class: total_increasing` and `device_class: energy`, making it the recommended sensor for the **Home Assistant Energy Dashboard**.
+- **`Lifetime Energy`** (`sensor.legrand_greenup_lifetime_energy`): Cumulative lifetime energy persisted across sessions and restarts in kilowatt-hours (**kWh**). Configured with `state_class: total_increasing` and `device_class: energy`, making it the recommended sensor for the **Home Assistant Energy Dashboard**. On custom firmware `V00.11.92+` (`auto_sync_eeprom_energy = true`), Green'Up Link automatically recovers this counter from the ATmega2560 EEPROM once at startup if higher than local storage (useful on OverlayFS / fresh installs).
+- **`Lifetime Sessions`** *(Custom FW `V00.11.92+` only)* (`sensor.legrand_greenup_lifetime_sessions`): Cumulative charging session counter read from the ATmega2560 EEPROM (`state_class: total_increasing`). Not created on stock firmware or older custom versions (`V00.11.90` / `V00.11.91`).
 - **`Current`** (`sensor.legrand_greenup_current`): Actual measured current delivered to the electric vehicle in Amperes (**A**).
 - **`Voltage`** (`sensor.legrand_greenup_voltage`): Grid voltage in Volts (**V**). Reflects nominal 230.0V or dynamically injected external voltage.
 
@@ -331,7 +332,7 @@ action:
 
 ### 6.3 Restore `Lifetime Energy` Automatically on Startup (OverlayFS / Read-Only Pi)
 
-If you run Green'Up Link with `max_sessions = 0` (OverlayFS / RAM-only), the persisted `lifetime_energy.json` file is not saved across reboots. You can have Home Assistant automatically restore the last known value whenever Green'Up Link comes back online (do **not** use `retain: true`):
+If you run Green'Up Link with `max_sessions = 0` (OverlayFS / RAM-only), the persisted `lifetime_energy.json` file is not saved across reboots. On **custom firmware `V00.11.92+`**, Green'Up Link automatically initializes `lifetime_energy` from the ATmega2560 EEPROM at startup (`auto_sync_eeprom_energy = true`, so no HA automation is required unless you prefer higher-precision trapezoidal persistence). On stock firmware or older custom versions, you can have Home Assistant automatically restore the last known value whenever Green'Up Link comes back online (do **not** use `retain: true`):
 
 ```yaml
 alias: "Green'up - Restore Lifetime Energy on Startup"

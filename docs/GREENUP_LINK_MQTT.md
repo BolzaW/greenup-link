@@ -136,8 +136,9 @@ All published telemetry topics have `retain: true` enabled.
 | `<base>/connector/<id>/meter/active_power_w` | W | `7360.0` | Real-time charging active power |
 | `<base>/connector/<id>/meter/energy_total_kwh` | kWh | `12.345` | Current session energy delivered (kept for backwards compatibility) |
 | `<base>/connector/<id>/meter/energy_total_wh` | Wh | `12345.0` | Current session energy delivered in Wh (kept for backwards compatibility) |
-| `<base>/connector/<id>/meter/lifetime_energy_kwh` | kWh | `987.654` | Cumulative lifetime energy persisted across sessions/restarts |
+| `<base>/connector/<id>/meter/lifetime_energy_kwh` | kWh | `987.654` | Cumulative lifetime energy persisted across sessions/restarts (monotonically synced from ATmega EEPROM at startup on `V00.11.92+` when `auto_sync_eeprom_energy = true`) |
 | `<base>/connector/<id>/meter/lifetime_energy_wh` | Wh | `987654.0` | Cumulative lifetime energy in Wh persisted across sessions/restarts |
+| `<base>/connector/<id>/meter/lifetime_sessions` *(Custom FW V00.11.92+ only)* | sessions | `810` | Cumulative charging session count read from ATmega2560 EEPROM (`SessionCount?`) |
 | `<base>/connector/<id>/meter/voltage_v` | V | `231.8` | Real-time aggregate voltage (`L1` on 1-phase, average on 3-phase) |
 | `<base>/connector/<id>/meter/voltage_l1_v` | V | `231.2` | Phase L1 voltage |
 | `<base>/connector/<id>/meter/voltage_l2_v` | V | `229.8` | Phase L2 voltage (`0.0` on single-phase stations) |
@@ -172,7 +173,7 @@ All published telemetry topics have `retain: true` enabled.
 | `<base>/connector/<id>/grid/tic_baud_rate` | `9600` | Detected TIC baud rate in bps *(when connected)* |
 | `<base>/connector/<id>/grid/operating_mode` *(Custom FW only)* | `telemetry_only` | Active TIC operating mode (`disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only`) |
 | `<base>/connector/<id>/grid/tic/mode` *(Custom FW only)* | `standard` | Frame mode reported by `TICInfo?` (`aucun`, `historique`, `standard`) |
-| `<base>/connector/<id>/grid/tic/<key>` *(Custom FW only)* | `227`, `HEURE PLEINE` | Dynamic Linky TIC register values in lowercase (only present keys are published, e.g. `urms1`, `irms1`, `sinsts`, `east`, `ltarf`, `papp`, `base`, `ptec`) |
+| `<base>/connector/<id>/grid/tic/<key>` *(Custom FW only)* | `227`, `HEURE PLEINE` | Dynamic Linky TIC register values in lowercase (only present keys are published, e.g. `urms1`, `irms1`, `sinsts`, `east`, `ltarf`, `papp`, `base`, `ptec`). When TIC transitions to `TICInfo:AUCUN` (e.g. after 30 s signal loss on `V00.11.92+`), previously published retained field topics are automatically purged with an empty payload. |
 
 #### Charging Session History (`.../session/...`)
 
@@ -313,10 +314,11 @@ The device is automatically grouped under **Settings > Devices & Services > MQTT
    - `Charge` Switch (`ON` / `OFF`)
    - `Current Setpoint` Number Slider (`7A–32A` / `13A–32A` step `1A` in Stock; `6A–32A` step `0.1A` in Custom FW)
 4. **Custom Firmware Entities *(only when `custom_firmware = true` + `V00.X.X`)* **:
+   - `Lifetime Sessions` Sensor *(V00.11.92+ only, `state_class: total_increasing`)*
    - `TIC Operating Mode` Select (`disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only`)
    - `TIC Pull` Button (triggers `TICInfo?`)
    - `TIC Frame Mode` Sensor (`aucun`, `historique`, `standard`)
-   - Dynamic TIC Register Sensors (created automatically for every present register: `URMS1..3` in `V`, `IRMS1..3`/`IINST*`/`ISOUSC`/`ADPS` in `A`, `SINST*`/`PAPP` in `VA`, `PREF` in `kVA`, `EAST`/`EAIT`/`EASF*`/`BASE`/`HCHC`/`HCHP` in `Wh`, plus text registers like `LTARF`, `STGE`, `PTEC`, `DEMAIN`, `NTARF`)
+   - Dynamic TIC Register Sensors (created automatically for every present register: `URMS1..3` in `V`, `IRMS1..3`/`IINST*`/`ISOUSC`/`ADPS` in `A`, `SINST*`/`PAPP` in `VA`, `PREF` in `kVA`, `EAST`/`EAIT`/`EASF*`/`BASE`/`HCHC`/`HCHP` in `Wh`, plus text registers like `LTARF`, `STGE`, `PTEC`, `DEMAIN`, `NTARF`). Each TIC register sensor uses `availability_mode: "all"` on `<base>/availability` and `<base>/connector/<id>/grid/tic_connected`, so it cleanly becomes `Unavailable` upon TIC signal loss (`TICInfo:AUCUN`) without deleting the entity or losing HA statistics.
 5. **Station Level Controls**:
    - `Station Total Power` (W)
    - `Grid Voltage Injection` Number (100V – 300V, step 0.5V)

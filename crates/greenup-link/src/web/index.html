@@ -208,6 +208,8 @@
                     </select>
                 </div>
                 <div class="session-toolbar-actions">
+                    <!-- Discreet hardware EEPROM lifetime session counter (shown only on custom FW V00.11.92+) -->
+                    <span id="sessionLifetimeBadge" class="hidden session-lifetime-badge" title="Total lifetime charging sessions (station EEPROM)" data-i18n-title="sessions.lifetime_count_title"></span>
                     <!-- Download ZIP button (sober down arrow into tray, like console export) -->
                     <button id="btnSessionDownloadZip" class="session-btn-tool session-btn-export" title="Download ZIP archive (CSV + summary text)" data-i18n-title="sessions.download_zip_title" disabled>
                         <svg id="iconSessionDownloadZip" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">

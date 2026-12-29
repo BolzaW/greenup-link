@@ -626,13 +626,17 @@ impl BoardState {
             };
             let prev_cc_tic = self.tic.cc_tic;
             let trace_opt = if self.config.profile.is_custom() {
-                self.tic.evaluate_custom(
+                let res = self.tic.evaluate_custom(
                     self.now_ms,
                     self.config.phases == 1,
                     avg_a,
                     self.t2s_session_active || self.dom_session_active,
                     self.is_dom_charge(),
-                )
+                );
+                if self.config.profile.has_tic_loss_expiry() {
+                    self.tic.check_signal_loss_timeout(self.now_ms);
+                }
+                res
             } else {
                 self.tic.evaluate_stock(
                     self.now_ms,

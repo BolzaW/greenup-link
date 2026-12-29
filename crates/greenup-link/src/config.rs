@@ -145,6 +145,7 @@ pub struct StationConfig {
     pub force_fm1: bool,
     pub auto_voltage_from_tic: bool,
     pub tic_phase_order: [u8; 3],
+    pub auto_sync_eeprom_energy: bool,
 }
 
 impl Default for StationConfig {
@@ -159,6 +160,7 @@ impl Default for StationConfig {
             force_fm1: true,
             auto_voltage_from_tic: true,
             tic_phase_order: DEFAULT_TIC_PHASE_ORDER,
+            auto_sync_eeprom_energy: true,
         }
     }
 }
@@ -437,6 +439,11 @@ impl AppConfig {
                                 ),
                             ),
                         },
+                        "auto_sync_eeprom_energy" => match val.trim().to_lowercase().as_str() {
+                            "true" | "1" | "yes" => config.station.auto_sync_eeprom_energy = true,
+                            "false" | "0" | "no" => config.station.auto_sync_eeprom_energy = false,
+                            _ => {}
+                        },
                         _ => logger::warn(
                             "CONFIG",
                             &format!("Unknown key '{}' in section [station]", key),
@@ -565,6 +572,10 @@ mod tests {
             "Default auto_voltage_from_tic should be true"
         );
         assert_eq!(cfg.station.tic_phase_order, DEFAULT_TIC_PHASE_ORDER);
+        assert!(
+            cfg.station.auto_sync_eeprom_energy,
+            "Default auto_sync_eeprom_energy should be true"
+        );
         assert_eq!(cfg.storage.log_dir, "logs");
         assert_eq!(cfg.storage.sessions_dir, "sessions");
         assert_eq!(cfg.storage.max_sessions, DEFAULT_MAX_SESSIONS);
@@ -987,5 +998,30 @@ mod tests {
         force_fm1 = "true"
         "#;
         assert!(AppConfig::parse_toml(toml_true).station.force_fm1);
+    }
+
+    #[test]
+    fn test_station_auto_sync_eeprom_energy_parsing() {
+        let default_cfg = AppConfig::default();
+        assert!(default_cfg.station.auto_sync_eeprom_energy);
+
+        let toml_station = r#"
+        [station]
+        custom_firmware = true
+        auto_sync_eeprom_energy = false
+        "#;
+        let cfg1 = AppConfig::parse_toml(toml_station);
+        assert!(cfg1.station.custom_firmware);
+        assert!(!cfg1.station.auto_sync_eeprom_energy);
+
+        // Unknown [custom_firmware] section must NOT silently mutate [station] keys
+        let toml_unknown_section = r#"
+        [custom_firmware]
+        custom_firmware = true
+        auto_sync_eeprom_energy = false
+        "#;
+        let cfg2 = AppConfig::parse_toml(toml_unknown_section);
+        assert!(!cfg2.station.custom_firmware);
+        assert!(cfg2.station.auto_sync_eeprom_energy);
     }
 }

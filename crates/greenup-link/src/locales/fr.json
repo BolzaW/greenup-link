@@ -169,7 +169,8 @@
     "reason_unlatched": "Câble déverrouillé",
     "reason_fault": "Défaut borne",
     "reason_shutdown": "Arrêt liaison / service",
-    "reason_superseded": "Nouvelle session détectée"
+    "reason_superseded": "Nouvelle session détectée",
+    "lifetime_count_title": "Nombre total de sessions cumulées (EEPROM de la borne)"
   },
   "system": {
     "serial_section": "Liaison Série & Carte Borne",

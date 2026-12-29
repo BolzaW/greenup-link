@@ -96,9 +96,13 @@ pub fn discover_candidate_ports(
 }
 
 /// Hardware safety interlock: prevents sending any `Command::Custom(...)`
-/// unless `allow_custom_firmware` is explicitly armed on the driver handle.
+/// unless `allow_custom_firmware` is armed AND the board's versioned capability mask
+/// supports that specific custom command.
 pub fn is_command_allowed(driver: &DriverHandle, cmd: &Command) -> bool {
-    !matches!(cmd, Command::Custom(_)) || driver.allows_custom_firmware()
+    match cmd {
+        Command::Custom(custom_cmd) => driver.allows_custom_command(custom_cmd),
+        _ => true,
+    }
 }
 
 /// Spawns a new low-level USB serial driver thread for the given port and returns its [`SharedDriver`] handle.
@@ -271,6 +275,16 @@ pub fn send_command_sync(
                 success = true;
             } else {
                 if got_default {
+                    if matches!(cmd, Command::Custom(_)) {
+                        logger::warn(
+                            "SERIAL",
+                            &format!(
+                                "Custom command {} rejected by station (Default), skipping retry",
+                                cmd.as_frame(),
+                            ),
+                        );
+                        break;
+                    }
                     logger::warn(
                         "SERIAL",
                         &format!(
@@ -573,7 +587,7 @@ pub fn run_serial_loop_with_options(
                     logger::warn(
                         "SERIAL",
                         &format!(
-                            "Custom command {} blocked: custom_firmware support is disabled",
+                            "Custom command {} blocked: disabled or unsupported by active firmware version",
                             cmd.as_frame()
                         ),
                     );

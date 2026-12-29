@@ -334,6 +334,7 @@ async fn main() {
     station.set_force_fm1(app_config.station.force_fm1);
     station.set_auto_voltage_from_tic(app_config.station.auto_voltage_from_tic);
     station.set_tic_phase_order(app_config.station.tic_phase_order);
+    station.set_auto_sync_eeprom_energy(app_config.station.auto_sync_eeprom_energy);
     if app_config.station.custom_firmware && app_config.station.auto_pull_tic {
         custom_ext::spawn_tic_info_poller(station.clone());
     }

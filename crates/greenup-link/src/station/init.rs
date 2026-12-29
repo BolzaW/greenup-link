@@ -104,10 +104,12 @@ pub fn run_post_init_checks(state: &AppState, force_cau_query: bool) {
     }
 
     if state.is_custom_firmware_active() {
-        logger::debug(
-            "SERIAL",
-            "Custom firmware active: querying About?, TICMode?, TICInfo? after init (skipping TICTM:1)",
-        );
+        let msg = if state.has_custom_eeprom_counters() {
+            "Custom firmware active: querying About?, TICMode?, TICInfo?, SessionCount?, TotalEnergy? after init (skipping TICTM:1)"
+        } else {
+            "Custom firmware active: querying About?, TICMode?, TICInfo? after init (skipping TICTM:1)"
+        };
+        logger::debug("SERIAL", msg);
         crate::custom_ext::queue_custom_init_queries(state);
         return;
     }

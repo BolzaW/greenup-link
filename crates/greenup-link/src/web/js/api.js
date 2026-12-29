@@ -812,6 +812,7 @@ async function fetchTelemetry() {
         if (typeof onTelemetryUpdateForSessions === 'function') {
             onTelemetryUpdateForSessions(data);
         }
+        updateSessionLifetimeBadge(conn, Boolean(station && station.is_dual));
 
     } catch (err) {
         if (reqSeq !== telemetryRequestSeq || lastSuccessfulTelemetrySeq > reqSeq) {
@@ -1321,6 +1322,25 @@ function renderEnergyCard(conn) {
         valEnergy.setAttribute('data-i18n-title', 'telemetry.energy_tooltip');
         valEnergy.title = typeof t === 'function' ? t('telemetry.energy_tooltip') : 'Integrated calculated energy';
     }
+}
+
+function updateSessionLifetimeBadge(conn, isDual) {
+    const badge = document.getElementById('sessionLifetimeBadge');
+    if (!badge) return;
+    const count = conn && conn.meter ? conn.meter.lifetime_sessions : null;
+    if (count == null || !isFinite(count)) {
+        badge.classList.add('hidden');
+        badge.textContent = '';
+        return;
+    }
+    const rounded = Math.round(count);
+    const pointId = conn && conn.id != null ? conn.id : 1;
+    badge.textContent = isDual ? `P${pointId} #${rounded}` : `#${rounded}`;
+    const baseTitle = typeof t === 'function'
+        ? t('sessions.lifetime_count_title', 'Total lifetime charging sessions (station EEPROM)')
+        : 'Total lifetime charging sessions (station EEPROM)';
+    badge.title = isDual ? `Point ${pointId} — ${baseTitle}` : baseTitle;
+    badge.classList.remove('hidden');
 }
 
 function setEnergyDisplayMode(mode) {

@@ -25,7 +25,8 @@ It allows developers and CI pipelines to run, debug, and test **Green'Up Link** 
   - Hardware fault injection & recovery (`E:xxxx`), local front stop button (`SB` / `SBF`), and watchdog / communication timeout behavior.
 - **Selectable firmware profiles**:
   - **Stock `V01.19.02` (default)**: faithful stock UART protocol quirks, IEC 61851-1 PWM lower clamp (`7 A` single-phase / `13 A` three-phase), Linky TIC auto-detection (`1200` Historic / `9600` Standard in `State:A`), and Peak-Hour (HP) shedding.
-  - **Custom `V00.11.91` (`--custom-fw` / `.with_custom_firmware(true)`)**: `About?` identification, configurable `TICMode:0..4` (`disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only`), rich `TICInfo?` telemetry, `6.0 A` PWM floor (single- and three-phase), `0.1 A` decimal current modulation (e.g. `CC:7.3`), and 5-digit `UpdateAuth:` verification.
+  - **Custom `V00.11.91` (`--fw-profile v00.11.91` / `.with_custom_firmware(true)`)**: `About?` identification, configurable `TICMode:0..4` (`disabled`, `normal`, `shed_only`, `hc_hp_only`, `telemetry_only`), rich `TICInfo?` telemetry, `6.0 A` PWM floor (single- and three-phase), `0.1 A` decimal current modulation (e.g. `CC:7.3`), and 5-digit `UpdateAuth:` verification.
+  - **Custom `V00.11.92` (`--custom-fw` / `--fw-profile v00.11.92` / `.with_firmware_profile(FirmwareProfile::CustomV00_11_92)`)**: all `V00.11.91` features plus ATmega EEPROM lifetime counters (`SessionCount?`, `TotalEnergy?`, pre-seedable via `--eeprom-sessions` / `--eeprom-energy-wh`) and 30 s TIC signal-loss expiration (`TICInfo:AUCUN` while preserving `frame_seen`).
 
 ---
 
@@ -42,8 +43,11 @@ cargo run -p greenup-simulator
 Customize the commercial reference, firmware profile, dual-point mode, or symlink paths:
 
 ```bash
-# Single-phase 32A station with TIC and custom firmware V00.11.91
-cargo run -p greenup-simulator -- --model 058001 --custom-fw
+# Single-phase 32A station with TIC and custom firmware V00.11.92 (with pre-seeded EEPROM counters)
+cargo run -p greenup-simulator -- --model 058001 --custom-fw --eeprom-sessions 810 --eeprom-energy-wh 450000
+
+# Explicitly test backward-compatibility with custom firmware V00.11.91
+cargo run -p greenup-simulator -- --model 058001 --fw-profile v00.11.91
 
 # Dual-point station (Point 1 on /tmp/ttyUSB0, Point 2 on /tmp/ttyUSB1)
 cargo run -p greenup-simulator -- --model 058011 --dual \
