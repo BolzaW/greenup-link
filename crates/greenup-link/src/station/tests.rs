@@ -426,6 +426,163 @@ async fn test_standalone_action_conditional_reset() {
     assert_eq!(outcome, ChargeActionOutcome::Executed);
     assert_eq!(rx.recv().await.unwrap(), Command::SetSleep(false));
     assert!(rx.try_recv().is_err());
+
+    // 4. RFID active or trapped in State:K -> sends RFIDENOK
+    state.driver.update_raw(|raw| {
+        raw.state = Some("K".to_string());
+        raw.rfide = Some(true);
+    });
+    state.sync_from_driver();
+    while rx.try_recv().is_ok() {}
+    let outcome = execute_charge_action(&state, ChargeAction::Standalone, "TEST").await;
+    assert_eq!(outcome, ChargeActionOutcome::Executed);
+    assert_eq!(rx.recv().await.unwrap(), Command::SetRfidEnabled(false));
+    assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn test_rfid_auto_disable_enforcement_and_guards() {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    let state = AppState::new_with_side(1, tx);
+    state.driver.update_usb(|u| {
+        u.status = SerialStatus::UsbConnected;
+        u.init_completed = true;
+    });
+
+    // 1. RFIDE:0 in State:A -> no RFIDENOK sent
+    state.driver.update_raw(|raw| {
+        raw.state = Some("A".to_string());
+        raw.fm = Some("1".to_string());
+        raw.cc_el = Some(32);
+        raw.cau = Some(true);
+        raw.rfide = Some(false);
+    });
+    state.sync_from_driver();
+    assert!(rx.try_recv().is_err());
+
+    // 2. RFIDE:1 with force_fm1 = true -> automatically sends RFIDENOK
+    state.driver.update_raw(|raw| {
+        raw.rfide = Some(true);
+    });
+    state.sync_from_driver();
+    assert_eq!(rx.recv().await.unwrap(), Command::SetRfidEnabled(false));
+    assert!(rx.try_recv().is_err());
+
+    // 3. RFIDE:0 clears cooldown; force_fm1 = false inhibits automatic RFIDENOK
+    state.driver.update_raw(|raw| {
+        raw.rfide = Some(false);
+    });
+    state.sync_from_driver();
+    state.set_force_fm1(false);
+    state.driver.update_raw(|raw| {
+        raw.rfide = Some(true);
+        raw.state = Some("K".to_string());
+    });
+    state.sync_from_driver();
+    assert!(
+        rx.try_recv().is_err(),
+        "force_fm1 = false must not auto-send RFIDENOK"
+    );
+
+    // 4. Re-enabling force_fm1 in State:K triggers RFIDENOK even if rfide was unknown
+    state.set_force_fm1(true);
+    state.driver.update_raw(|raw| {
+        raw.rfide = None;
+        raw.state = Some("K".to_string());
+    });
+    state.sync_from_driver();
+    assert_eq!(rx.recv().await.unwrap(), Command::SetRfidEnabled(false));
+}
+
+#[tokio::test]
+async fn test_modbus_ema_dlma_auto_disable_and_standalone() {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    let state = AppState::new_with_side(1, tx);
+    state.driver.update_usb(|u| {
+        u.status = SerialStatus::UsbConnected;
+        u.init_completed = true;
+    });
+
+    // 1. Baseline: ModbusEMA:0 & ModbusDLMA:0 in State:B -> no commands sent
+    state.driver.update_raw(|raw| {
+        raw.state = Some("B".to_string());
+        raw.fm = Some("1".to_string());
+        raw.cc_el = Some(32);
+        raw.cc = Some(16);
+        raw.cau = Some(true);
+        raw.rfide = Some(false);
+        raw.modbus_ema = Some("0".to_string());
+        raw.modbus_dlma = Some("0".to_string());
+    });
+    state.sync_from_driver();
+    assert!(rx.try_recv().is_err());
+
+    // 2. ModbusEMA:1 with force_fm1 = true -> sends ModbusEMA:0 + FM:1 (re-arms TIC MUX) + CC:16
+    state.driver.update_raw(|raw| {
+        raw.modbus_ema = Some("1".to_string());
+    });
+    state.sync_from_driver();
+    assert_eq!(
+        rx.recv().await.unwrap(),
+        Command::SetModbusEnergyMeterEnabled(false)
+    );
+    assert_eq!(
+        rx.recv().await.unwrap(),
+        Command::SetFunctioningMode(FunctioningMode::DirectCharge)
+    );
+    assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(16));
+    assert!(rx.try_recv().is_err());
+
+    // 3. Clear EMA, set only ModbusDLMA:1 -> sends only ModbusDLMA:0
+    state.driver.update_raw(|raw| {
+        raw.modbus_ema = Some("0".to_string());
+        raw.modbus_dlma = Some("0".to_string());
+    });
+    state.sync_from_driver();
+    state.driver.update_raw(|raw| {
+        raw.modbus_dlma = Some("1".to_string());
+    });
+    state.sync_from_driver();
+    assert_eq!(
+        rx.recv().await.unwrap(),
+        Command::SetModbusDlmEnabled(false)
+    );
+    assert!(rx.try_recv().is_err());
+
+    // 4. force_fm1 = false inhibits auto-disable, but Standalone clears ModbusEMA:1 + re-arms FM:1
+    state.driver.update_raw(|raw| {
+        raw.modbus_dlma = Some("0".to_string());
+    });
+    state.sync_from_driver();
+    state.set_force_fm1(false);
+    state.driver.update_raw(|raw| {
+        raw.fm2 = Some(false);
+        raw.d = Some(false);
+        raw.t2f = Some(false);
+        raw.dom_2pf = Some(false);
+        raw.t2c = Some(true);
+        raw.dom_2pc = Some(true);
+        raw.sb = Some(true);
+        raw.pa = Some(false);
+        raw.pafc = Some(false);
+        raw.dec = Some(0);
+        raw.modbus_ema = Some("1".to_string());
+    });
+    state.sync_from_driver();
+    assert!(rx.try_recv().is_err());
+
+    let outcome = execute_charge_action(&state, ChargeAction::Standalone, "TEST").await;
+    assert_eq!(outcome, ChargeActionOutcome::Executed);
+    assert_eq!(
+        rx.recv().await.unwrap(),
+        Command::SetModbusEnergyMeterEnabled(false)
+    );
+    assert_eq!(
+        rx.recv().await.unwrap(),
+        Command::SetFunctioningMode(FunctioningMode::DirectCharge)
+    );
+    assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(16));
+    assert!(rx.try_recv().is_err());
 }
 
 #[tokio::test]

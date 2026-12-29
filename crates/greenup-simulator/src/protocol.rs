@@ -564,12 +564,14 @@ fn handle_setter(st: &mut BoardState, cmd: &str) -> Vec<String> {
         st.rfid_e = true;
         st.rfid_a = 2;
         st.badge_accepted = false;
+        st.rfid_inhibit_unlock = false;
         return vec!["RFIDE:1".to_string(), "RFIDAF:2".to_string()];
     }
     if cmd == "RFIDENOK" {
         st.rfid_e = false;
         st.rfid_a = 2;
         st.badge_accepted = false;
+        st.rfid_inhibit_unlock = false;
         return vec!["RFIDE:0".to_string(), "RFIDAF:2".to_string()];
     }
     if cmd == "RFIDUMOK" {

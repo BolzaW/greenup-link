@@ -99,9 +99,11 @@ local_override_disable_lock_secs = 30
 check_updates = true
 
 # Automatically enforce functioning mode FM:1 when the board reports an unsupported mode
-# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging.
-# - true  : (Default) Automatically resets FM:4/5/6 back to FM:1 (preserving CC setpoint).
-# - false : Disables automatic FM:1 enforcement (for debugging).
+# (FM:4 Planning, FM:5 Modbus, FM:6 OCPP) while not actively charging, disable RFID badge gating
+# (`RFIDENOK`, RAM-only) if `RFIDE:1` or `State:K`/`O` is detected, and disable unsupported external
+# Modbus Energy Meter / DLM (`ModbusEMA:0` / `ModbusDLMA:0`) so the hardware Serial3 MUX stays on Linky TIC.
+# - true  : (Default) Resets FM:4/5/6 -> FM:1 (preserving CC), clears RFIDE:1 -> 0 and ModbusEMA/DLMA -> 0.
+# - false : Disables automatic FM:1 / RFIDENOK / ModbusEMA enforcement (for low-level debugging).
 force_fm1 = true
 
 # --- Custom Firmware Options (requires custom_firmware = true + V00.X.X) ---

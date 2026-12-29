@@ -254,13 +254,31 @@ pub async fn execute_charge_action(
                 .unwrap_or(false);
             point.clear_local_override();
 
-            // Only issue FM:1 if trapped in Planning/Modbus/OCPP (avoids EEPROM write & CC reset in FM:1/2)
+            // Clear external Modbus meter/DLM BEFORE FM:1 so FM:1 re-arms Linky TIC MUX
+            let had_modbus_ema = raw_atmega.modbus_ema.as_deref() == Some("1");
+            if had_modbus_ema {
+                cmds.push(Command::SetModbusEnergyMeterEnabled(false));
+            } else if raw_atmega.modbus_dlma.as_deref() == Some("1") {
+                cmds.push(Command::SetModbusDlmEnabled(false));
+            }
+
+            // Only issue FM:1 if trapped in Planning/Modbus/OCPP (or to re-arm TIC MUX after ModbusEMA:0)
             let prev_cc = raw_atmega.cc;
             let prev_cc_f = raw_atmega.custom.as_ref().and_then(|c| c.cc_f);
             let exited_special_fm =
                 matches!(raw_atmega.fm.as_deref(), Some("4") | Some("5") | Some("6"));
             if exited_special_fm {
                 cmds.push(Command::SetFunctioningMode(FunctioningMode::DirectCharge));
+            } else if had_modbus_ema {
+                match raw_atmega.fm.as_deref() {
+                    Some("2") => {
+                        cmds.push(Command::SetFunctioningMode(FunctioningMode::RemoteControl))
+                    }
+                    Some("1") => {
+                        cmds.push(Command::SetFunctioningMode(FunctioningMode::DirectCharge))
+                    }
+                    _ => {}
+                }
             }
 
             if raw_atmega.fm2 != Some(false) {
@@ -301,9 +319,16 @@ pub async fn execute_charge_action(
             if raw_atmega.dec.is_some_and(|d| d > 0) {
                 cmds.push(Command::SetDeferredStartDelay(0));
             }
+            if raw_atmega.rfide == Some(true)
+                || matches!(raw_atmega.state.as_deref(), Some("K") | Some("O"))
+            {
+                cmds.push(Command::SetRfidEnabled(false));
+            }
 
-            // Preserve CC setpoint if FM:1 had to be issued (since FM:1 resets CC to CCS internally)
-            if exited_special_fm {
+            // Preserve CC setpoint if FM:1/FM:2 had to be issued (since FM:1/2 resets CC to CCS internally)
+            if exited_special_fm
+                || (had_modbus_ema && matches!(raw_atmega.fm.as_deref(), Some("1") | Some("2")))
+            {
                 if let Some(cmd) = build_restore_cc_command_values(
                     prev_cc,
                     prev_cc_f,

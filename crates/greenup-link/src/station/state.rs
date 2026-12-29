@@ -24,6 +24,8 @@ pub(super) struct SyncCursor {
     auto_tic_triggered: bool,
     last_cc_el_reset_attempt: Option<std::time::Instant>,
     last_fm_reset_attempt: Option<std::time::Instant>,
+    last_rfid_reset_attempt: Option<std::time::Instant>,
+    last_modbus_reset_attempt: Option<std::time::Instant>,
     last_lifetime_energy_persisted_wh: f64,
     last_lifetime_energy_persisted_at: Option<std::time::Instant>,
 }
@@ -696,6 +698,101 @@ impl AppState {
                             build_restore_cc_command(raw, self.custom_firmware_enabled())
                         {
                             let _ = self.serial_tx.try_send(cmd);
+                        }
+                    }
+                }
+            }
+
+            // Ensure RFID badge gating stays disabled (`RFIDE:0`) when `force_fm1` is enabled:
+            // On stock Legrand firmware, booting from OCPP (`FM:6`) arms `RFIDE=1` in RAM and
+            // switching back to `FM:1` does NOT clear it, leaving the board trapped in badge-wait
+            // states (`State:K` / `State:O`). `RFIDENOK` is RAM-only (zero EEPROM wear) and
+            // clears `RFIDInhibitUnlock`, releasing any cable held in `State:K` / `State:O`.
+            let rfid_trapped_state = matches!(raw.state.as_deref(), Some("K") | Some("O"));
+            if raw.rfide == Some(false) && !rfid_trapped_state {
+                cursor.last_rfid_reset_attempt = None;
+            } else if self.force_fm1()
+                && !usb.sniffer_mode
+                && usb.status == SerialStatus::UsbConnected
+                && usb.init_completed
+                && (raw.rfide == Some(true) || rfid_trapped_state)
+            {
+                let should_retry = cursor
+                    .last_rfid_reset_attempt
+                    .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5));
+                if should_retry {
+                    logger::warn(
+                        "SERIAL",
+                        &format!(
+                            "Side {}: RFID gating active (RFIDE={:?}, State={}) -> enforcing RFIDENOK",
+                            side,
+                            raw.rfide,
+                            raw.state.as_deref().unwrap_or("?")
+                        ),
+                    );
+                    if self
+                        .serial_tx
+                        .try_send(Command::SetRfidEnabled(false))
+                        .is_ok()
+                    {
+                        cursor.last_rfid_reset_attempt = Some(std::time::Instant::now());
+                    }
+                }
+            }
+
+            // Ensure external Modbus Energy Meter / DLM polling stays disabled (`ModbusEMA:0`,
+            // `ModbusDLMA:0`) when `force_fm1` is enabled: `ModbusEMA:1` is persisted in EEPROM,
+            // survives `FM:1`, and keeps hardware pin 10 (MUX) switched to RS485 instead of Linky TIC.
+            let modbus_ema_active = raw.modbus_ema.as_deref() == Some("1");
+            let modbus_dlma_active = raw.modbus_dlma.as_deref() == Some("1");
+            if !modbus_ema_active && !modbus_dlma_active {
+                cursor.last_modbus_reset_attempt = None;
+            } else if self.force_fm1()
+                && !usb.sniffer_mode
+                && usb.status == SerialStatus::UsbConnected
+                && usb.init_completed
+                && !matches!(
+                    raw.state.as_deref(),
+                    Some("D") | Some("E") | Some("G") | Some("H")
+                )
+            {
+                let should_retry = cursor
+                    .last_modbus_reset_attempt
+                    .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5));
+                if should_retry {
+                    logger::warn(
+                        "SERIAL",
+                        &format!(
+                            "Side {}: Unsupported external Modbus meter/DLM enabled (ModbusEMA={:?}, ModbusDLMA={:?}) -> disabling to preserve Linky TIC",
+                            side,
+                            raw.modbus_ema.as_deref().unwrap_or("?"),
+                            raw.modbus_dlma.as_deref().unwrap_or("?")
+                        ),
+                    );
+                    let cmd = if modbus_ema_active {
+                        // ModbusEMA:0 clears both ModbusEMA and ModbusDLMA in ATmega EEPROM
+                        Command::SetModbusEnergyMeterEnabled(false)
+                    } else {
+                        Command::SetModbusDlmEnabled(false)
+                    };
+                    if self.serial_tx.try_send(cmd).is_ok() {
+                        cursor.last_modbus_reset_attempt = Some(std::time::Instant::now());
+                        // Re-apply FM:1/FM:2 after ModbusEMA:0 so the ATmega immediately flips
+                        // the hardware Serial3 MUX (pin 10) back from RS485 to Linky TIC.
+                        if modbus_ema_active {
+                            let fm_rearm = match raw.fm.as_deref() {
+                                Some("2") => Some(FunctioningMode::RemoteControl),
+                                Some("1") => Some(FunctioningMode::DirectCharge),
+                                _ => None,
+                            };
+                            if let Some(mode) = fm_rearm {
+                                let _ = self.serial_tx.try_send(Command::SetFunctioningMode(mode));
+                                if let Some(cc_cmd) =
+                                    build_restore_cc_command(raw, self.custom_firmware_enabled())
+                                {
+                                    let _ = self.serial_tx.try_send(cc_cmd);
+                                }
+                            }
                         }
                     }
                 }

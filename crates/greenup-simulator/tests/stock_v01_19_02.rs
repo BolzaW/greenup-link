@@ -820,6 +820,38 @@ fn test_m3_m_p_resume_unplug_rfid_k_o_and_d_w_b_sbf1() {
     let f_o_out = eng_o.handle_command("RFIDA:3");
     assert_eq!(eng_o.state.state, 'A');
     assert!(f_o_out.contains(&"State:A".to_string()));
+
+    // 5. RFIDENOK clears RFIDInhibitUnlock and releases State:K back to State:A automatically
+    let mut eng_k2 = new_stock_engine("058001", 1);
+    eng_k2.handle_command("RFIDEOK");
+    eng_k2.board.badge_accepted = true;
+    eng_k2.event_plug();
+    eng_k2.advance(Duration::from_secs(5));
+    eng_k2.event_charge();
+    eng_k2.advance(Duration::from_secs(3));
+    eng_k2.handle_command("RFIDA:4");
+    eng_k2.handle_command("SBNOK");
+    eng_k2.advance(Duration::from_secs(7));
+    assert_eq!(eng_k2.state.state, 'K');
+    assert!(eng_k2.board.rfid_inhibit_unlock);
+    assert!(eng_k2.board.physics.t2s_locked);
+
+    let f_nok = eng_k2.handle_command("RFIDENOK");
+    assert!(f_nok.contains(&"RFIDE:0".to_string()));
+    assert!(!eng_k2.board.rfid_inhibit_unlock);
+    let f_rel = eng_k2.advance(Duration::from_secs(1));
+    assert!(
+        f_nok.contains(&"State:A".to_string()) || f_rel.contains(&"State:A".to_string()),
+        "Expected State:A transition after RFIDENOK (nok={:?}, rel={:?})",
+        f_nok,
+        f_rel
+    );
+    // Because EV is still plugged and RFIDE is now 0, station transitions cleanly A -> B without badge
+    assert_eq!(eng_k2.state.state, 'B');
+    eng_k2.event_unplug();
+    eng_k2.advance(Duration::from_secs(1));
+    assert_eq!(eng_k2.state.state, 'A');
+    assert!(!eng_k2.board.physics.t2s_locked);
 }
 
 #[test]

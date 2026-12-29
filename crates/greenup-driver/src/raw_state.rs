@@ -144,8 +144,9 @@ pub struct AtmegaRawState {
     pub em: Option<String>,
     pub cau: Option<bool>,
 
-    // --- 6. OCPP Status ---
+    // --- 6. OCPP & RFID Status ---
     pub ocpp_status: Option<String>,
+    pub rfide: Option<bool>,
 
     // --- 7. Bluetooth Controller (BLE) ---
     pub bt: Option<bool>,
@@ -221,6 +222,7 @@ impl Default for AtmegaRawState {
             em: Some("XXX".to_string()),
             cau: None,
             ocpp_status: None,
+            rfide: None,
             bt: None,
             mac_adr: None,
             tic_tm: None,
@@ -573,7 +575,12 @@ impl AtmegaRawState {
                 CustomEvent::TicModeError => false,
             },
 
-            // Ignored acknowledgments and unsupported peripherals (Unlock, Sleep, EM, other Modbus, RFID, OCPP config)
+            ProtocolEvent::RfidEnabled(v) => {
+                self.rfide = Some(*v);
+                true
+            }
+
+            // Ignored acknowledgments and unsupported peripherals (Unlock, Sleep, EM, other Modbus, RFID auth/id, OCPP config)
             _ => false,
         }
     }

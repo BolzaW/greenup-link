@@ -129,8 +129,8 @@ pub fn spawn_port(side: u8, sniffer_mode: bool, options: SerialOptions) -> Share
 }
 
 /// Queries executed by the driver during the initialization sequence, matching the registers
-/// tracked in [`AtmegaRawState`] (excludes Sleep, EM, RFID, and OCPP config commands,
-/// while keeping `ModbusEMA?`, `ModbusDLMA?`, and `OCPPPS?`).
+/// tracked in [`AtmegaRawState`] (excludes Sleep, EM, RFID user management, and OCPP config commands,
+/// while keeping `RFIDE?`, `ModbusEMA?`, `ModbusDLMA?`, and `OCPPPS?`).
 pub fn driver_startup_queries() -> Vec<Command> {
     Command::startup_queries()
         .into_iter()
@@ -139,7 +139,6 @@ pub fn driver_startup_queries() -> Vec<Command> {
                 cmd,
                 Command::GetSleep
                     | Command::GetEnergyManagementMask
-                    | Command::GetRfidEnabled
                     | Command::GetRfidUserManagement
             )
         })
@@ -990,7 +989,8 @@ pub fn parse_incoming_line(line: &str, driver: &SharedDriver) {
             ProtocolEvent::Ping
             | ProtocolEvent::Pong
             | ProtocolEvent::Start
-            | ProtocolEvent::TicTestInit => {}
+            | ProtocolEvent::TicTestInit
+            | ProtocolEvent::RfidAuthorizationForced(_) => {}
             ProtocolEvent::CommandNotUnderstood(cmd) => {
                 logger::log_with_level_side(
                     "SERIAL",
