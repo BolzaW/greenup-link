@@ -287,29 +287,37 @@ async fn test_adaptive_enable_disable_actions() {
 }
 
 #[tokio::test]
-async fn test_cc_el_32_enforcement_and_cc_idle_reset() {
+async fn test_cc_el_enforcement_follows_ccs_and_cc_idle_reset() {
     let (tx, mut rx) = mpsc::channel(32);
     let state = Arc::new(AppState::new(tx));
 
-    // 1. After init completes with CCEl=16A, CCEl:32 is requested once
+    // 1. Without CCS known yet, do NOT assume 32A (never risk writing CCEl:32 on a <32A board)
     state.driver.update_both(|raw, usb| {
         usb.status = SerialStatus::UsbConnected;
         usb.init_completed = true;
         raw.state = Some("D".to_string());
+        raw.ccs = None;
         raw.cc_el = Some(16);
+    });
+    state.sync_from_driver();
+    assert!(rx.try_recv().is_err());
+
+    // 2. Once CCS=32A is known and CCEl=16A, CCEl:32 is requested once
+    state.driver.update_raw(|raw| {
+        raw.ccs = Some(32);
     });
     state.sync_from_driver();
     assert_eq!(rx.recv().await.unwrap(), Command::SetCurrentLimit(32));
     assert!(rx.try_recv().is_err());
 
-    // 2. Subsequent snapshot while still CCEl=16A within 5s cooldown does NOT spam
+    // 3. Subsequent snapshot while still CCEl=16A within 5s cooldown does NOT spam
     state.driver.update_raw(|raw| {
         raw.cci = Some(10.0);
     });
     state.sync_from_driver();
     assert!(rx.try_recv().is_err());
 
-    // 3. Once CCEl=32A is confirmed, entering State:A with CC=16A resets CC:32 (RAM-only)
+    // 4. Once CCEl=32A is confirmed, entering State:A with CC=16A resets CC:32 (RAM-only)
     state.driver.update_raw(|raw| {
         raw.cc_el = Some(32);
         raw.cc = Some(16);
@@ -317,6 +325,59 @@ async fn test_cc_el_32_enforcement_and_cc_idle_reset() {
     });
     state.sync_from_driver();
     assert_eq!(rx.recv().await.unwrap(), Command::SetDirectCurrentLimit(32));
+    assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn test_cc_el_respects_lower_ccs_without_eeprom_rewrite() {
+    let (tx, mut rx) = mpsc::channel(32);
+    let state = Arc::new(AppState::new(tx));
+
+    // 1. 20A station with CCEl=20A already matching CCS=20A -> zero commands (no EEPROM write)
+    state.driver.update_both(|raw, usb| {
+        usb.status = SerialStatus::UsbConnected;
+        usb.init_completed = true;
+        raw.state = Some("D".to_string());
+        raw.ccs = Some(20);
+        raw.cc_el = Some(20);
+    });
+    state.sync_from_driver();
+    assert!(rx.try_recv().is_err());
+
+    // 2. 20A station with CCEl=16A < CCS=20A -> enforces CCEl:20 (NOT CCEl:32)
+    state.driver.update_raw(|raw| {
+        raw.cc_el = Some(16);
+    });
+    state.sync_from_driver();
+    assert_eq!(rx.recv().await.unwrap(), Command::SetCurrentLimit(20));
+    assert!(rx.try_recv().is_err());
+
+    // 3. Confirming CCEl=20A clears cooldown so a later mismatch (e.g. leftover CCEl=32A) realigns to CCS=20A
+    state.driver.update_raw(|raw| {
+        raw.cc_el = Some(20);
+    });
+    state.sync_from_driver();
+    assert!(rx.try_recv().is_err());
+
+    state.driver.update_raw(|raw| {
+        raw.cc_el = Some(32);
+    });
+    state.sync_from_driver();
+    assert_eq!(rx.recv().await.unwrap(), Command::SetCurrentLimit(20));
+    assert!(rx.try_recv().is_err());
+
+    // 4. Invalid/out-of-range CCS (e.g. 0A or 64A) never sends CCEl
+    state.driver.update_raw(|raw| {
+        raw.ccs = Some(0);
+        raw.cc_el = Some(16);
+    });
+    state.sync_from_driver();
+    assert!(rx.try_recv().is_err());
+
+    state.driver.update_raw(|raw| {
+        raw.ccs = Some(64);
+    });
+    state.sync_from_driver();
     assert!(rx.try_recv().is_err());
 }
 

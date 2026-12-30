@@ -101,11 +101,15 @@ async fn test_e2e_dip_switch_limit_and_manual_init() {
     assert_eq!(raw["atmega"]["dip1"], "1");
     assert_eq!(raw["atmega"]["dip2"], "0");
     assert_eq!(raw["atmega"]["ccs"], 25);
+    assert_eq!(raw["atmega"]["cc_el"], 25);
 
-    // Manual POST /api/init triggers re-initialization cleanly
+    // Manual POST /api/init triggers re-initialization cleanly without rewriting CCEl to 32A
     let init_res = rig.http_post_text("/api/init", "", &[]).await;
     assert_eq!(init_res.status, 200);
     rig.wait_ready(Duration::from_secs(10)).await;
+    let raw_after: serde_json::Value = rig.http_get("/api/driver/raw?side=1").await.json();
+    assert_eq!(raw_after["atmega"]["ccs"], 25);
+    assert_eq!(raw_after["atmega"]["cc_el"], 25);
 
     rig.shutdown();
 }
