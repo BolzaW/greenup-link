@@ -107,7 +107,7 @@ graph TD
   - `ON`: Authorizes charging (`FM2:0` + `DOK`).
   - `OFF`: Shuts down contactor cleanly and disables charging (`DNOK` + `FM2:1`).
   - Note: Advanced actions (`suspend`, `authorize`, `stop_session`, `start_session`, `enable_type2`, `disable_type2`, `unlock`, `sleep`, etc.) can also be published to `<base>/connector/<id>/control/charge/set`.
-- **`Current Setpoint`** (`number.legrand_greenup_current_setpoint`): Interactive slider allowing real-time current regulation (`7A–32A` single-phase / `13A–32A` three-phase in `1A` steps on stock firmware; `6.0A–32.0A` in `0.1A` steps on custom firmware). Dynamically modifies the volatile Legrand `CC` register in RAM to avoid ATmega EEPROM wear (`CCEl` remains locked at `32A`).
+- **`Current Setpoint`** (`number.legrand_greenup_current_setpoint`): Interactive slider allowing real-time current regulation (`7A–32A` single-phase / `13A–32A` three-phase in `1A` steps on stock firmware; `6.0A–32.0A` in `0.1A` steps on custom firmware). Dynamically modifies the volatile Legrand `CC` register in RAM to avoid ATmega EEPROM wear (`CCEl` stays aligned with the station's `CCS` baseline).
 
 ### 3.2 Electrical Telemetry Sensors
 - **`Power`** (`sensor.legrand_greenup_power`): Real-time active charging power in Watts (**W**). Uses `device_class: power`.

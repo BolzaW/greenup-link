@@ -13,7 +13,7 @@ Green'up Link features a built-in, fully autonomous **MQTT 3.1.1 client** design
 - **Remote Control Topics (`.../set`)**: Enable/disable charging, suspend/authorize (`CAU`), simulate Start/Stop button (`SB`), toggle sockets (`T2C`/`2PC`), unlock, sleep, adjust current setpoints (`CC:XX`, RAM-only), and inject external grid voltage via MQTT.
 - **Hardware Protection & Safety**:
   - Respects **Sniffer Mode**: all TX control commands are rejected if passive monitoring is enabled.
-  - EEPROM Wear Protection: dynamic current modulation uses volatile `CC:XX` in RAM (zero EEPROM writes), while `CCEl` is enforced at `32A` so it never silently caps charging.
+  - EEPROM Wear Protection: dynamic current modulation uses volatile `CC:XX` in RAM (zero EEPROM writes), while `CCEl` is kept aligned with the station's `CCS` baseline so it never silently caps charging or triggers EEPROM rewrites on reboot.
   - Range validation on current (7–32A, or 13–32A in three-phase on stock firmware; 6.0–32.0A with 0.1A resolution on custom firmware) and voltage (100–300V).
 - **Isolated Custom Firmware Support (`[station] custom_firmware = true`)**: When enabled and a `V00.X.X` custom firmware is detected, optional `operating_mode` and dynamic Linky TIC telemetry topics (`.../grid/tic/<key>`) + Home Assistant Auto-Discovery entities are exposed. When `custom_firmware = false` (default) or on stock `V01.X.X` boards, **zero** custom topics or entities are emitted.
 

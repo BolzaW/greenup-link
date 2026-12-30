@@ -632,32 +632,39 @@ impl AppState {
                 }
             }
 
-            // Ensure EEPROM-backed CCEl stays non-limiting at 32A (retry with 5s cooldown until confirmed)
-            if raw.cc_el == Some(32) {
-                cursor.last_cc_el_reset_attempt = None;
-            } else if !usb.sniffer_mode
-                && usb.status == SerialStatus::UsbConnected
-                && usb.init_completed
-                && raw.cc_el.is_some_and(|v| v != 32)
-            {
-                let should_retry = cursor
-                    .last_cc_el_reset_attempt
-                    .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5));
-                if should_retry {
-                    logger::debug(
-                        "SERIAL",
-                        &format!(
-                            "Side {}: CCEl={}A != 32A → enforcing CCEl:32 (non-limiting EEPROM baseline)",
-                            side,
-                            raw.cc_el.unwrap_or(0)
-                        ),
-                    );
-                    if self
-                        .serial_tx
-                        .try_send(Command::SetCurrentLimit(32))
-                        .is_ok()
-                    {
-                        cursor.last_cc_el_reset_attempt = Some(std::time::Instant::now());
+            // Ensure EEPROM-backed CCEl stays aligned with the station's CCS baseline
+            // (never hardcoded to 32A): the ATmega clamps CCEl to CCS on boot/factory reset
+            // (`productConfigFromReference`), so forcing CCEl:32 on a 16/20/25A station would
+            // rewrite EEPROM on every startup/init sequence. Retry with 5s cooldown until confirmed.
+            if let Some(target_cc_el) = raw.ccs.filter(|&v| (8..=32).contains(&v)) {
+                if raw.cc_el == Some(target_cc_el) {
+                    cursor.last_cc_el_reset_attempt = None;
+                } else if !usb.sniffer_mode
+                    && usb.status == SerialStatus::UsbConnected
+                    && usb.init_completed
+                    && raw.cc_el.is_some_and(|v| v != target_cc_el)
+                {
+                    let should_retry = cursor
+                        .last_cc_el_reset_attempt
+                        .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5));
+                    if should_retry {
+                        logger::debug(
+                            "SERIAL",
+                            &format!(
+                                "Side {}: CCEl={}A != CCS={}A → enforcing CCEl:{:02} (non-limiting EEPROM baseline)",
+                                side,
+                                raw.cc_el.unwrap_or(0),
+                                target_cc_el,
+                                target_cc_el
+                            ),
+                        );
+                        if self
+                            .serial_tx
+                            .try_send(Command::SetCurrentLimit(target_cc_el as u8))
+                            .is_ok()
+                        {
+                            cursor.last_cc_el_reset_attempt = Some(std::time::Instant::now());
+                        }
                     }
                 }
             }

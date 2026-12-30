@@ -378,7 +378,7 @@ The ATmega enforces a hardware minimum Control Pilot PWM floor depending on the 
 - **Overcurrent Trip (`E:0010`) & Reboot (`State:X`)**: If measured phase current reaches or exceeds $1.2 \times \text{CC}$ for 8 consecutive seconds, the station trips with **`E:0010`** (`State:R`), opens the contactor, and triggers a watchdog reboot (`State:X`) after 5 seconds. Consequently, setpoints below 6 A in single-phase (since $7.2\text{ A} \ge 1.2 \times 6\text{ A}$) or at/below 11 A in three-phase (since $13.2\text{ A} \ge 1.2 \times 11\text{ A}$) trigger `E:0010`.
 - **Operational Safety Floors**: To keep clear of the hardware PWM floor and measurement tolerances, Green'Up Link clamps setpoints to a minimum of **7 A** on single-phase stations and **13 A** on three-phase stations.
 
-#### 3. Modulating via `CC` (RAM-only) & Enforcing `CCEl:32` (EEPROM Protection)
+#### 3. Modulating via `CC` (RAM-only) & Aligning `CCEl` to `CCS` (EEPROM Protection)
 The Legrand ATmega power board evaluates multiple concurrent current limiting registers:
 - `CC`: Active consolidated limit applied to the Control Pilot PWM. Sending `CC:<val>` updates the volatile supervisor register (`g_supervisor_cc_1238` / `CCCo`) **purely in RAM** (zero EEPROM writes). In active states (`C`, `D`, `E`, `I`), the ATmega immediately recalculates the PWM using the minimum across all constraints and echoes `CC:<effective>`.
 - `CCEl`: Non-volatile Eco-Logic / Eliot supervisory limit (`g_calendar_cc_1235`) persisted to EEPROM via `EEPROM.put()` (`EERef::update()`, read-before-write).
@@ -392,7 +392,7 @@ $$\text{Effective Limit} = \min(\text{CCS}, \text{CCCa}, \text{CCEl}, \text{CCCo
 **Why Green'Up Link exclusively modulates `CC` (`CCCo`) instead of `CCEl`:**
 - **EEPROM Wear Prevention (Critical)**: Disassembly of the ATmega2560 firmware confirms that `CCEl:<val>` writes to a fixed EEPROM cell via `EEPROM.put()` whenever the value changes. Dynamic solar/load-management controllers (e.g. EVCC) adjust the current setpoint every 10–30 seconds; continuously toggling `CCEl` would quickly exhaust the ATmega2560's ~100,000-cycle EEPROM endurance within months. Modulating `CC:<val>` updates RAM only (**0 EEPROM writes**).
 - **Safe Uninstallation & Reboot Behaviour**: Because `CCCo` is volatile in RAM and automatically reset to `CCS` (DIP switch limit) on reboot or `FM:x` mode changes, removing Green'Up Link can never leave the station permanently throttled. Green'Up Link also resets `CC:32` upon returning to idle/end-of-session states (`State:A`, `State:L`, or fault/sleep termination).
-- **Non-Limiting `CCEl:32` Enforcement**: To guarantee an old EEPROM value (e.g. from a previous installation) never silently caps charging, Green'Up Link monitors `CCEl` after initialization and automatically enforces `CCEl:32` (with retry cooldown) whenever `CCEl != 32`. Once at `32`, no further `CCEl` commands or EEPROM writes occur.
+- **Non-Limiting `CCEl = CCS` Alignment**: To guarantee an old EEPROM value (e.g. from a previous installation) never silently caps charging without fighting the ATmega (which resets `CCEl` back to `CCS` on boot/factory reset when `CCEl < 8` or `CCEl > CCS`), Green'Up Link monitors `CCEl` after initialization once `CCS` is known and automatically enforces `CCEl:<CCS>` (with retry cooldown) whenever `CCEl != CCS`. On 16A/20A/25A stations this avoids rewriting EEPROM on every startup or init sequence. Once aligned with `CCS`, no further `CCEl` commands or EEPROM writes occur.
 
 ---
 
